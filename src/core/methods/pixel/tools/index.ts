@@ -1,4 +1,5 @@
 export * from './grid'
+export * from './area'
 export * from './line'
 export * from './fill'
 export * from './selection'

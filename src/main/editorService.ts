@@ -15,6 +15,7 @@ import { skeletonFromModel } from '../core/methods/pixel/mannequinRig'
 import { directionPartsInputs } from '../core/stages/directionParts'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { setRamp } from '../core/methods/pixel/docChanges'
+import { cellsToLayer, deleteLayer, deleteLayerWhy, duplicateLayer, isDrawnLayer, mergeLayers, mergeWhy, setLayerLocked } from '../core/methods/pixel/layerChanges'
 import { recutPartFence, assertAppliedRigGuides, rigGuideHash, setupGuideState, cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, rigLayerAt, setJoints, setPartOrder, setPartJoinedPoint, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
 import { rigSlotIds } from '../core/methods/pixel/rigFolderIo'
 import { rigDrawOrder } from '../core/methods/pixel/render'
@@ -23,7 +24,7 @@ import { armHands, weaponBoneOf } from '../core/methods/pixel/weaponBone'
 import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
 import { motionReferenceImage, readMotion, settingsPath, type MotionSettings } from '../core/stages/motions'
 import { plannedGroundY } from '../core/stages/plannedMotion'
-import { celHash, cutStatus, DRAWN_FILE, drawnLayer, ensureDrawnFile, isDrawn, modelPictures, poseHash, readDrawn, type DrawnCut, type DrawnRecord } from '../core/stages/drawnCuts'
+import { celHash, cutStatus, DRAWN_FILE, DRAWN_LAYER_ID, drawnLayer, ensureDrawnFile, isDrawn, modelPictures, poseHash, readDrawn, type DrawnCut, type DrawnRecord } from '../core/stages/drawnCuts'
 import { heldStill } from '../core/stages/motionRuns'
 import { refuseHeld } from '../core/migrationHold'
 import { hashJson } from '../core/hash'
@@ -47,6 +48,7 @@ import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame,
 import { resize } from '../core/methods/paint/runPixels'
 import { celOverdraw } from '../core/methods/pixel/celOverdraw'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
+import { readPolish } from '../core/stages/motionPolishState'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng, encodePng } from '../core/png'
 import { josa } from '../shared/korean'
@@ -77,6 +79,8 @@ interface Built {
   /** EditBundle.builds: the edit builds cuts (이 자세로 다시 짓기, 남은 컷 모두 다시 짓기). */
   builds?: true
   addedLayerId?: string
+  /** `saveEdit` `joins`. */
+  joins?: string
   /** Stage files saved with the edit (W71: a drawn motion's `drawn.json`), as `saveEdit` takes them. */
   linked?: { name: string; after: JsonValue }[]
 }
@@ -119,9 +123,13 @@ async function layerDisplayName(assetDir: string, layer: Layer): Promise<string>
   return typeof number === 'number' && Number.isSafeInteger(number) && number > 0 ? `AI 결과 · 실행 ${number}` : 'AI 결과'
 }
 
+const APP_LAYER_WHY = '앱이 이 동작을 만들 때 쓰는 레이어라 못 지움'
+const visibleLayers = (doc: PixelDocument): string[] => doc.layers.filter((layer) => isDrawnLayer(layer) && layer.visible).map(({ id }) => id)
+
 function lockedWhy(layer: Layer, rigOn: boolean): string | null {
   if (layer.kind === 'reference') return '따라 칠할 때 쓰는 밑바탕 레이어입니다'
   if (layer.kind === 'rig-part' && !rigOn) return '부위로 움직이는 캐릭터가 아니라 부위 레이어를 고치지 않습니다'
+  if (layer.locked) return '레이어 잠김 · 잠금 풀기 먼저'
   return null
 }
 
@@ -372,8 +380,12 @@ export class EditorSession {
     const drawnSettings = await this.drawnSettings()
     const drawn = drawnSettings ? await this.drawnView(doc, frameId, drawnSettings) : null
     const hash = documentHash(doc)
-    const timelineDetails = workspace && !rig && !drawn && !MOTION_STAGE.test(this.stage.stageId) && !parseLayerPaintStage(this.stage.stageId)
+    // A motion of one picture layer shows its cuts' pictures instead.
+    const split = doc.layers.filter(isDrawnLayer).length > 1
+    const timelineDetails = workspace && !parseLayerPaintStage(this.stage.stageId) &&
+      (MOTION_STAGE.test(this.stage.stageId) ? split && (!rig || !!drawn) : !rig && !drawn)
     const previews = timelineDetails ? await this.timelinePreviews(doc, hash) : null
+    const appLayers = await this.appLayers(doc)
     const layers: EditorLayer[] = []
     for (const layer of doc.layers) {
       if (isLegacyGroundShadow(layer)) continue
@@ -383,7 +395,8 @@ export class EditorSession {
         ? (await layerGrid(doc, this.ctx, layer, scope)).cells : undefined
       layers.push({
         id: layer.id, name: drawn?.poseLayerId === layer.id ? POSE_LAYER_NAME : await layerDisplayName(this.asset.dir, layer), kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible,
-        lockedWhy: lockedWhy(layer, rig !== null), referenceDeleteWhy: referenceDeleteWhy(layer), cells: grid.cells,
+        lockedWhy: lockedWhy(layer, rig !== null), locked: layer.locked === true,
+        deleteWhy: appLayers.has(layer.id) ? APP_LAYER_WHY : deleteLayerWhy(doc, layer.id), mergeDownWhy: this.mergeDownWhy(doc, layer.id, frameId, appLayers), referenceDeleteWhy: referenceDeleteWhy(layer), cells: grid.cells,
         ...(scope !== undefined && { referenceFrameId: scope }),
         ...(referenceCells && { referenceCells }),
         ...(previews && { cutPreviews: previews.get(layer.id) }),
@@ -452,6 +465,7 @@ export class EditorSession {
       tagsWhy: itemAnimation ? '배치 애니메이션은 전체 컷을 재생합니다.' : propAnimation ? '성공 연출은 전체 컷을 한 번 재생합니다.' : this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === PROP_STATES_STAGE ? STATE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
       directionsText: directionsText(doc),
       layers,
+      mergeVisibleWhy: this.mergeIdsWhy(doc, visibleLayers(doc), appLayers),
       drawOrder: order,
       ...(overdraw.size && { overdraw: Object.fromEntries(overdraw) }),
       docHash: hash,
@@ -535,6 +549,39 @@ export class EditorSession {
   /** W166: the row a planned motion's feet are checked on; undefined for every other picture. */
   private async footRow(doc: PixelDocument, inputs: readonly InputRef[]): Promise<number | undefined> {
     return await this.planned() ? plannedGroundY(this.asset, await readMotion(this.stage), { inputs, document: doc }) : undefined
+  }
+
+  /** The layer made last, and the edit that made it. */
+  private madeLayer: { layerId: string; editId: string } | null = null
+
+  /** Layers the app finds again by id: a drawn motion's 「그린 컷」, and the parts a polished motion is polished by. */
+  private async appLayers(doc: PixelDocument): Promise<Set<string>> {
+    const polished = MOTION_STAGE.test(this.stage.stageId) ? await readPolish(this.stage) : null
+    const ids = new Set(polished?.plan.raw.layers.map(({ id }) => id))
+    if (await this.drawnSettings()) ids.add(DRAWN_LAYER_ID)
+    return new Set(doc.layers.flatMap(({ id }) => ids.has(id) ? [id] : []))
+  }
+
+  /** Two layers the app needs apart cannot be joined; one of them keeps its id through it. */
+  private mergeIdsWhy(doc: PixelDocument, ids: string[], appLayers: ReadonlySet<string>): string | null {
+    return mergeWhy(doc, ids) ?? (ids.filter((id) => appLayers.has(id)).length > 1 ? '부위별로 다듬는 레이어라 못 합침' : null)
+  }
+
+  private layerBelow(doc: PixelDocument, layerId: string, frameId: string): string | null {
+    const order = drawOrder(doc, frameId)
+    return order[order.indexOf(layerId) - 1] ?? null
+  }
+
+  private mergeDownWhy(doc: PixelDocument, layerId: string, frameId: string, appLayers: ReadonlySet<string>): string | null {
+    const below = this.layerBelow(doc, layerId, frameId)
+    return below ? this.mergeIdsWhy(doc, [layerId, below], appLayers) : '아래 레이어 없음'
+  }
+
+  private async merge(doc: PixelDocument, ids: string[]): Promise<Awaited<ReturnType<typeof mergeLayers>>> {
+    const appLayers = await this.appLayers(doc)
+    const why = this.mergeIdsWhy(doc, ids, appLayers)
+    if (why) throw new Error(why)
+    return mergeLayers(doc, this.ctx, ids, ids.find((id) => appLayers.has(id)))
   }
 
   /** W71: the motion's settings when it is a drawn motion (새로 그리기 동작); null for every other picture and old motions. */
@@ -989,7 +1036,8 @@ export class EditorSession {
       case 'editColor':
         return { changes: await editPaletteColor(doc, this.ctx, action.from, action.to), reason: `팔레트 색 고침 ${action.from} → ${action.to}` }
       case 'renameLayer':
-        return { changes: renameLayer(doc, action.layerId, action.name), reason: `레이어 이름 바꿈: ${action.name.trim()}` }
+        return { changes: renameLayer(doc, action.layerId, action.name), reason: `레이어 이름 바꿈: ${action.name.trim()}`,
+          ...(action.fresh && this.madeLayer?.layerId === action.layerId && { joins: this.madeLayer.editId }) }
       case 'deleteReference':
         return { changes: deleteReferenceLayer(doc, action.layerId), reason: '밑바탕 지움' }
       case 'setLayerVisible':
@@ -1001,6 +1049,29 @@ export class EditorSession {
       case 'addLayer': {
         const { changes, layerId } = addLayer(doc, action.kind, action.name)
         return { changes, addedLayerId: layerId, reason: action.kind === 'fx' ? '이펙트 레이어 추가' : '레이어 추가' }
+      }
+      case 'setLayerLocked':
+        return { changes: setLayerLocked(doc, action.layerId, action.locked), reason: action.locked ? '레이어 잠금' : '레이어 잠금 풀기' }
+      case 'duplicateLayer': {
+        const { changes, layerId } = duplicateLayer(doc, action.layerId)
+        return { changes, addedLayerId: layerId, reason: '레이어 복사' }
+      }
+      case 'deleteLayer':
+        if ((await this.appLayers(doc)).has(action.layerId)) throw new Error(APP_LAYER_WHY)
+        return { changes: deleteLayer(doc, action.layerId), reason: '레이어 지움' }
+      case 'mergeDown': {
+        const below = this.layerBelow(doc, action.layerId, this.shownFrame(doc))
+        if (!below) throw new Error('아래 레이어 없음')
+        const { changes, layerId } = await this.merge(doc, [action.layerId, below])
+        return { changes, addedLayerId: layerId, reason: '아래 레이어와 합침' }
+      }
+      case 'mergeVisible': {
+        const { changes, layerId } = await this.merge(doc, visibleLayers(doc))
+        return { changes, addedLayerId: layerId, reason: '보이는 레이어 모두 합침' }
+      }
+      case 'cellsToLayer': {
+        const { changes, layerId, count } = await cellsToLayer(doc, this.ctx, action.layerId, action.frameId, action.cells, action.keep)
+        return { changes, addedLayerId: layerId, reason: `${cut(action.frameId)} · ${count}칸을 새 레이어로 ${action.keep ? '복사' : '뗌'}` }
       }
       default:
         return this.rigChangesFor(doc, action, origin)
@@ -1209,13 +1280,14 @@ export class EditorSession {
   private async applyHumanOnce(build: (doc: PixelDocument, origin?: DraftOrigin) => Promise<Built>): Promise<string | undefined> {
     for (let attempt = 0; ; attempt++) {
       const { document: doc, origin } = await this.stage.readDraft()
-      const { changes, reason, select, builds, addedLayerId, linked } = await build(doc, origin)
+      const { changes, reason, select, builds, addedLayerId, joins, linked } = await build(doc, origin)
       if (changes.length === 0) return
       try {
-        const bundle = (await this.stage.saveEdit({ author: 'human', reason, baseHash: documentHash(doc), changes, builds, linked }))?.bundle ?? null
+        const bundle = (await this.stage.saveEdit({ author: 'human', reason, baseHash: documentHash(doc), changes, builds, joins, linked }))?.bundle ?? null
         if (!bundle) return
         this.lastHash = bundle.afterHash
         this.lastOwnEdit = { beforeHash: bundle.beforeHash, afterHash: bundle.afterHash }
+        if (addedLayerId) this.madeLayer = { layerId: addedLayerId, editId: bundle.id }
         if (select) this.selected = select
         return addedLayerId
       } catch (error) {

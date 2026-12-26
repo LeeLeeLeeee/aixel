@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ditherEdits, ditherPairEdges, type DitherPattern } from '../../core/methods/pixel/tools/dither'
-import type { CellEdit, Grid, Rect } from '../../core/methods/pixel/tools'
+import type { Area, CellEdit, Grid } from '../../core/methods/pixel/tools'
 import { EffectFoot, EffectHead, previewOf, Seg, type EffectPreview, type PreviewMode } from './FinishDialog'
 
 const SHOWN = 4
@@ -11,7 +11,7 @@ const SHOWN = 4
  */
 export function DitherPanel({ grid, rect, palette, target, editable, onWhole, onPreview, onApply, onClose }: {
   grid: Grid
-  rect: Rect
+  rect: Area
   palette: readonly string[]
   target: string
   editable?: (x: number, y: number) => boolean

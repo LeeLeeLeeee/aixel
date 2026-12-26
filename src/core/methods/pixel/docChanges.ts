@@ -17,13 +17,13 @@ import { recolorShapes } from './rigChanges'
 
 const json = (value: unknown): JsonValue => structuredClone(value) as JsonValue
 
-function layerIndex(doc: PixelDocument, layerId: string): number {
+export function layerIndex(doc: PixelDocument, layerId: string): number {
   const i = doc.layers.findIndex((l) => l.id === layerId)
   if (i < 0) throw new Error(`없는 레이어: ${layerId}`)
   return i
 }
 
-function layersChange(doc: PixelDocument, after: Layer[]): ValueChange {
+export function layersChange(doc: PixelDocument, after: Layer[]): ValueChange {
   return { type: 'value', path: ['layers'], before: json(doc.layers), after: json(after) }
 }
 
@@ -35,7 +35,7 @@ function withOrderOffset(layer: Layer, offset: number): Layer {
 }
 
 /** Keep every other layer in the same relative compositing slot when user references move. */
-function keepDrawSlots(before: Layer[], after: Layer[]): Layer[] {
+export function keepDrawSlots(before: Layer[], after: Layer[]): Layer[] {
   const oldIndexes = new Map(before.map((layer, index) => [layer.id, index]))
   const anchor = after.findIndex((layer) => !isUserReference(layer) && oldIndexes.has(layer.id))
   const shift = anchor < 0 ? 0 : anchor - oldIndexes.get(after[anchor].id)!

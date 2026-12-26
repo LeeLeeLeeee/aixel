@@ -1,6 +1,6 @@
 import { shortcutKey } from '../common/shortcutKey'
 
-export const TOOL_KEYS = { pencil: 'b', eraser: 'e', picker: 'i', fill: 'g', swap: 'r', select: 'm', finish: '' } as const
+export const TOOL_KEYS = { pencil: 'b', eraser: 'e', picker: 'i', fill: 'g', swap: 'r', select: 'm', wand: 'w', lasso: 'l', layer: 'v', finish: '' } as const
 
 type KeyboardTool = keyof typeof TOOL_KEYS
 export type DrawingTool = Exclude<KeyboardTool, 'finish'>
@@ -76,7 +76,8 @@ interface KeyBinding extends ShortcutRow {
 
 const unmodified = { mod: false, shift: false }
 export const TOOL_LABELS: Record<DrawingTool, string> = {
-  pencil: '연필', eraser: '지우개', picker: '스포이트', fill: '채우기', swap: '색 바꾸기', select: '사각형 선택'
+  pencil: '연필', eraser: '지우개', picker: '스포이트', fill: '채우기', swap: '색 바꾸기', select: '사각형 선택',
+  wand: '같은 색 선택', lasso: '둘러 그려 선택', layer: '레이어 선택'
 }
 const arrows = [
   { key: 'arrowleft', dx: -1, dy: 0, direction: '왼쪽으로' },
@@ -94,7 +95,8 @@ const bindings: KeyBinding[] = [
     help: { group: '창 닫기', label: '열린 창 닫기' } },
   // Keep the tool lookup for an event with an empty key as well.
   ...(Object.keys(TOOL_KEYS) as KeyboardTool[]).map((tool): KeyBinding => ({
-    key: TOOL_KEYS[tool], mod: false, inPopup: true, when: (state) => state.popup !== 'palette', run: { type: 'tool', tool },
+    // ⇧V turns the area over.
+    key: TOOL_KEYS[tool], mod: false, ...(tool === 'layer' && { shift: false }), inPopup: true, when: (state) => state.popup !== 'palette', run: { type: 'tool', tool },
     help: tool === 'finish' ? null : { group: '도구', label: TOOL_LABELS[tool] + ' 고르기' }
   })),
   { key: 'z', mod: true, stopsPlayback: true, preventDefault: true, run: ({ shift }) => ({ type: shift ? 'redo' : 'undo' }),

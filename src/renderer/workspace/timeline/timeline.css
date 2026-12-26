@@ -39,6 +39,7 @@
 }
 .wt-end-sep { flex: none; width: 1px; height: 22px; background: #353535; }
 .wt-row-text { position: relative; flex: 1; min-width: 0; }
+.wt-row-input { flex: 1; min-width: 0; height: 30px; }
 .wt-row-label { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .wt-row-time {
   position: absolute;

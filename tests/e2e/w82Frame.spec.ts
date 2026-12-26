@@ -277,8 +277,14 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
       await onion.click()
       await expect(onion).toHaveAttribute('aria-pressed', 'true')
       // 색 도구 묶음은 한 단추(모서리 삼각형)로 접히고, 오른쪽 클릭으로 펼침.
-      const folded = page.locator('.ws-tools .ic-folded')
-      await expect(folded).toHaveCount(1)
+      // 영역 고르기(사각형 · 같은 색 · 둘러 그리기)도 한 단추로 접힌다.
+      await expect(page.locator('.ws-tools .ic-folded')).toHaveCount(2)
+      const folded = page.locator('.ws-tools .ic-folded').last()
+      await page.locator('.ws-tools .ic-folded').first().click({ button: 'right' })
+      const areas = page.getByRole('menu', { name: '영역 고르기' })
+      for (const name of ['사각형 선택', '같은 색 선택', '둘러 그려 선택']) await expect(areas.getByRole('button', { name, exact: true })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(areas).toBeHidden()
       await folded.click({ button: 'right' })
       const fly = page.getByRole('menu', { name: '색 도구' })
       for (const name of ['색 바꾸기', '외곽선 그리기', '밑바탕 색']) await expect(fly.getByRole('button', { name, exact: true })).toBeVisible()

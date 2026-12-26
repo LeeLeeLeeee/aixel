@@ -91,9 +91,9 @@ const COL_W = 150
 const GAP = 6
 
 /**
- * M13a. The area actions next to the selection, in picture pixels. It tries the right side and the left side (as a
- * column), then below and above (as a row), and takes the place that covers the fewest painted cells; past the
- * picture's edge it covers none. M14e: the row stays inside the part of the picture pane that is in view, and folds
+ * M13a. The area actions near the selection, in picture pixels. It tries beside it (as a column) and below and above it
+ * (as a row), then beside the whole picture and along the pane's top and bottom, and takes the first place that covers
+ * the fewest painted cells; past the picture's edge it covers none. M14e: the row stays inside the part of the picture pane that is in view, and folds
  * onto two lines when the pane is narrower than one line, so no action ends up under the side panels.
  */
 export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
@@ -109,7 +109,7 @@ export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
   const [rowW, setRowW] = useState(740)
   const [rowH, setRowH] = useState(ROW_H)
   // The pane's visible span in picture pixels (the picture may be scrolled, or centred in a wider pane).
-  const [seen, setSeen] = useState<{ left: number; right: number } | null>(null)
+  const [seen, setSeen] = useState<{ left: number; right: number; top: number; bottom: number } | null>(null)
   // The widest scroll bar the pane has shown, always kept out of the span: a row that brings the bar and then fits
   // without it must not measure two widths in turn (M14e review: the pane flipped 649↔664 and React gave up).
   const scrollBar = useRef(0)
@@ -134,15 +134,20 @@ export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
     }
     return n
   }
+  // A column is pulled up into the pane's visible span; one taller than the pane gives way to a row.
+  const colFits = !seen || colH + 2 * GAP <= seen.bottom - seen.top
+  const colTop = seen && colFits ? Math.max(seen.top + GAP, Math.min(selTop, seen.bottom - GAP - colH)) : selTop
   const places = [
-    { col: true, left: selRight + GAP, top: selTop },
+    { col: true, left: selRight + GAP, top: colTop },
     { col: false, left: rowLeft, top: selBottom + GAP },
     { col: false, left: rowLeft, top: selTop - rowH - GAP },
-    { col: true, left: selLeft - COL_W - GAP, top: selTop }
+    { col: true, left: selLeft - COL_W - GAP, top: colTop },
+    { col: true, left: -COL_W - GAP, top: colTop },
+    { col: true, left: artW + GAP, top: colTop },
+    ...(seen ? [{ col: false, left: rowLeft, top: seen.top + GAP }, { col: false, left: rowLeft, top: seen.bottom - rowH - GAP }] : [])
   ]
-    // The left side and the top past the picture are cut off by the scroll box, so those places must stay inside
-    // (a row is already pulled into the pane's visible span).
-    .filter((p) => (!p.col || p.left >= 0) && p.top >= 0)
+    // Only what the pane shows (a row is already pulled into its width).
+    .filter((p) => p.col ? colFits && p.left >= lo && p.left + COL_W <= hi : !seen || (p.top >= seen.top && p.top + rowH <= seen.bottom))
   const best = (places.length > 0 ? places : [{ col: true, left: selRight + GAP, top: selTop }])
     .map((p) => ({ ...p, n: covered(p.left, p.top, p.col ? COL_W : rowW, p.col ? colH : rowH) }))
     .reduce((a, b) => (b.n < a.n ? b : a))
@@ -154,7 +159,9 @@ export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
       scrollBar.current = Math.max(scrollBar.current, pane.offsetWidth - pane.clientWidth)
       const left = pane.scrollLeft - art.offsetLeft
       const right = left + pane.offsetWidth - scrollBar.current
-      if (seen?.left !== left || seen?.right !== right) setSeen({ left, right })
+      const top = pane.scrollTop - art.offsetTop
+      const bottom = top + pane.offsetHeight - scrollBar.current
+      if (seen?.left !== left || seen.right !== right || seen.top !== top || seen.bottom !== bottom) setSeen({ left, right, top, bottom })
     }
     if (best.col || !el) return
     if (el.offsetWidth !== rowW) setRowW(el.offsetWidth)
@@ -171,9 +178,9 @@ export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
       onPointerDown={(e) => e.stopPropagation()}
     >
       {actions.map((a) => (
-        <button key={a.id} type="button" className="ed-region-btn" disabled={a.why !== null} title={a.why ?? `${a.label} (${a.keys})`} onClick={a.run}>
+        <button key={a.id} type="button" className="ed-region-btn" disabled={a.why !== null} title={a.why ?? (a.keys ? `${a.label} (${a.keys})` : a.label)} onClick={a.run}>
           {a.label}
-          <span className="ed-region-key">{a.keys}</span>
+          {a.keys ? <span className="ed-region-key">{a.keys}</span> : null}
         </button>
       ))}
     </div>

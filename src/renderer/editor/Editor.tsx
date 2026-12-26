@@ -5,14 +5,17 @@ import type { EditorStageReturn, EditorStart, LayerExitGuard } from './editorEnt
 import { LAYER_PAINT_LAYER, MASK_PALETTE_WHY, parseLayerPaintStage, TILE_MOTION_PAINT } from '../../shared/layered/paint'
 import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import {
+  areaCells,
   cellAt,
   floodFill,
+  inRect,
   linePoints,
   nearestColor,
   replaceColor,
   strokeEdits,
   underlayColors,
   withEdits,
+  type Area,
   type CellEdit,
   type Grid,
   type ColorSource,
@@ -36,10 +39,11 @@ import { useCanvasBackground } from './canvasDisplay'
 import type { CompareMode } from '../stage/Picture'
 import { shortcutKey } from '../common/shortcutKey'
 import { resolveEditorKey, TOOL_KEYS, TOOL_LABELS, type DrawingTool, type Popup } from './editorKeys'
+import { LayerMenu } from './LayerMenu'
 import { ShortcutDialog } from './ShortcutDialog'
 import { EditorRun, MotionEditorRun } from './EditorRun'
 import { ErrorDetail, errorDetailOf } from './ErrorDetail'
-import { compositeCells, colorShownAt, effectLayerCells, gridOf } from './paint'
+import { compositeCells, colorShownAt, effectLayerCells, gridOf, layerAtCell } from './paint'
 import { HistoryPanel, PalettePanel, type PaletteNote } from './Panels'
 import { useLayerOpacity } from './layerOpacity'
 import { drawnCanvas, hasChangedDrawnPose, MODEL_LAYER_ID } from './drawnCuts'
@@ -55,7 +59,7 @@ import { index as cutIndexOf, TagEditor, tagsAt, type TagDraft } from './Timelin
 import { useAssetRuns, type Crumb } from '../common/TopBar'
 import { canvasWords, innerStageName, isEnded, mapWords, stageRun, workerLabel } from '../stage/words'
 import { GUIDE_SHAPES, useGuideTools, useRigTools, type RigTool } from './useRigTools'
-import { useAreaSelection } from './useAreaSelection'
+import { useAreaSelection, type AreaTool } from './useAreaSelection'
 import { layerTarget, partTarget, toShape, type LayerTarget, type PaintTarget } from './paintTarget'
 import { PastRuns } from '../stage/tasks/TaskPieces'
 import type { CanvasBarProps } from '../workspace/CanvasBar'
@@ -138,7 +142,7 @@ const RIG_TOOLS: { id: RigTool; label: string; d: string; hint?: string; stages:
 
 /** W82 작업 화면 도구 아이콘(캔버스 「아이콘 · 툴팁 글 · 키」 판). */
 const TOOL_ICONS: Record<string, IconName> = {
-  pencil: 'pencil', eraser: 'eraser', picker: 'picker', fill: 'fill', swap: 'swap', select: 'select', finish: 'outline',
+  pencil: 'pencil', eraser: 'eraser', picker: 'picker', fill: 'fill', swap: 'swap', select: 'select', wand: 'wand', lasso: 'lasso', layer: 'layer_pick', finish: 'outline',
   part: 'cursor', joint: 'joint', anchor: 'attach', pivot: 'pivot', guide: 'fence', move: 'move'
 }
 
@@ -159,10 +163,19 @@ const TOOLS: { id: Tool | 'finish'; label: string; key: string; d: string; hint:
     label: TOOL_LABELS.select,
     key: TOOL_KEYS.select,
     d: 'M3.5 4.5 H6 M8.5 4.5 H11.5 M14 4.5 H16.5 V7 M16.5 9 V11 M16.5 13 V15.5 H14 M11.5 15.5 H8.5 M6 15.5 H3.5 V13 M3.5 11 V9 M3.5 7 V4.5',
-    hint: '사각형 선택 (M) · 끌어 옮김 · 화살표 1픽셀 · Esc 풀기'
+    hint: '사각형 선택 (M) · Shift 더하기 · Alt+Shift 빼기 · 끌어 옮김 · 화살표 1픽셀 · Esc 풀기'
   },
+  { id: 'wand', label: TOOL_LABELS.wand, key: TOOL_KEYS.wand, d: 'M3 17 L12 8 M11 6 L14 9 M15 2 V5 M18 5 H15 M16 8 L15 7', hint: '같은 색 선택 (W) · 이어진 같은 색 · Shift 더하기 · Alt+Shift 빼기' },
+  { id: 'lasso', label: TOOL_LABELS.lasso, key: TOOL_KEYS.lasso, d: 'M10 3 C16 3 18 6 17 9 C16 12 12 13 8 12 C3 11 2 7 4 5 C5 4 7 3 10 3 M7 12 C6 14 7 15 8 17', hint: '둘러 그려 선택 (L) · Shift 더하기 · Alt+Shift 빼기' },
+  { id: 'layer', label: TOOL_LABELS.layer, key: TOOL_KEYS.layer, d: 'M9 3 L16 6.5 L9 10 L2 6.5 Z M10 10 L18 13.5 L14.5 14.5 L13 18 Z', hint: '레이어 선택 (V) · 그림을 누르면 그 레이어를 고름' },
   { id: 'finish', label: '외곽선 그리기', key: TOOL_KEYS.finish, d: 'M4 4 H16 V16 H4 Z M7 7 H13 V13 H7 Z', hint: '외곽선 그리기 · 외곽선, 그늘색, 안티에일리어싱' }
 ]
+
+/** The answer names the layer to work on next: nothing is drawn on the old one meanwhile. */
+const NEW_LAYER_ACTIONS = new Set<EditorAction['type']>(['addLayer', 'duplicateLayer', 'cellsToLayer', 'mergeDown', 'mergeVisible'])
+/** The new layer's name is typed on its row at once. */
+const NAMED_LAYER_ACTIONS = new Set<EditorAction['type']>(['cellsToLayer', 'duplicateLayer'])
+const isAreaTool = (tool: string): tool is AreaTool => tool === 'select' || tool === 'wand' || tool === 'lasso'
 
 const GUIDE_LOCK = '울타리 바뀜 · 먼저 다시 잘라 주세요'
 const GUIDE_LOCKED_TOOLS = new Set<Tool | 'finish'>(['pencil', 'eraser', 'fill', 'swap', 'move', 'finish'])
@@ -253,13 +266,16 @@ export function Editor({
     layerId: string
     partId: string | null
     grid: Grid
-    rect: Rect
+    rect: Area
     editable?: (x: number, y: number) => boolean
     apply: (edits: CellEdit[]) => boolean
   } | null>(null)
   const [finishOpen, setFinishOpen] = useState(false)
   const [putting, setPutting] = useState(false)
   const puttingLayer = useRef(false)
+  const [solo, setSolo] = useState(false)
+  const [namingLayer, setNamingLayer] = useState<string | null>(null)
+  const [layerMenu, setLayerMenu] = useState<{ x: number; y: number } | null>(null)
   const [pendingLayerAdds, setPendingLayerAdds] = useState(0)
   const addingLayer = pendingLayerAdds > 0
   /** U4: what an open effect panel would change, drawn on the picture before anything changes. */
@@ -534,8 +550,12 @@ export function Editor({
       closeEffects()
       setFrameMove(null)
     }
-    const call = () => window.aixelEditor.editorAct(target, action)
-    if (action.type === 'addLayer') {
+    const call = async (): Promise<EditorResult> => {
+      const result = await window.aixelEditor.editorAct(target, action)
+      if (result.ok && result.addedLayerId && NAMED_LAYER_ACTIONS.has(action.type)) setNamingLayer(result.addedLayerId)
+      return result
+    }
+    if (NEW_LAYER_ACTIONS.has(action.type)) {
       closeEffects()
       setPendingLayerAdds((count) => count + 1)
       return send(call, () => setPendingLayerAdds((count) => count - 1), undefined, action)
@@ -819,10 +839,11 @@ export function Editor({
   const active = activeId ? (layers.get(activeId) ?? null) : null
   /** The rig layer is the one being edited (not a plain or fx layer of the same picture). */
   const rigActive = rig !== null && activeId === rig.layerId
-  // W71 리뷰 2: a drawing tool always paints the 「그린 컷」. Choosing a part from the list keeps the tool, so the chosen
+  // W71 리뷰 2: a drawing tool paints the 「그린 컷」, or the drawn layer chosen beside it, never the 자세 그림. Choosing a part from the list keeps the tool, so the chosen
   // layer goes back to the 그린 컷 at once instead of painting the part shape every cut shares.
   const drawLayerId = view?.drawn?.drawLayerId ?? null
-  const paintLayer = drawLayerId ? layers.get(drawLayerId) ?? null : active
+  const ownLayer = active?.kind === 'pixel' || active?.kind === 'fx'
+  const paintLayer = drawLayerId && !ownLayer ? layers.get(drawLayerId) ?? null : active
   const paintRig = !drawLayerId && rigActive
   const poseTool = RIG_TOOLS.some((t) => t.id === tool)
   useEffect(() => {
@@ -855,6 +876,9 @@ export function Editor({
     if (!rig || !layer) return shownEdits
     return new Map(shownEdits).set(layer.id, { ...layer, cells: partsPicture(rig, wsHiddenParts) })
   }, [shownEdits, rig, wsHiddenParts])
+  /** 「이 레이어만 보기」: the canvas alone leaves the others out; the document, its small previews and what is sent do not change. */
+  const soloed = useMemo(() => solo && active && !compare
+    ? new Map([...shown].map(([id, layer]) => [id, { ...layer, visible: id === active.id }])) : shown, [solo, active?.id, compare, shown])
   // The version comparison uses the work itself, so it leaves out both display-only layers.
   const activePoseCompare = compare ? null : poseCompare
   const poseShown = activePoseCompare === 'overlay'
@@ -865,7 +889,7 @@ export function Editor({
   const poseChangeCells = poseChanged && !compare && !showEffectResult && !played && activePoseCompare !== 'wipe' ? poseLayer?.cells : undefined
   const poseChangeOpacity = poseOpacity / 100
   const poseBehind = poseShown && !poseChangeCells && !showEffectResult
-  const canvasShown = useMemo(() => view ? drawnCanvas(view, shown, { pose: poseBehind, model: modelShown && !compare }) : null, [view, shown, poseBehind, modelShown, compare])
+  const canvasShown = useMemo(() => view ? drawnCanvas(view, soloed, { pose: poseBehind, model: modelShown && !compare }) : null, [view, soloed, poseBehind, modelShown, compare])
   const poseWipeCells = activePoseCompare === 'wipe' && !played && !showEffectResult ? poseLayer?.cells : undefined
   const canvasOpacity = useCallback((layer: Pick<EditorLayer, 'id' | 'kind'>): number => layer.id === MODEL_LAYER_ID ? modelOpacity
     : view?.drawn?.poseLayerId === layer.id ? poseOpacity : layerOpacity.of(layer), [view?.drawn?.poseLayerId, modelOpacity, poseOpacity, layerOpacity.of])
@@ -1029,7 +1053,7 @@ export function Editor({
     if (id === 'part' && partToolWhy) return setNote({ text: partToolWhy, refused: true })
     // W71: a pose tool works on the hidden 자세 그림 (and shows it); every other tool on the 「그린 컷」.
     const onPose = RIG_TOOLS.some((t) => t.id === id)
-    const to = view?.drawn && rig ? (onPose ? rig.layerId : view.drawn.drawLayerId) : null
+    const to = view?.drawn && rig ? (onPose ? rig.layerId : ownLayer ? null : view.drawn.drawLayerId) : null
     if (to && to !== activeId) setActiveId(to)
     if (to && onPose) setPoseCompare('overlay')
     if (id !== 'finish') return setTool(id)
@@ -1081,7 +1105,7 @@ export function Editor({
     setManualZoom(place.view.zoom)
     placeScroll.current = { left: place.view.scrollLeft, top: place.view.scrollTop }
     const sel = place.view.selection
-    if (sel && sel.x + sel.w <= view.width && sel.y + sel.h <= view.height) select({ x: sel.x, y: sel.y, width: sel.w, height: sel.h })
+    if (sel && sel.x + sel.w <= view.width && sel.y + sel.h <= view.height) select({ x: sel.x, y: sel.y, width: sel.w, height: sel.h, ...(sel.mask && { mask: sel.mask }) })
   }, [view, target, frameId, issueCell, act, select])
   useLayoutEffect(() => {
     const box = stageRef.current?.querySelector<HTMLElement>('.ed-scroll')
@@ -1111,7 +1135,7 @@ export function Editor({
   placeNow.current = () => {
     if (!view || !restored.current || restoringCut.current || zoom <= 0) return
     const shown = { zoom, scrollLeft: scrolled.current.left, scrollTop: scrolled.current.top,
-      selection: selection ? { x: selection.x, y: selection.y, w: selection.width, h: selection.height } : null }
+      selection: selection ? { x: selection.x, y: selection.y, w: selection.width, h: selection.height, ...(selection.mask && { mask: selection.mask }) } : null }
     rememberPlace(target.root, {
       assetId: target.assetId, stageId: target.stageId ?? null, frameId: view.frameId, layerId: activeId ?? undefined, view: shown
     })
@@ -1555,10 +1579,18 @@ export function Editor({
     paintCells(to, edits)
   }
 
+  const pickLayer: CellHandler = (kind, cell) => {
+    if (kind !== 'down' || cell.x < 0 || cell.y < 0 || cell.x >= view.width || cell.y >= view.height) return
+    const id = layerAtCell(view, soloed, cell.y * view.width + cell.x)
+    if (!id) return setNote({ text: '누른 곳에 그림 없음', refused: false })
+    setActiveId(id)
+    setNote({ text: `「${layers.get(id)?.name}」 레이어 고름`, refused: false })
+  }
+
   const swapCell = recolorCell('swap')
-  const rigCell = (rigTool: Exclude<RigTool, 'guide'>): CellHandler => (kind, cell, pointer, pixels) => {
+  const rigCell = (rigTool: Exclude<RigTool, 'guide'>): CellHandler => (kind, cell, pointer, pixels, keys) => {
     if (rigTool === 'part' && partToolWhy) return
-    if (!rig) return swapCell(kind, cell, pointer, pixels)
+    if (!rig) return swapCell(kind, cell, pointer, pixels, keys)
     setActiveId(rig.layerId)
     onRigCell(kind, cell, pointer, rigTool, pixels)
   }
@@ -1568,7 +1600,10 @@ export function Editor({
     picker: pickCell,
     fill: recolorCell('fill'),
     swap: swapCell,
-    select: onSelectCell,
+    select: onSelectCell('select'),
+    wand: onSelectCell('wand'),
+    lasso: onSelectCell('lasso'),
+    layer: pickLayer,
     part: rigCell('part'),
     anchor: rigCell('anchor'),
     pivot: rigCell('pivot'),
@@ -1577,7 +1612,7 @@ export function Editor({
     guide: guides.onCell
   }
 
-  const onCell: CellHandler = (kind, cell, pointer, pixels) => {
+  const onCell: CellHandler = (kind, cell, pointer, pixels, keys) => {
     if (putting || paintHold || layerExit || comparing) return
     if (kind === 'down') {
       ignorePress.current = playing || addingLayer
@@ -1592,13 +1627,12 @@ export function Editor({
       return
     }
     if (guidesChanged && GUIDE_LOCKED_TOOLS.has(tool)) return
-    if (guidesChanged && tool === 'select' && kind === 'down' && selection &&
-        cell.x >= selection.x && cell.y >= selection.y && cell.x < selection.x + selection.width && cell.y < selection.y + selection.height) return
+    if (guidesChanged && isAreaTool(tool) && kind === 'down' && !keys.shift && selection && inRect(selection, cell.x, cell.y)) return
     if (fence.kind) {
       if (!cutting) fence.onCell(kind, pointer)
       return
     }
-    pointerHandlers[tool](kind, cell, pointer, pixels)
+    pointerHandlers[tool](kind, cell, pointer, pixels, keys)
   }
 
   const at = cutIndexOf(view)
@@ -1645,7 +1679,20 @@ export function Editor({
     if (!joined(part)) own.push({ ...part.pivot, strong: true, label: '도는 점' })
     return [...others, ...own]
   })()
+  // Splitting works on the person's own drawn layers, not on part shapes or a layer painted for a scene.
+  const partStage = rig?.stage === 'parts'
+  const ownLayers = !partStage && !layerPaint
+  const toLayer = (keep: boolean): void => {
+    if (!selection || !paintLayer) return
+    act({ type: 'cellsToLayer', layerId: paintLayer.id, frameId: view.frameId, keep,
+      cells: areaCells(view, selection).map((i) => ({ x: i % view.width, y: Math.floor(i / view.width) })) })
+  }
+  const toLayerWhy = addingLayer ? savingLayer : !paintLayer ? '레이어 고르기 먼저' : paintLayer.kind !== 'pixel' && paintLayer.kind !== 'fx' ? '그림이나 이펙트 레이어 고르기 먼저' : null
   const allRegionActions: RegionAction[] = [
+    ...(ownLayers ? [
+      { id: 'toLayer', label: '새 레이어로 떼기', keys: '', why: toLayerWhy ?? paintLayer?.lockedWhy ?? null, run: () => toLayer(false) },
+      { id: 'copyToLayer', label: '새 레이어로 복사', keys: '', why: toLayerWhy, run: () => toLayer(true) }
+    ] : []),
     { id: 'copy', label: '복사', keys: '⌘C', why: null, run: () => void copy() },
     { id: 'cut', label: '잘라내기', keys: '⌘X', why: null, run: cut },
     { id: 'paste', label: '제자리 붙이기', keys: '⌘⇧V', why: !hasClip ? '복사한 것 없음' : paintRig && savingRigPaint ? '모양 그림 저장 중' : null, run: () => paste(true) },
@@ -1656,11 +1703,12 @@ export function Editor({
     { id: 'fill', label: '색 채우기', keys: '⇧F', why: useUnderlay ? (underlaySource ? null : missingUnderlay) : paintColor ? null : '색 고르기 먼저', run: fillArea },
     { id: 'dither', label: '섞기', keys: '⇧D', why: addingLayer ? savingLayer : comparing ? '비교 끄기 먼저' : paintLayer?.lockedWhy ?? null, run: openDither }
   ]
-  const regionActions = allRegionActions.map((action) => guidesChanged && action.id !== 'copy' ? { ...action, why: GUIDE_LOCK } : action)
+  const regionActions = allRegionActions.map((action) => guidesChanged && action.id !== 'copy' ? { ...action, why: GUIDE_LOCK }
+    : paintLayer?.locked && action.id !== 'copy' && action.id !== 'copyToLayer' ? { ...action, why: paintLayer.lockedWhy } : action)
   const fxTarget = fxPart ? `${fxPart.name} 모양` : `${fxLayer?.name ?? ''} 레이어`
   const fxPanel = dither ? (
     <DitherPanel grid={dither.grid} rect={dither.rect} palette={view.palette} editable={dither.editable} target={fxTarget}
-      onWhole={dither.rect.width === view.width && dither.rect.height === view.height ? null : () => {
+      onWhole={!dither.rect.mask && dither.rect.width === view.width && dither.rect.height === view.height ? null : () => {
         deselect()
         setDither({ ...dither, rect: { x: 0, y: 0, width: view.width, height: view.height } })
       }}
@@ -1728,7 +1776,7 @@ export function Editor({
               <Canvas
                 reference={showDesignReference ? reference : undefined}
                 view={canvasShown?.view ?? view}
-                layers={canvasShown?.layers ?? shown}
+                layers={canvasShown?.layers ?? soloed}
                 zoom={zoom}
                 flip={flip}
                 grid={grid}
@@ -1863,7 +1911,6 @@ export function Editor({
   const stateText = confirmingDraft ? (reasonWords ? '확정 중' : '확인 창에서 「판 확정」 또는 「그만두기」를 선택하세요')
     : layerPaint ? `${tilePaint ? '움직임' : '레이어'}에 넣기 전` : fence.kind ? '울타리 ' + fence.shapes.length + (cutting ? ' · 자르는 중' : ' · 자르기 전') : reasonWords ? `그림 검토 · ${reasonWords}` : character?.state ?? (onStage && !itemAnimation ? view.stateText : view.commitWhy ?? view.stateText)
   // W81 F 자세 확인: the part tools come first; a task can keep only its own tools.
-  const partStage = rig?.stage === 'parts'
   const partList = (partStage && !character) || poseView === 'parts'
   const poseControls = poseView === 'pose' || (partStage && !poseView && (!character?.timeline || character.tools?.includes('pivot')))
   const wsTools = [...rigTools.map((t) => ({ ...t, key: undefined as string | undefined })), ...TOOLS.map((t) => ({ ...t, key: t.key as string | undefined }))]
@@ -1948,7 +1995,16 @@ export function Editor({
   // The timeline's selected row is the layer used by these commands.
   const layerAt = active ? view.layers.indexOf(active) : -1
   const pickWhy = active ? null : '레이어 고르기 먼저'
+  const layerTools: (WorkspaceCommand & { icon: IconName })[] = [
+    { id: 'layer-solo', icon: 'layer_solo', label: '이 레이어만 보기', on: solo && !!active && !wsPlaying, disabledWhy: pickWhy, run: () => setSolo(!solo) },
+    { id: 'layer-copy', icon: 'layer_copy', label: '레이어 복사', disabledWhy: pickWhy ?? (ownLayer ? null : '그림이나 이펙트 레이어 고르기 먼저'), run: () => active && act({ type: 'duplicateLayer', layerId: active.id }) },
+    { id: 'layer-down', icon: 'layer_down', label: '아래와 합치기', disabledWhy: pickWhy ?? active?.mergeDownWhy ?? null, run: () => active && act({ type: 'mergeDown', layerId: active.id }) },
+    { id: 'layer-flat', icon: 'layer_flat', label: '보이는 것 모두 합치기', disabledWhy: view.mergeVisibleWhy, run: () => act({ type: 'mergeVisible' }) },
+    { id: 'layer-delete', icon: 'trash', label: '레이어 지우기', disabledWhy: pickWhy ?? active?.deleteWhy ?? null, run: () => active && act({ type: 'deleteLayer', layerId: active.id }) }
+  ]
   const layerCommands: WorkspaceCommand[] = [
+    ...layerTools.map(({ icon: _icon, ...command }) => command),
+    { id: 'layer-lock', label: active?.locked ? '레이어 잠금 풀기' : '레이어 잠그기', disabledWhy: pickWhy ?? (ownLayer ? null : '그림이나 이펙트 레이어 고르기 먼저'), run: () => active && act({ type: 'setLayerLocked', layerId: active.id, locked: !active.locked }) },
     { id: 'layer-front', label: '고른 레이어 앞으로', disabledWhy: pickWhy ?? (layerAt === view.layers.length - 1 ? '맨 앞' : null), run: () => active && act({ type: 'moveLayer', layerId: active.id, delta: 1 }) },
     { id: 'layer-back', label: '고른 레이어 뒤로', disabledWhy: pickWhy ?? (layerAt === 0 ? '맨 뒤' : null), run: () => active && act({ type: 'moveLayer', layerId: active.id, delta: -1 }) },
     { id: 'layer-rename', label: '고른 레이어 이름 바꾸기', disabledWhy: pickWhy, run: () => active && setWsLayerDialog({ kind: 'rename', layerId: active.id, name: active.name }) },
@@ -2419,13 +2475,13 @@ export function Editor({
           }))} /></> : null}
         </>
         const draw = group(['pencil', 'eraser', 'fill', 'picker'])
-        const pick = group(['select'])
+        const pick = group(['select', 'wand', 'lasso'])
         const colour = [...group(['swap', 'finish']), { id: 'underlay', icon: 'base' as const, label: '밑바탕 색', keyHint: 'U', toggle: useUnderlay,
           note: underlayHelp ?? null, disabledWhy: comparing ? '비교 끄기 먼저' : null, run: toggleUnderlay }]
         return <>
           {rigGroup.length ? <><ToolGroup tools={rigGroup} /><ToolSep /></> : null}
           <ToolGroup tools={draw} />
-          {pick.length ? <><ToolSep /><ToolGroup tools={pick} /></> : null}
+          {pick.length ? <><ToolSep /><ToolGroup tools={pick} fold label="영역 고르기" /><ToolGroup tools={group(['layer'])} /></> : null}
           <ToolSep />
           <ToolGroup tools={colour} fold label="색 도구" />
           {showDesignReference && <DesignReferenceButton control={reference} />}
@@ -2479,7 +2535,7 @@ export function Editor({
       timeline={rail ? rail
         : character?.timeline !== undefined ? character.timeline : (poseView || partList ? null
         // A still picture with one shown layer has nothing for the timeline; a hidden one keeps its row to show it again.
-        : !layerPaint && !view.timeline && view.layers.length < 2 && view.layers.every((l) => l.visible) ? null
+        : !layerPaint && !view.timeline && view.layers.length < 2 && view.layers.every((l) => l.visible && !l.locked) ? null
         : <PixelTimeline view={view} activeId={activeId} checked={checked} blockedCuts={blockedCuts} aiCuts={aiCuts}
         gif={view.timeline && !layerPaint && (isMotionStage(target.stageId ?? '') ||
           (!!character && (target.stageId ?? '04-touch') === '04-touch' && view.tags.length > 0))
@@ -2491,11 +2547,22 @@ export function Editor({
             <IconButton icon="onion_next" label="뒤 컷 겹치기" tip="above" toggle={onionNext && nextCells !== null && !wsPlaying} onClick={() => setOnionNext(!onionNext)}
               disabledWhy={nextCells === null ? '마지막 컷 · 뒤 컷 없음' : null} />
           </> : null}
+          {ownLayers ? layerTools.map(({ id, icon, label, on, disabledWhy, run }) => <IconButton key={id} icon={icon} label={label} tip="above"
+            {...(on !== undefined && { toggle: on })} disabledWhy={disabledWhy} onClick={run} />) : null}
           <IconButton icon="layer_add" label="레이어 더하기" tip="above" onClick={() => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' })} />
         </>}
         columnsEnd={view.timeline ? <IconButton icon="frame_add" label="컷 더하기" tip="above" disabledWhy={view.cutsWhy ?? null}
           onClick={() => act({ type: 'addFrame', after: view.frameId })} /> : null}
         act={act} onNote={(text, refused) => setNote({ text, refused })} onSelectCut={selectCut} onSelectLayer={layerPaint ? (id) => { if (layers.get(id)?.kind !== 'reference') setActiveId(id) } : setActiveId} onChecked={setChecked}
+        canLock={ownLayers}
+        naming={namingLayer ? { rowId: namingLayer, undo, done: (name) => {
+          setNamingLayer(null)
+          if (name) act({ type: 'renameLayer', layerId: namingLayer, name, fresh: true })
+        } } : null}
+        onLayerMenu={ownLayers ? (id, at) => {
+          setActiveId(id)
+          setLayerMenu(at)
+        } : undefined}
         canCheck={!comparing && view.timeline && (!!onRedoCuts || !!character?.onRedoCuts || !view.tagsWhy)}
         rowsFor={layerPaint ? (rows) => rows.map((row) => layers.get(row.id)?.kind === 'reference'
           ? { ...row, name: `밑바탕 · ${row.name}`, visible: undefined } : row) : character?.timelineRows} onOtherRowVisible={character?.onRowVisible}
@@ -2589,6 +2656,7 @@ export function Editor({
           <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setFrameMove(null)}>닫기</button>
         </form>
       </div>}
+      {layerMenu ? <LayerMenu at={layerMenu} items={layerCommands.filter(({ id }) => id.startsWith('layer-') && id !== 'layer-fx')} close={() => setLayerMenu(null)} /> : null}
       {wsLayerDialog && dialogLayer ? (
         <div className="ws-dialog" role="dialog" aria-label={wsLayerDialog.kind === 'rename' ? '레이어 이름 바꾸기' : '레이어 보기 투명도'}>
           {wsLayerDialog.kind === 'rename' ? (

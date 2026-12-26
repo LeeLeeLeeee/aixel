@@ -21,6 +21,7 @@ import type { MotionDoc } from '../../shared/mannequinMotion'
 import { templateById } from '../../shared/motionTemplates'
 import type { JsonValue } from '../../shared/json'
 import type { PixelDocument } from '../methods/pixel/document'
+import { refuseWholeCuts } from '../methods/pixel/layerChanges'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng, type Rgba } from '../png'
 import { documentHash, StageStore, type DraftFile } from '../stage'
@@ -97,6 +98,7 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
     const hand = task.overwriteHand ? [] : await handEditedCuts(stage, draft, all)
     const send = all.filter((id) => !hand.includes(id))
     if (!send.length) throw new Error('모든 컷을 손질했습니다. 「손질한 컷도」를 켜야 새 기준으로 다시 그립니다.')
+    refuseWholeCuts(draft.document, send)
     if (hand.length) await checkKeptCuts(prepared.asset, draft.document, (await readPinned(prepared.asset, settings.source)).document, hand)
     return { send, features, rebase: true }
   }
@@ -105,6 +107,8 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
   if (!frameIds.length || new Set(frameIds).size !== frameIds.length || frameIds.some((id) => !plan.cuts.some(({ cutId }) => cutId === id))) {
     throw new Error('다시 그릴 컷을 계획에서 골라 주세요.')
   }
+  // Before 「손질한 컷도」: turning that on would not let these through.
+  refuseWholeCuts(draft.document, frameIds)
   if (!task.redo.overwriteHand) {
     const hand = await handEditedCuts(stage, draft, frameIds)
     if (hand.length) throw new Error(`손질한 컷 ${hand.map((id) => `${plan.cuts.findIndex(({ cutId }) => cutId === id) + 1}번`).join(', ')}이 들어 있습니다. 「손질한 컷도」를 켜야 덮어씁니다.`)

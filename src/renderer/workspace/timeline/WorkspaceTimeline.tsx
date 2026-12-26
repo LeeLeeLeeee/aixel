@@ -22,9 +22,13 @@ interface Props {
   onSeek?: (ms: number) => void
   onCommand(command: TimelineCommand): void
   onNote?(text: string, refused: boolean): void
+  /** The rows' own menu, on a right click or the chosen row's 「더 보기」. */
+  rowMenu?: { has(rowId: string): boolean; open(rowId: string, at: { x: number; y: number }): void }
+  /** The row being named, typed in place of its name. `null`: left as it is. */
+  naming?: { rowId: string; done(name: string | null): void; undo(): void } | null
 }
 
-export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, headAction, columnsEnd, onSeek, onCommand, onNote }: Props): React.JSX.Element {
+export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, headAction, columnsEnd, onSeek, onCommand, onNote, rowMenu, naming }: Props): React.JSX.Element {
   const selected = useRef<HTMLDivElement>(null)
   const gesture = useTimelineGesture(onCommand)
   const { preview } = gesture
@@ -123,6 +127,10 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
       </div> : null}
       rows={rows.map((row) => {
         const chosen = row.id === selection.rowId
+        const openMenu = rowMenu?.has(row.id) ? (event: React.MouseEvent): void => {
+          event.preventDefault()
+          rowMenu.open(row.id, { x: event.clientX, y: event.clientY })
+        } : undefined
         const rowTime = chosen && playback?.canPlay ? timelineTimeText(sceneMs, row.intervals) : null
         return {
           id: row.id,
@@ -130,7 +138,10 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
             {row.visible !== undefined ? <IconButton className="wt-visible" icon={row.visible ? 'eye' : 'eye_off'} tip="above"
               label={`${row.name} · ${row.visible ? '보임' : '숨김'}`}
               onClick={() => onCommand({ type: 'setRowVisible', rowId: row.id, visible: !row.visible })} /> : null}
-            {row.control ?? <div className="wt-row-text">
+            {row.locked !== undefined ? <IconButton className="wt-visible" icon={row.locked ? 'lock' : 'unlock'} tip="above"
+              label={`${row.name} · ${row.locked ? '잠김' : '안 잠김'}`}
+              onClick={() => onCommand({ type: 'setRowLocked', rowId: row.id, locked: !row.locked })} /> : null}
+            {naming?.rowId === row.id ? <RowNameInput name={row.name} done={naming.done} undo={naming.undo} /> : row.control ?? <div className="wt-row-text" onContextMenu={openMenu}>
               <div className="wt-row-label">
                 <button type="button" className="wt-row-name" title={row.name} aria-pressed={chosen}
                   onClick={() => onCommand({ type: 'selectRow', rowId: row.id })}>{row.name}</button>
@@ -138,11 +149,12 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
               </div>
               {rowTime ? <span className="wt-row-time" aria-label="시간">{rowTime}</span> : null}
             </div>}
+            {chosen && openMenu ? <IconButton className="wt-visible" icon="more" label={`${row.name} · 더 보기`} tip="above" aria-haspopup="menu" onClick={openMenu} /> : null}
           </>,
           cells: <div className="wt-track" style={{ width: trackWidth }}>
             {columns?.map((column) => (
               <button type="button" key={column.id} className="wt-cell" style={{ width: columnWidth }}
-                aria-label={`${row.name} · ${column.label}`} aria-pressed={chosen && selection.cutId === column.id}
+                aria-label={`${row.name} · ${column.label}`} aria-pressed={chosen && selection.cutId === column.id} onContextMenu={openMenu}
                 onClick={() => onCommand({ type: 'selectCell', rowId: row.id, cutId: column.id })}>
                 {row.cells?.[column.id]}
               </button>
@@ -159,6 +171,29 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
       })}
     />
   )
+}
+
+/** Enter or leaving it takes the name, Esc keeps the one it has. ⌘Z before anything is typed is the editor's undo. */
+function RowNameInput({ name, done, undo }: { name: string; done(name: string | null): void; undo(): void }): React.JSX.Element {
+  const ended = useRef(false)
+  const end = (next: string | null): void => {
+    if (ended.current) return
+    ended.current = true
+    done(next?.trim() && next.trim() !== name ? next.trim() : null)
+  }
+  return <input className="ws-input wt-row-input" aria-label="새 레이어 이름" autoFocus defaultValue={name} onFocus={(event) => event.currentTarget.select()}
+    onBlur={(event) => end(event.currentTarget.value)}
+    onKeyDown={(event) => {
+      event.stopPropagation()
+      if (event.nativeEvent.isComposing) return
+      if (event.key === 'Enter') return end(event.currentTarget.value)
+      if (event.key === 'Escape') return end(null)
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'z' && event.currentTarget.value === name) {
+        event.preventDefault()
+        end(null)
+        undo()
+      }
+    }} />
 }
 
 /** 머리 줄 왼쪽, the same on every screen (W87): 재생 · 이전 컷 · 다음 컷 · 속도 · 반복. With nothing to play they stay in place, off. */

@@ -91,7 +91,7 @@ async function openEffect(page: Page, effect: typeof effects[number]): Promise<L
     }
     await region.getByRole('button', { name: /^섞기/ }).click()
   } else {
-    await tools.locator('button[aria-haspopup="menu"]').press('ArrowRight')
+    await tools.locator('button[aria-haspopup="menu"]').last().press('ArrowRight')
     await page.getByRole('menu', { name: '색 도구' }).getByRole('button', { name: effect.title, exact: true }).click()
   }
   const panel = page.getByRole('dialog', { name: effect.title })

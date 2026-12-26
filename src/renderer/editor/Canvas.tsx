@@ -1,6 +1,6 @@
 import { DesignReferenceWindow, type ReferenceControl } from '../common/DesignReference'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Point, Rect } from '../../core/methods/pixel/tools'
+import { areaOutline, type Area, type Point, type Rect } from '../../core/methods/pixel/tools'
 import type { ColorSource } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorView } from '../../shared/editor'
 import { gridColors, hoverBadgePlacement, type CanvasBackground } from './canvasDisplay'
@@ -14,6 +14,12 @@ import { cellsCanvas, colorShownAt, compositeCells, drawComposite } from './pain
 export type Look = 'plain' | 'shape' | 'grey'
 
 const FILTERS: Record<Look, string> = { plain: 'none', shape: 'brightness(0) invert(1)', grey: 'grayscale(1)' }
+
+/** The modifier keys held with a press on the picture. */
+export interface PressKeys {
+  shift: boolean
+  alt: boolean
+}
 
 interface Props {
   reference?: ReferenceControl
@@ -33,7 +39,7 @@ interface Props {
   underlayView: boolean
   underlayOpacity?: number
   underlayDiff?: number[]
-  selection: Rect | null
+  selection: Area | null
   /** Squares on cells (a picked check, a proposal), with an optional label on the first. */
   marks: { cell: Point; label: string | null }[]
   /** Row under the feet (바닥선), or null when the picture is empty. */
@@ -56,7 +62,7 @@ interface Props {
   /** Interaction layers live above the drawing hit area and stay within the picture. */
   overlay?: React.ReactNode
   /** Space held or middle button: drag moves the view instead of drawing. */
-  onCell: (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point, pixels: PixelGeometry | null) => void
+  onCell: (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point, pixels: PixelGeometry | null, keys: PressKeys) => void
   onCellCancel?: () => void
   onWheelZoom: (delta: 1 | -1) => void
   /** M13a: the cell under the pointer, or null when it leaves the picture. */
@@ -373,7 +379,7 @@ export function Canvas(props: Props): React.JSX.Element {
     if (startPan(e)) return
     if (e.button !== 0) return
     const pointer = canvasPoint(e, e.currentTarget)
-    props.onCell('down', cellOf(e), pointer, area)
+    props.onCell('down', cellOf(e), pointer, area, { shift: e.shiftKey, alt: e.altKey })
   }
   const onMove = (e: React.PointerEvent): void => {
     const pointer = canvasPoint(e, e.currentTarget)
@@ -392,7 +398,7 @@ export function Canvas(props: Props): React.JSX.Element {
         x, y, width: Math.min(width, offsetX + box.clientWidth) - x, height: Math.min(height, offsetY + box.clientHeight) - y
       }, width))
     }
-    if (e.buttons & 1) props.onCell('move', cell, pointer, area)
+    if (e.buttons & 1) props.onCell('move', cell, pointer, area, { shift: e.shiftKey, alt: e.altKey })
   }
   const onUp = (e: React.PointerEvent): void => {
     if (pan.current) {
@@ -401,7 +407,7 @@ export function Canvas(props: Props): React.JSX.Element {
     }
     if (e.button !== 0) return
     const pointer = canvasPoint(e, e.currentTarget)
-    props.onCell('up', cellOf(e), pointer, area)
+    props.onCell('up', cellOf(e), pointer, area, { shift: e.shiftKey, alt: e.altKey })
   }
 
   const inside = cursor && cursor.x >= 0 && cursor.y >= 0 && cursor.x < view.width && cursor.y < view.height ? cursor : null
@@ -422,6 +428,7 @@ export function Canvas(props: Props): React.JSX.Element {
   }
   const at = (x: number, y: number) => area ? pixelPosition(area, x, y, view.width, view.height, flip)
     : { x: (flip ? view.width - x : x) * zoom, y: y * zoom }
+  const selOutline = useMemo(() => sel ? areaOutline(sel) : '', [sel])
   const selStart = sel && at(sel.x, sel.y)
   const selEnd = sel && at(sel.x + sel.width, sel.y + sel.height)
 
@@ -450,12 +457,17 @@ export function Canvas(props: Props): React.JSX.Element {
           {showGrid && bitmap ? <div className="ed-grid-clip" style={pictureMask}>
             <canvas ref={gridRef} aria-hidden="true" {...bitmap} className="ed-grid" />
           </div> : null}
-          {selStart && selEnd ? (
+          {sel && selStart && selEnd ? (
             <div
               aria-hidden="true"
               className="ed-sel"
               style={{ left: Math.min(selStart.x, selEnd.x), top: selStart.y, width: Math.abs(selEnd.x - selStart.x), height: selEnd.y - selStart.y }}
-            />
+            >
+              <svg viewBox={`0 0 ${sel.width} ${sel.height}`} preserveAspectRatio="none" style={{ transform: flip ? 'scaleX(-1)' : undefined }}>
+                <path d={selOutline} />
+                <path d={selOutline} className="ed-sel-dash" />
+              </svg>
+            </div>
           ) : null}
           {props.ground !== null ? (
             <>

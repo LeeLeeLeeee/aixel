@@ -145,6 +145,18 @@ export function compositeCells(view: EditorView, layers: Map<string, EditorLayer
   return out
 }
 
+/** The layer whose colour the picture shows at a cell (no reference layers), or null. */
+export function layerAtCell(view: EditorView, layers: Map<string, EditorLayer>, cell: number): string | null {
+  const shown = (id: string): boolean => !!layers.get(id)?.visible && layers.get(id)?.kind !== 'reference' && !!layers.get(id)?.cells[cell]
+  for (const id of [...view.drawOrder].reverse()) {
+    if (!layers.get(id)?.visible) continue
+    const over = [...overdrawAt(view, id)].reverse().find(({ source, cells }) => cells.includes(cell) && shown(source))
+    if (over) return over.source
+    if (shown(id)) return id
+  }
+  return null
+}
+
 export function gridOf(view: EditorView, layer: EditorLayer): Grid {
   return { width: view.width, height: view.height, cells: layer.cells }
 }

@@ -43,6 +43,7 @@ export interface TimelineRow {
   id: string
   name: string
   visible?: boolean
+  locked?: boolean
   note?: string
   /** W87: the row's own setting in the name cell (프레임 이펙트 「바닥」), for a row that is not picked or hidden. */
   control?: ReactNode
@@ -69,6 +70,7 @@ export type TimelineCommand =
   | { type: 'selectCell'; rowId: string; cutId: string }
   | { type: 'checkCut'; cutId: string; checked: boolean }
   | { type: 'setRowVisible'; rowId: string; visible: boolean }
+  | { type: 'setRowLocked'; rowId: string; locked: boolean }
   | { type: 'setCutDuration'; cutId: string; durationMs: number; expectedHash: string; typed?: true }
   | ({ type: 'setInterval'; rowId: string; intervalId: string; expectedHash: string } & TimelineIntervalTime)
 

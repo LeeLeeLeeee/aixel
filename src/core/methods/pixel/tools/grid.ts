@@ -31,6 +31,11 @@ export interface Rect {
   height: number
 }
 
+/** A chosen area: the rectangle round it and, when not every cell in it is chosen, which ones are (row-major). */
+export interface Area extends Rect {
+  mask?: readonly boolean[]
+}
+
 export function inBounds(grid: Grid, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < grid.width && y < grid.height
 }
@@ -40,8 +45,9 @@ export function cellAt(grid: Grid, x: number, y: number): string | null {
   return grid.cells[y * grid.width + x] ?? null
 }
 
-export function inRect(rect: Rect, x: number, y: number): boolean {
-  return x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height
+export function inRect(rect: Area, x: number, y: number): boolean {
+  if (x < rect.x || y < rect.y || x >= rect.x + rect.width || y >= rect.y + rect.height) return false
+  return rect.mask?.[(y - rect.y) * rect.width + x - rect.x] ?? true
 }
 
 /** Rectangle from two corner cells in any order, cut to the grid. Null when nothing is left. */

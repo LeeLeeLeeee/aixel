@@ -300,6 +300,9 @@ export class StageStore<D = unknown> {
       history: { done: [], undone: [] },
       origin
     }
+    // A person who starts over puts the whole draft aside; a run may not take a locked layer with it.
+    const refused = current && createdBy.startsWith('run:') ? this.method.editWhy?.(current.document, replacement.document) : null
+    if (refused) throw new Error(refused)
     if (current && !current.origin?.pending) await this.saveAttempt(current)
     guard?.()
     await this.writeDraft(replacement)
@@ -361,6 +364,8 @@ export class StageStore<D = unknown> {
      */
     linked?: { name: string; after: JsonValue }[]
     origin?: DraftOrigin
+    /** The newest edit's id: this one goes into it, so one undo takes both back. An edit made since then leaves them two. */
+    joins?: string
   } & ({ changes: EditChange[] } | { prepare(draft: DraftFile<D>): Promise<EditChange[]> })): Promise<SavedEdit<D> | null> {
     return this.withLock(async () => {
       if (input.guard) await input.guard()
@@ -389,16 +394,19 @@ export class StageStore<D = unknown> {
         if (input.guard) await input.guard()
         return null
       }
+      const refused = this.method.editWhy?.(draft.document, doc)
+      if (refused) throw new Error(refused)
+      const joined = input.joins && input.joins === draft.history.done.at(-1) ? await this.readEdit(input.joins) : null
       const bundle: EditBundle = {
         id: randomUUID(),
         author: input.author,
         at: new Date().toISOString(),
-        reason,
-        beforeHash,
+        reason: joined?.reason ?? reason,
+        beforeHash: joined?.beforeHash ?? beforeHash,
         afterHash,
         ...(input.builds ? { builds: true as const } : {}),
         ...(input.origin && draft.origin && { origin: { before: draft.origin, after: input.origin } }),
-        changes: recorded
+        changes: [...joined?.changes ?? [], ...recorded]
       }
       if (input.guard) await input.guard()
       await writeJsonAtomic(this.editPath(bundle.id), bundle, input.guard ? { beforeRename: input.guard } : undefined)
@@ -412,7 +420,10 @@ export class StageStore<D = unknown> {
       await this.writeWithLinked(draft, {
         ...draft, document: doc,
         ...(bundle.origin && { origin: bundle.origin.after }),
-        history: { done: [...draft.history.done, bundle.id], undone: [], ...this.trace(draft, bundle.id, 'forward') }
+        history: {
+          done: [...joined ? draft.history.done.slice(0, -1) : draft.history.done, bundle.id], undone: [],
+          ...this.trace(draft, ...joined ? [{ id: joined.id, direction: 'backward' as const }] : [], { id: bundle.id, direction: 'forward' })
+        }
       }, bundle.id, 'after', input.guard)
       return { bundle, document: doc }
     })
@@ -446,7 +457,7 @@ export class StageStore<D = unknown> {
         ...draft,
         document: doc,
         ...(bundle.origin && { origin: bundle.origin.before }),
-        history: { done: draft.history.done.slice(0, -1), undone: [...draft.history.undone, id], ...this.trace(draft, id, 'backward') }
+        history: { done: draft.history.done.slice(0, -1), undone: [...draft.history.undone, id], ...this.trace(draft, { id, direction: 'backward' }) }
       }, id, 'before')
       return { bundle, document: doc }
     })
@@ -468,7 +479,7 @@ export class StageStore<D = unknown> {
         ...draft,
         document: doc,
         ...(bundle.origin && { origin: bundle.origin.after }),
-        history: { done: [...draft.history.done, id], undone: draft.history.undone.slice(0, -1), ...this.trace(draft, id, 'forward') }
+        history: { done: [...draft.history.done, id], undone: draft.history.undone.slice(0, -1), ...this.trace(draft, { id, direction: 'forward' }) }
       }, id, 'after')
       return bundle
     })
@@ -700,8 +711,8 @@ export class StageStore<D = unknown> {
     return this.method.applyChange(doc, change, this.ctx, direction)
   }
 
-  private trace(draft: DraftFile<D>, id: string, direction: EditTraceEntry['direction']): Pick<DraftFile<D>['history'], 'trace'> {
-    return this.method.runs ? { trace: [...(draft.history.trace ?? []), { id, direction }] } : {}
+  private trace(draft: DraftFile<D>, ...steps: EditTraceEntry[]): Pick<DraftFile<D>['history'], 'trace'> {
+    return this.method.runs ? { trace: [...(draft.history.trace ?? []), ...steps] } : {}
   }
 
   private async writeDraft(draft: DraftFile<D>, guard?: () => void | Promise<void>): Promise<void> {

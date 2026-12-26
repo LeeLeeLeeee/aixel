@@ -231,7 +231,7 @@ export interface WorkspaceView {
   scrollLeft: number
   scrollTop: number
   /** Kept in the session only (not across a restart). */
-  selection?: { x: number; y: number; w: number; h: number } | null
+  selection?: { x: number; y: number; w: number; h: number; mask?: readonly boolean[] } | null
 }
 
 /** A row of the timeline's long row list (46 high). Its name cell is 264 wide; `cells` fill the rest. */

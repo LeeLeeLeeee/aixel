@@ -8,7 +8,7 @@ import { WorkspaceTimeline } from './WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './playback'
 import type { TimelineColumn, TimelineCommand, TimelineRow } from './types'
 
-export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, act, onNote, onSelectCut, onSelectLayer, onChecked, canCheck,
+export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, act, onNote, onSelectCut, onSelectLayer, onChecked, canCheck, canLock, naming, onLayerMenu,
   playing, onPlaying, onPlayFrame, clock, tag, rowsFor, onOtherRowVisible, headAction, columnsEnd, gif }: {
   view: EditorView
   activeId: string | null
@@ -21,6 +21,10 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   onSelectLayer(rowId: string): void
   onChecked(ids: string[]): void
   canCheck: boolean
+  /** The layers here are the person's own to lock. */
+  canLock: boolean
+  naming?: React.ComponentProps<typeof WorkspaceTimeline>['naming']
+  onLayerMenu?: (layerId: string, at: { x: number; y: number }) => void
   playing: boolean
   onPlaying(playing: boolean): void
   onPlayFrame(frameId: string | null): void
@@ -72,11 +76,12 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
       id: layer.id,
       name: layer.name,
       visible: layer.visible,
+      ...((layer.kind === 'pixel' || layer.kind === 'fx') && canLock && { locked: layer.locked === true }),
       note: layer.kind === 'reference' ? '참고' : undefined,
       cells: Object.fromEntries(Object.entries(layer.cutPreviews ?? {}).map(([id, src]) => [id, <img src={src} alt="" />]))
     }))
     return rowsFor ? rowsFor(own, view.frames) : own
-  }, [view, rowsFor])
+  }, [view, rowsFor, canLock])
 
   const command = (action: TimelineCommand): void => {
     // A row that is not a layer (구간, 몸 틀) picks no layer.
@@ -90,6 +95,7 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
       case 'setRowVisible':
         if (!view.layers.some(({ id }) => id === action.rowId)) return onOtherRowVisible?.(action.rowId, action.visible)
         return act({ type: 'setLayerVisible', layerId: action.rowId, visible: action.visible })
+      case 'setRowLocked': return act({ type: 'setLayerLocked', layerId: action.rowId, locked: action.locked })
       case 'checkCut': return onChecked(view.frames.map(({ id }) => id).filter((id) => id === action.cutId ? action.checked : checked.includes(id)))
       case 'setCutDuration':
         return act({ type: 'setDuration', frameId: action.cutId, ms: action.durationMs, expectedHash: action.expectedHash,
@@ -101,5 +107,6 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   return <WorkspaceTimeline axis={{ kind: 'columns', columns, canCheck }} rows={rows}
     selection={{ rowId: activeId, cutId: view.frameId, checkedIds: checked }}
     draftHash={view.docHash} playback={playback} headAction={<>{headAction}{gifSource && (range.tag || (gifSource.target.stageId && isMotionStage(gifSource.target.stageId)))
-      && <MotionGifAction source={gifSource} />}</>} columnsEnd={columnsEnd} onCommand={command} onNote={onNote} />
+      && <MotionGifAction source={gifSource} />}</>} columnsEnd={columnsEnd} onCommand={command} onNote={onNote}
+    naming={naming} rowMenu={onLayerMenu && { has: (id) => view.layers.some((layer) => layer.id === id), open: onLayerMenu }} />
 }

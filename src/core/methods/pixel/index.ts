@@ -5,6 +5,7 @@ import { blankImage, encodePng, paste, type Rgba } from '../../png'
 import { finishImage } from './finishImage'
 import { applyCellsChange } from './cells'
 import { checkPixelDocument } from './checks'
+import { lockedLayerWhy } from './layerChanges'
 import { hasSchema3Fields, parsePixelDocument, type Frame, type PixelDocument } from './document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './render'
 
@@ -25,6 +26,7 @@ export const pixelMethod: DrawingMethod<PixelDocument> = {
     return hashes
   },
   applyChange: applyCellsChange,
+  editWhy: lockedLayerWhy,
 
   async commitBlockers(doc, ctx) {
     return (await checkPixelDocument(doc, ctx, undefined, { stray: false })).filter((f) => f.blocking).map((f) => `${f.label} (${f.x},${f.y}) ${f.frameId}`)

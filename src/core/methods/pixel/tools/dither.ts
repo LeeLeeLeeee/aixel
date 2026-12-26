@@ -1,4 +1,4 @@
-import { cellAt, inRect, type CellEdit, type Grid, type Rect } from './grid'
+import { cellAt, inRect, type Area, type CellEdit, type Grid } from './grid'
 
 export type DitherPattern = 'check' | 'steps'
 export type DitherPair = readonly [string, string]
@@ -7,12 +7,12 @@ const forward = [[1, 0], [0, 1]] as const
 const orthogonal = [...forward, [-1, 0], [0, -1]] as const
 
 /** Each pair with the number of cell sides where its two colours touch inside `rect`, most first. */
-export function ditherPairEdges(grid: Grid, rect: Rect, palette: readonly string[]): { pair: DitherPair; edges: number }[] {
+export function ditherPairEdges(grid: Grid, rect: Area, palette: readonly string[]): { pair: DitherPair; edges: number }[] {
   const allowed = new Set(palette)
   const counts = new Map<string, { pair: DitherPair; edges: number }>()
   for (let y = rect.y; y < rect.y + rect.height; y++) {
     for (let x = rect.x; x < rect.x + rect.width; x++) {
-      const a = cellAt(grid, x, y)
+      const a = inRect(rect, x, y) ? cellAt(grid, x, y) : null
       if (a === null || !allowed.has(a)) continue
       for (const [dx, dy] of forward) {
         if (!inRect(rect, x + dx, y + dy)) continue
@@ -30,7 +30,7 @@ export function ditherPairEdges(grid: Grid, rect: Rect, palette: readonly string
 }
 
 export function ditherEdits(
-  grid: Grid, rect: Rect, pair: DitherPair, width: number, pattern: DitherPattern, editable?: (x: number, y: number) => boolean
+  grid: Grid, rect: Area, pair: DitherPair, width: number, pattern: DitherPattern, editable?: (x: number, y: number) => boolean
 ): CellEdit[] {
   const band: { x: number; y: number; color: string; distance: number }[] = []
   const seen = new Set<number>()
@@ -43,7 +43,7 @@ export function ditherEdits(
   for (let y = rect.y; y < rect.y + rect.height; y++) {
     for (let x = rect.x; x < rect.x + rect.width; x++) {
       const color = cellAt(grid, x, y)
-      if (color !== pair[0] && color !== pair[1]) continue
+      if (!inRect(rect, x, y) || (color !== pair[0] && color !== pair[1])) continue
       const other = color === pair[0] ? pair[1] : pair[0]
       if (orthogonal.some(([dx, dy]) => inRect(rect, x + dx, y + dy) && cellAt(grid, x + dx, y + dy) === other)) {
         push(x, y, color, 0)

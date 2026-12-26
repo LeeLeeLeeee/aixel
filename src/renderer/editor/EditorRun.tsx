@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Rect } from '../../core/methods/pixel/tools'
+import { areaCells, type Area } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorTarget, EditorView } from '../../shared/editor'
 import { DRAWN_CUTS_TEXT, handEditedWords, RIG_CUTS_TEXT, type MotionView } from '../../shared/motions'
 import type { DrawAsk } from './drawnCuts'
@@ -13,13 +13,8 @@ import { clearMotionRedoDraft, getMotionRedoRules, keepMyRedoDraft, loadMotionRe
 import { usePopClose } from '../stage/usePopClose'
 import { redoBlock, scopeText, workerLabel } from '../stage/words'
 
-function cellsInSelection(selection: Rect | null, width: number, height: number): CellPoint[] {
-  const cells: CellPoint[] = []
-  if (!selection) return cells
-  for (let y = Math.max(0, selection.y); y < Math.min(height, selection.y + selection.height); y++) {
-    for (let x = Math.max(0, selection.x); x < Math.min(width, selection.x + selection.width); x++) cells.push({ x, y })
-  }
-  return cells
+function cellsInSelection(selection: Area | null, width: number, height: number): CellPoint[] {
+  return selection ? areaCells({ width, height }, selection).map((i) => ({ x: i % width, y: Math.floor(i / width) })) : []
 }
 
 export function EditorRun({ character, target, stage, run, savedHash, canvas, layer, selection, onStarted }: {
@@ -31,7 +26,7 @@ export function EditorRun({ character, target, stage, run, savedHash, canvas, la
   savedHash: () => Promise<string>
   canvas: Pick<EditorView, 'width' | 'height' | 'frameId'>
   layer: EditorLayer | null
-  selection: Rect | null
+  selection: Area | null
   onStarted: (message: string) => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
@@ -120,7 +115,7 @@ export function MotionEditorRun({ target, docHash, savedHash, canvas, layer, sel
   savedHash: () => Promise<string>
   canvas: Pick<EditorView, 'width' | 'height' | 'frameId'>
   layer: EditorLayer | null
-  selection: Rect | null
+  selection: Area | null
   checked: readonly string[]
   fitWarnings?: readonly string[]
   /** review-runrace 4: the motion screen's reason to wait (its candidate warnings not read yet), or null. */

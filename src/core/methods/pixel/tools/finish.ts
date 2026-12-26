@@ -1,5 +1,5 @@
 import { nearestColor } from './color'
-import { inBounds, inRect, withEdits, type CellEdit, type Grid, type Rect } from './grid'
+import { inBounds, inRect, withEdits, type Area, type CellEdit, type Grid } from './grid'
 import { outlineDarker, outlineEdits, outlineLightness } from './outline'
 
 export interface FinishSettings {
@@ -9,7 +9,7 @@ export interface FinishSettings {
 }
 
 interface FinishScope {
-  rect?: Rect
+  rect?: Area
   otherParts?: readonly boolean[]
   /** The editor can also draw the existing outline rule on the selected side of part seams. */
   includeBoundaries?: boolean

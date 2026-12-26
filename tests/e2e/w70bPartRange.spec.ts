@@ -255,8 +255,9 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
         } else {
           expect(Math.max(...empty)).toBeGreaterThan(25)
         }
-        await expect(selected).toHaveCSS('border-top-color', 'rgb(255, 255, 255)')
-        await expect(selected).toHaveCSS('box-shadow', 'rgb(0, 0, 0) 0px 0px 0px 1px')
+        // White dashes on a wider black line, seen on any picture.
+        await expect(selected.locator('path').first()).toHaveCSS('stroke', 'rgb(0, 0, 0)')
+        await expect(selected.locator('.ed-sel-dash')).toHaveCSS('stroke', 'rgb(255, 255, 255)')
         expect(await page.locator('.ed-hit').boundingBox()).toEqual(hit)
         expect(await page.getByRole('toolbar', { name: '단계와 도구 값' }).boundingBox()).toEqual(toolbarBounds)
       }

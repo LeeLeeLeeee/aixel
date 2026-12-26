@@ -5,6 +5,7 @@ import { calculatesItemPoses, MissingFinishValuesError, RUN_TOOL_LABELS, type Ru
 import { itemPointsSubmissionPath, openAiDraft } from '../aiDraft'
 import { exists, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
+import { refuseWholeCuts } from '../methods/pixel/layerChanges'
 import { newCutId } from '../methods/pixel/frameChanges'
 import { decodePng } from '../png'
 import { pixelDocument } from '../stages/pictures'
@@ -176,6 +177,7 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
   if (task.kind === 'check' || !aiDraft || !['04-frames', '06-poses'].includes(ctx.id)) return null
   const document = aiDraft.from === 'document' ? aiDraft.document : redrawsPoses(prepared) ? prepared.baseDocument : null
   if (!document) return null
+  if (cuts) refuseWholeCuts(document, cuts)
   const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
   if (document.finish?.kind === 'poses') {
     const poses = drawnPoses(document, cuts)

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { finishEdits, type CellEdit, type FinishSettings, type Grid, type Rect } from '../../core/methods/pixel/tools'
+import { finishEdits, type Area, type CellEdit, type FinishSettings, type Grid } from '../../core/methods/pixel/tools'
 import { StepChips } from '../common/StepChips'
 import type { CanvasPreview } from './Canvas'
 
@@ -94,7 +94,7 @@ export function EffectFoot({ mode, onMode, count, text, warning, action, onApply
  */
 export function FinishPanel({ grid, options, paint, onPaint, target, onWhole, onPreview, onApply, onClose }: {
   grid: Grid
-  options: { palette: readonly string[]; rect?: Rect; otherParts?: readonly boolean[] }
+  options: { palette: readonly string[]; rect?: Area; otherParts?: readonly boolean[] }
   paint: string | null
   onPaint: (hex: string) => void
   target: string

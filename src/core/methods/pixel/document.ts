@@ -31,6 +31,8 @@ export const PIXEL_LAYER_ORDER_SCHEMA_VERSION = 6
 const PIXEL_REFERENCE_FRAME_SCHEMA_VERSION = 7
 export const PIXEL_GUIDES_SCHEMA_VERSION = 8
 const PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION = 9
+/** An older app would drop the lock on save and edit the layer. */
+export const PIXEL_LAYER_LOCK_SCHEMA_VERSION = 10
 const FORMAT4_PLANS: readonly string[] = ['humanoid', 'quadruped']
 
 export interface Point {
@@ -61,6 +63,8 @@ interface LayerBase {
   visible: boolean
   /** Difference between the physical layer index and its compositing slot. */
   orderOffset?: number
+  /** A drawn layer nobody's edit may change: neither a person's nor an AI run's. */
+  locked?: true
 }
 
 /** Frame-by-frame cel pictures. Still pictures and frame animation use this. */
@@ -302,7 +306,7 @@ export interface PixelDocument {
   itemAnimationLoop?: boolean
   effectCuts?: Record<string, EffectCutMarks>
   effectCutCount?: number
-  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION | typeof PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION
+  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION | typeof PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION | typeof PIXEL_LAYER_LOCK_SCHEMA_VERSION
   width: number
   height: number
   /** `#rrggbb`; pixels outside the palette are refused by edits. */
@@ -361,7 +365,7 @@ function readPixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
   const legacy = raw.schemaVersion === 1
   // Schema 2 is schema 3 without the optional rig fields (M5); it is read as it is and saved as 3.
-  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_REFERENCE_FRAME_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_GUIDES_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_REFERENCE_FRAME_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_GUIDES_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_LOCK_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const frames = asArray(raw.frames, 'frames').map((f, i) => {
     const frame = asRecord(f, `frames[${i}]`)
     return { id: asString(frame.id, `frames[${i}].id`), durationMs: asInt(frame.durationMs, `frames[${i}].durationMs`, 1) }
@@ -397,6 +401,7 @@ function readPixelDocument(value: unknown): PixelDocument {
     doc.directions = parseDirections(raw.directions, frameIds, doc.width, doc.height)
     if (doc.directions.placements) doc.schemaVersion = PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION
   }
+  if (layers.some((l) => l.locked)) doc.schemaVersion = PIXEL_LAYER_LOCK_SCHEMA_VERSION
   if (raw.finish !== undefined && raw.finish !== null) doc.finish = parseFinish(raw.finish, frameIds)
   if (raw.itemAnimationLoop !== undefined) {
     if (typeof raw.itemAnimationLoop !== 'boolean') throw new Error('배치 애니메이션의 반복 설정을 확인해 주세요.')
@@ -503,7 +508,7 @@ export function parseDirectionPlacement(value: unknown, width: number, height: n
 export function hasSchema3Fields(doc: PixelDocument): boolean {
   if (doc.ramps !== undefined || doc.directions !== undefined) return true
   return doc.layers.some((layer) => {
-    if (layer.orderOffset !== undefined) return true
+    if (layer.orderOffset !== undefined || layer.locked) return true
     if (layer.kind === 'reference') return layer.frameId !== undefined
     if (layer.kind !== 'rig-part') return false
     if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined || layer.needsRebuild !== undefined || layer.mannequin !== undefined || layer.directionSetup !== undefined || layer.guides !== undefined) return true
@@ -553,6 +558,7 @@ function parseLayer(value: unknown, what: string, frameIds: Set<string>): Layer 
     const orderOffset = asInt(raw.orderOffset, `${what}.orderOffset`)
     if (orderOffset !== 0) base.orderOffset = orderOffset
   }
+  if (raw.locked !== undefined && asBool(raw.locked, `${what}.locked`)) base.locked = true
   switch (raw.kind) {
     case 'pixel':
       return { ...base, kind: 'pixel', cels: parseCels(raw.cels, `${what}.cels`, frameIds) }

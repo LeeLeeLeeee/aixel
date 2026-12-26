@@ -19,6 +19,7 @@ import { hashJson } from '../hash'
 import { sheetColumns as columnsFor, writeDrawSheet } from '../kinds/draw'
 import { pixelMethod } from '../methods/pixel'
 import type { PixelDocument } from '../methods/pixel/document'
+import { refusePolishLayers, refuseWholeCuts } from '../methods/pixel/layerChanges'
 import { changedCuts, newCutId, restoreCut } from '../methods/pixel/frameChanges'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { rigScope, scopeProblem } from '../methods/pixel/rigScope'
@@ -191,6 +192,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
         throw new Error('손질한 컷이 있습니다. 다시 다듬으려면 「손질한 컷도」를 켜 주세요.')
       }
       const plan = await polishPlan(asset, settings, snapshot)
+      if (draft) refusePolishLayers(draft.document, plan.raw)
       if (!cuts.length || plan.cuts.filter(c => cuts.includes(c.id)).length !== cuts.length) throw new Error('다듬을 컷을 다시 골라 주세요.')
       if (!draft) await savePolish(stage, recordPolish(null, plan, [], plan.raw, plan.shaded, undefined))
       const initial = draft ?? await stage.createDraft(plan.shaded, 'human', { inputs, startedFrom: inputs[0] })
@@ -258,6 +260,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       if (!frameIds.length || new Set(frameIds).size !== frameIds.length || frameIds.some((id) => !draft.document.frames.some((frame) => frame.id === id)) || (generationKind !== 'rig' && !reason.trim())) {
         throw new Error(generationKind === 'rig' ? '다시 지을 컷을 골라 주세요.' : '고칠 컷과 이유를 지정해 주세요.')
       }
+      if (generationKind === 'draw') refuseWholeCuts(draft.document, frameIds)
       await protectHumanCuts(stage, asset, draft, frameIds)
       const selectedRows = generationKind === 'draw' ? draft.document.frames.flatMap(({ id, durationMs }, i) => {
         if (!frameIds.includes(id)) return []
@@ -277,6 +280,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       // A new 기준 그림: every cut is painted again from the picture it has. Without one there is no pose to draw from.
       if (!draft) throw new Error('자세를 알 수 있는 컷이 없습니다. 새 동작에서 자세부터 정해 주세요.')
       checkCutRedraw(settings, worker)
+      refuseWholeCuts(draft.document, draft.document.frames.map(({ id }) => id))
       const { palette } = (await readPinned(asset, settings.source)).document
       const document = { ...draft.document, palette: [...new Set([...draft.document.palette, ...palette])] }
       const selectedRows = document.frames.map(({ id, durationMs }, i) => ({ number: i + 1, pose: poseOf(id, i), durationMs, x: 0, y: 0 }))

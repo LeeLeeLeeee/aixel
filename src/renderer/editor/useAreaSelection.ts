@@ -9,16 +9,25 @@ import {
   moveRect,
   pasteEdits,
   rectFromCorners,
+  combineAreas,
+  flipArea as flipShape,
+  inRect,
+  loopArea,
+  sameColorArea,
+  type Area,
+  type AreaMode,
   type CellEdit,
   type Clip,
   type ColorSource,
   type Grid,
-  type Point,
-  type Rect
+  type Point
 } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorRigPart, EditorView } from '../../shared/editor'
+import type { PressKeys } from './Canvas'
 import { gridOf } from './paint'
 import { layerTarget, paintTarget, type PaintTarget } from './paintTarget'
+
+export type AreaTool = 'select' | 'wand' | 'lasso'
 
 export function useAreaSelection({
   view, active, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource, rigPaintPending
@@ -36,14 +45,16 @@ export function useAreaSelection({
   requirePaint: () => boolean
   colorSource: ColorSource
 }) {
-  const [selection, setSelection] = useState<Rect | null>(null)
+  const [selection, setSelection] = useState<Area | null>(null)
   const [clip, setClip] = useState<Clip | null>(null)
   /** The picture cell under the pointer (⌘V pastes there), or null when the pointer is off the picture. */
   const hover = useRef<Point | null>(null)
   /** M13a: dragging the selected area: where the drag started and the area it started from. */
   /** `frameId`, `layerId`, `partId`: what the drag started on; a drag let go on another cut, layer or part moves nothing. */
-  const [areaDrag, setAreaDrag] = useState<{ start: Point; from: Rect; dx: number; dy: number; frameId: string; layerId: string | null; partId: string | null } | null>(null)
+  const [areaDrag, setAreaDrag] = useState<{ start: Point; from: Area; dx: number; dy: number; frameId: string; layerId: string | null; partId: string | null } | null>(null)
   const [selecting, setSelecting] = useState(false)
+  /** The shape being drawn: what it is added to or taken from, and the way the pointer went. */
+  const drawing = useRef<{ base: Area | null; mode: AreaMode; points: Point[] } | null>(null)
 
   /**
    * M13a. What an area action changes: the chosen layer, or on the rig layer the chosen part's shape in this cut,
@@ -82,40 +93,75 @@ export function useAreaSelection({
   }
 
   /** Runs one area action on the selection as one edit (one history row, one undo). */
-  const onArea = (make: (grid: Grid, rect: Rect) => CellEdit[], empty: string, done: (n: number) => string, action?: 'fill'): void => {
-    if (!selection) return setNote({ text: '사각형 선택(M)으로 영역 고르기 먼저', refused: false })
+  const onArea = (make: (grid: Grid, rect: Area) => CellEdit[], empty: string, done: (n: number) => string, action?: 'fill'): boolean => {
+    if (!selection) {
+      setNote({ text: '사각형 선택(M)으로 영역 고르기 먼저', refused: false })
+      return false
+    }
     const r = region(action)
-    if (!r) return
+    if (!r) return false
     const edits = make(r.grid, selection)
-    if (edits.length === 0) return setNote({ text: empty, refused: false })
-    if (r.apply(edits)) setNote({ text: done(edits.length), refused: false })
+    if (edits.length === 0) {
+      setNote({ text: empty, refused: false })
+      return false
+    }
+    if (!r.apply(edits)) return false
+    setNote({ text: done(edits.length), refused: false })
+    return true
   }
 
-  const clearArea = (): void => onArea(clearRect, '영역에 지울 픽셀 없음', (n) => `영역의 ${n}픽셀 지움`)
-  const clearOutsideArea = (): void => onArea(clearOutside, '영역 밖에 지울 픽셀 없음', (n) => `영역 밖 ${n}픽셀 지움`)
+  const clearArea = (): void => void onArea(clearRect, '영역에 지울 픽셀 없음', (n) => `영역의 ${n}픽셀 지움`)
+  const clearOutsideArea = (): void => void onArea(clearOutside, '영역 밖에 지울 픽셀 없음', (n) => `영역 밖 ${n}픽셀 지움`)
   const flipArea = (axis: 'x' | 'y'): void => {
     const way = axis === 'x' ? '좌우' : '위아래'
-    onArea((g, rect) => flipRect(g, rect, axis), `${way}가 같아 바뀔 픽셀 없음`, (n) => `영역 ${way}로 뒤집음 · ${n}픽셀 바뀜`)
+    const turned = onArea((g, rect) => flipRect(g, rect, axis), `${way}가 같아 바뀔 픽셀 없음`, (n) => `영역 ${way}로 뒤집음 · ${n}픽셀 바뀜`)
+    if (turned && selection) setSelection(flipShape(selection, axis))
   }
   const fillArea = (): void => {
     if (!requirePaint()) return
     onArea((g, rect) => fillRect(g, rect, colorSource), '영역에 바뀔 픽셀 없음', (n) => `${n}픽셀 채움`, 'fill')
   }
 
-  const onSelectCell = (kind: 'down' | 'move' | 'up', cell: Point): void => {
+  /** The picture the same-colour tool reads: the chosen layer, or on the rig layer the chosen part. */
+  const pickedGrid = (): Grid | null => {
+    if (!view || !active) return null
+    if (active.kind !== 'rig-part') return gridOf(view, active)
+    return part ? { width: view.width, height: view.height, cells: part.cells } : null
+  }
+
+  /** Shift adds to the area, Alt+Shift takes away from it; without them a press inside the area drags it. */
+  const onSelectCell = (tool: AreaTool) => (kind: 'down' | 'move' | 'up', cell: Point, _pointer: Point, _pixels: unknown, keys: PressKeys): void => {
     if (!view) return
-    if (kind === 'down' && selection && cell.x >= selection.x && cell.y >= selection.y && cell.x < selection.x + selection.width && cell.y < selection.y + selection.height) {
+    const size = { width: view.width, height: view.height }
+    const mode: AreaMode = !keys.shift ? 'replace' : keys.alt ? 'subtract' : 'add'
+    if (kind === 'down' && selection && mode === 'replace' && inRect(selection, cell.x, cell.y)) {
       return setAreaDrag({ start: cell, from: selection, dx: 0, dy: 0, frameId: view.frameId, layerId: active?.id ?? null, partId: part?.id ?? null })
     }
-    if (areaDrag) return dragArea(kind, cell)
+    if (areaDrag) {
+      dragArea(kind, cell)
+      const clicked = kind === 'up' && cell.x === areaDrag.start.x && cell.y === areaDrag.start.y
+      const grid = clicked && tool === 'wand' ? pickedGrid() : null
+      if (grid) setSelection(sameColorArea(grid, cell))
+      return
+    }
     if (kind === 'down') {
       stroke.current = { samples: [], start: cell }
+      drawing.current = { base: selection, mode, points: [] }
       setSelecting(true)
     }
     const start = stroke.current?.start
-    if (start) setSelection(rectFromCorners({ width: view.width, height: view.height, cells: [] }, start, cell))
+    const now = drawing.current
+    if (start && now) {
+      now.points.push(cell)
+      const grid = tool === 'wand' ? pickedGrid() : null
+      const next = tool === 'select' ? rectFromCorners({ ...size, cells: [] }, start, cell)
+        : tool === 'lasso' ? loopArea(size, now.points)
+        : grid && sameColorArea(grid, start)
+      setSelection(combineAreas(size, now.base, next, now.mode))
+    }
     if (kind === 'up') {
       stroke.current = null
+      drawing.current = null
       setSelecting(false)
     }
   }
@@ -203,7 +249,7 @@ export function useAreaSelection({
     const at = inPlace ? clip.origin : (hover.current ?? (selection ? { x: selection.x, y: selection.y } : clip.origin))
     const edits = pasteEdits(r.grid, clip, at)
     if (edits.length > 0 && !r.apply(edits)) return
-    setSelection({ x: at.x, y: at.y, width: clip.width, height: clip.height })
+    setSelection({ x: at.x, y: at.y, width: clip.width, height: clip.height, ...(clip.mask && { mask: clip.mask }) })
     setTool('select')
     setNote({ text: edits.length ? `${edits.length}픽셀 붙임` : '붙일 곳에 바뀔 것 없음', refused: false })
   }

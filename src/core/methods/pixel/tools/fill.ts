@@ -1,12 +1,12 @@
-import type { CellEdit, Grid, Rect } from './grid'
+import type { Area, CellEdit, Grid } from './grid'
 import { cellAt, editsFor, inBounds, inRect } from './grid'
 import { colorAt, type PaintColor } from './colorSource'
 
 /**
  * Contiguous fill: the cells joined to (x, y) by edges that have the same colour (transparent counts as a
- * colour). With `within`, the fill stops at the rectangle's edge.
+ * colour). With `within`, the fill stops at the area's edge.
  */
-export function floodFill(grid: Grid, x: number, y: number, color: PaintColor, within?: Rect): CellEdit[] {
+export function floodFill(grid: Grid, x: number, y: number, color: PaintColor, within?: Area): CellEdit[] {
   if (!inBounds(grid, x, y)) return []
   if (within && !inRect(within, x, y)) return []
   const target = cellAt(grid, x, y)
@@ -30,7 +30,7 @@ export function floodFill(grid: Grid, x: number, y: number, color: PaintColor, w
 }
 
 /** Every cell of colour `from` becomes `to`: on the whole layer, or only inside `within`. */
-export function replaceColor(grid: Grid, from: string | null, to: PaintColor, within?: Rect): CellEdit[] {
+export function replaceColor(grid: Grid, from: string | null, to: PaintColor, within?: Area): CellEdit[] {
   if (from === to) return []
   const hit: { x: number; y: number; color: string | null }[] = []
   for (let y = 0; y < grid.height; y++) {

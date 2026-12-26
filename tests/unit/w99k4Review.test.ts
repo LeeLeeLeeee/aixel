@@ -136,6 +136,14 @@ describe.skipIf(!pythonPath)('W99 k4 리뷰 반례', () => {
     expect(view.aiPlan?.handCuts).toEqual([ids[0]])
     expect(view.aiPlan?.stale).toEqual([ids[2]])
     await expect(run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [ids[0]] } })).rejects.toThrow('손질한 컷 1번')
+    // W230: 레이어 둘로 나뉜 컷은 「손질한 컷도」를 켜도 못 보내므로 그 까닭을 먼저 알린다.
+    const whole = (await stage.readDraft()).document
+    const extra = { ...pixelLayers(whole)[0], id: 'piece', name: '조각', cels: { [ids[0]]: painted } }
+    await stage.saveEdit({ author: 'human', reason: '떼기', baseHash: documentHash(whole), changes: [{ type: 'value', path: ['layers'], before: whole.layers as never, after: [...whole.layers, extra] as never }] })
+    for (const overwriteHand of [undefined, true]) {
+      await expect(run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [ids[0]], overwriteHand } })).rejects.toThrow('1번 컷 그림이 레이어 2장에 나뉘어')
+    }
+    await stage.undoEdit()
     const kept = await readMotion(stage)
     await stage.undoEdit()
     expect((await stage.readDraft()).origin).toEqual(oldOrigin)

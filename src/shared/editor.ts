@@ -30,6 +30,11 @@ export interface EditorLayer {
   visible: boolean
   /** Why the drawing tools cannot change this layer, or null when they can. */
   lockedWhy: string | null
+  /** The person's own lock, on a drawn layer. */
+  locked?: boolean
+  /** Why it cannot be deleted, or joined with the one under it, as far as told without drawing the cuts. */
+  deleteWhy?: string | null
+  mergeDownWhy?: string | null
   /** Why this reference cannot be deleted, or null when it can. */
   referenceDeleteWhy: string | null
   /** Present for a reference that belongs to one cut. */
@@ -100,6 +105,7 @@ export interface EditorView {
   directionsText: string | null
   /** Bottom first, as stored. */
   layers: EditorLayer[]
+  mergeVisibleWhy: string | null
   /** Layer ids in drawing order for the frame shown, bottom first. */
   drawOrder: string[]
   overdraw?: Record<string, { source: string; cells: number[] }[]>
@@ -273,11 +279,17 @@ export type EditorAction =
   | { type: 'deleteTag'; name: string }
   | { type: 'addColor'; color: string }
   | { type: 'editColor'; from: string; to: string }
-  | { type: 'renameLayer'; layerId: string; name: string }
+  /** `fresh`: the name typed right after the layer was made, undone together with that. */
+  | { type: 'renameLayer'; layerId: string; name: string; fresh?: true }
   | { type: 'deleteReference'; layerId: string }
   | { type: 'setLayerVisible'; layerId: string; visible: boolean }
   | { type: 'moveLayer'; layerId: string; delta: 1 | -1 }
   | { type: 'addLayer'; kind: 'pixel' | 'fx'; name: string }
+  | { type: 'setLayerLocked'; layerId: string; locked: boolean }
+  | { type: 'duplicateLayer' | 'deleteLayer' | 'mergeDown'; layerId: string }
+  | { type: 'mergeVisible' }
+  /** The chosen cells of one cut as a new layer in front; `keep` leaves them on the layer too. */
+  | { type: 'cellsToLayer'; layerId: string; frameId: string; cells: { x: number; y: number }[]; keep: boolean }
   /** W70b 붙는 점 하나로: `both` moves a joined point (anchor and pivot on one cell); `join` puts the pivot back on the
    * anchor (「도는 점 합치기」). */
   | { type: 'rigRepairEnd'; partId: string }

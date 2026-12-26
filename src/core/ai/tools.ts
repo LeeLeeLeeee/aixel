@@ -63,7 +63,7 @@ function describeLayers(doc: PixelDocument): string {
     .flatMap((l, i) => {
       if (isLegacyGroundShadow(l)) return []
       const what = l.kind === 'pixel' || l.kind === 'fx' ? `프레임 ${Object.keys(l.cels).join(',') || '없음'}` : l.kind === 'reference' ? '편집 안 함' : `부위 ${l.parts.length}`
-      return `${i}. ${l.id} "${l.name}" ${l.kind}${l.visible ? '' : ' (숨김)'} · ${what}`
+      return `${i}. ${l.id} "${l.name}" ${l.kind}${l.visible ? '' : ' (숨김)'}${l.kind !== 'reference' && l.locked ? ' (잠김 · 고칠 수 없음)' : ''} · ${what}`
     })
     .reverse()
     .join('\n')
@@ -73,9 +73,9 @@ function editableLayers(doc: PixelDocument): (PixelLayer | FxLayer)[] {
   return doc.layers.filter((l): l is PixelLayer | FxLayer => !isLegacyGroundShadow(l) && (l.kind === 'pixel' || l.kind === 'fx'))
 }
 
-/** The layer read when none is named: top first, preferring one drawn in this frame, then shown, then pixel over fx. */
+/** The layer read when none is named: top first, one not locked before all, then preferring one drawn in this frame, then shown, then pixel over fx. */
 function defaultLayer(doc: PixelDocument, frameId: string): string | undefined {
-  const score = (l: PixelLayer | FxLayer): number => (l.cels[frameId] ? 4 : 0) + (l.kind === 'pixel' ? 2 : 0) + (l.visible ? 1 : 0)
+  const score = (l: PixelLayer | FxLayer): number => (l.locked ? 0 : 8) + (l.cels[frameId] ? 4 : 0) + (l.kind === 'pixel' ? 2 : 0) + (l.visible ? 1 : 0)
   return [...editableLayers(doc)].reverse().sort((a, b) => score(b) - score(a))[0]?.id
 }
 

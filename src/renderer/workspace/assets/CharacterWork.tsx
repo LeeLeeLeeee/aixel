@@ -1574,7 +1574,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
         ? [{ id: 'cleanup', name: '자동 정리', cells: Object.fromEntries(shownMotion.frames.map(({ id, cleanedCells }) => [id, <span className="wa-bar-text">{cleanedCells ?? 0}칸</span>])) }] : []
       // W82: 구간이 하나뿐이면 컷마다 같은 이름이라 구간 행을 뺀다(구간이 여럿인 동작만).
       const several = new Set(frames.map(({ tags }) => tags[0] ?? null)).size > 1
-      return [...(several ? [spans] : []), ...(top ? [{ ...top, cells: { ...pictures, ...top.cells } }] : []), ...rest, ...(stride?.on ? [slipRow(stride)] : []), ...cleaned, ...plan.rows, { id: 'body', name: '몸 틀', visible: body, note: '참고' }]
+      return [...(several ? [spans] : []), ...(top ? [{ ...top, cells: Object.keys(top.cells ?? {}).length ? top.cells : pictures }] : []), ...rest, ...(stride?.on ? [slipRow(stride)] : []), ...cleaned, ...plan.rows, { id: 'body-frame', name: '몸 틀', visible: body, note: '참고' }]
     }
     const nav = navigation()
     slots = {
@@ -1598,7 +1598,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       openChecks: checksSeq,
       body,
       timelineRows,
-      onRowVisible: (rowId, visible) => { if (rowId === 'body') setBody(visible) },
+      onRowVisible: (rowId, visible) => { if (rowId === 'body-frame') setBody(visible) },
       onRedoCuts: (frameIds, current) => { setSendOpen(false); setAsk({ frameIds, current, overwrite: false, followSelection: true }) },
       onRedoSelection: ask?.followSelection ? followRedoSelection : undefined,
       measureTools: !!ask,

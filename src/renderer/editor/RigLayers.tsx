@@ -40,7 +40,7 @@ export function RigLayers(props: Props): React.JSX.Element | null {
 
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
-      if (e.key !== RIG_LAYERS_KEY || e.repeat || e.defaultPrevented || blocked.current) return
+      if (e.key !== RIG_LAYERS_KEY || e.shiftKey || e.repeat || e.defaultPrevented || blocked.current) return
       if (typesText(e.target) || e.target instanceof HTMLInputElement) return
       if (timer.current) clearTimeout(timer.current)
       setPhase('ready')

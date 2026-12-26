@@ -180,6 +180,8 @@ export interface DrawingMethod<D = unknown> {
    * Returns the change as it should be recorded (e.g. with the picture before and after), so undo is exact. Dependent changes may be recorded together in their application order.
    */
   applyChange(doc: D, change: unknown, ctx: MethodContext, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange | EditChange[] }>
+  /** Why an edit may not go in as a whole (a locked layer it changes), or null. Undo and redo do not ask. */
+  editWhy?(before: D, after: D): string | null
   /** Check problems that stop confirming a version, one plain line each. Absent or empty: nothing stops it. */
   commitBlockers?(doc: D, ctx: MethodContext): Promise<string[]>
   usedPaletteColors?(doc: D, ctx: MethodContext): Promise<string[]>

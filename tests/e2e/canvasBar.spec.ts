@@ -74,7 +74,7 @@ test('B4 동작의 기준 그림 비교, 단축키와 한 미리 보기 창', as
       await expect(bar.getByRole('button', { name: '밀어 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')
       const off = bar.getByRole('button', { name: '끔', exact: true })
       await off.click()
-      const colourTools = page.getByRole('navigation', { name: '도구', exact: true }).locator('button[aria-haspopup="menu"]')
+      const colourTools = page.getByRole('navigation', { name: '도구', exact: true }).locator('button[aria-haspopup="menu"]').last()
       await colourTools.press('ArrowRight')
       await expect(page.getByRole('menu', { name: '색 도구' })).toBeVisible()
       await page.keyboard.press('c')
