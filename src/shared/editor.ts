@@ -9,6 +9,8 @@ export type EditorInputRecord = {
 }
 /** Editor window ↔ main process data. Plain data only. */
 
+import type { CutEdit } from '../core/methods/pixel/cutEdits'
+import type { Area } from '../core/methods/pixel/tools'
 import type { DrawnCutState } from './motions'
 import type { GuideChoices, GuideContext, GuideShape, PartGuideEdit, PartGuides } from './partGuides'
 
@@ -32,6 +34,10 @@ export interface EditorLayer {
   lockedWhy: string | null
   /** The person's own lock, on a drawn layer. */
   locked?: boolean
+  groupId?: string
+  /** Why the layer cannot be put in a group with the one under it, or taken out of its group. */
+  groupDownWhy?: string | null
+  leaveGroupWhy?: string | null
   /** Why it cannot be deleted, or joined with the one under it, as far as told without drawing the cuts. */
   deleteWhy?: string | null
   mergeDownWhy?: string | null
@@ -106,6 +112,8 @@ export interface EditorView {
   /** Bottom first, as stored. */
   layers: EditorLayer[]
   mergeVisibleWhy: string | null
+  /** Groups that have layers. `mergeWhy`: why its layers cannot be joined into one. */
+  groups: { id: string; name: string; mergeWhy: string | null }[]
   /** Layer ids in drawing order for the frame shown, bottom first. */
   drawOrder: string[]
   overdraw?: Record<string, { source: string; cells: number[] }[]>
@@ -288,8 +296,18 @@ export type EditorAction =
   | { type: 'setLayerLocked'; layerId: string; locked: boolean }
   | { type: 'duplicateLayer' | 'deleteLayer' | 'mergeDown'; layerId: string }
   | { type: 'mergeVisible' }
-  /** The chosen cells of one cut as a new layer in front; `keep` leaves them on the layer too. */
-  | { type: 'cellsToLayer'; layerId: string; frameId: string; cells: { x: number; y: number }[]; keep: boolean }
+  /** The chosen cells of each cut as one new layer in front; `keep` leaves them on the layer too. */
+  | { type: 'cellsToLayer'; layerId: string; cuts: { frameId: string; cells: { x: number; y: number }[] }[]; keep: boolean; expectedHash?: string }
+  | { type: 'groupDown' | 'leaveGroup'; layerId: string }
+  | { type: 'ungroup' | 'mergeGroup'; groupId: string }
+  | { type: 'renameGroup'; groupId: string; name: string }
+  | { type: 'setGroupVisible'; groupId: string; visible: boolean }
+  | { type: 'setGroupLocked'; groupId: string; locked: boolean }
+  | { type: 'moveGroup'; groupId: string; delta: 1 | -1 }
+  /** Copies a part of the drawer in front, its top-left cell at `x`, `y`; `picture` counts from 0. */
+  | { type: 'insertPart'; partId: string; x: number; y: number; cuts: { frameId: string; picture: number }[]; colors: 'add' | 'match' }
+  /** One edit on these layers in these cuts: all of it or none, undone in one step. */
+  | { type: 'editCuts'; layerIds: string[]; frameIds: string[]; edit: CutEdit; area?: Area }
   /** W70b 붙는 점 하나로: `both` moves a joined point (anchor and pivot on one cell); `join` puts the pivot back on the
    * anchor (「도는 점 합치기」). */
   | { type: 'rigRepairEnd'; partId: string }
@@ -309,6 +327,9 @@ export type EditorAction =
   | { type: 'rigPose'; frameId: string; rot: Record<string, number> }
   | { type: 'rigRebuildAll'; frameIds?: string[]; expectedHash?: string }
   | EditorGuideAction
+
+/** The shape chosen in one cut, looked for in the others: canvas cells, none when it is not there. */
+export type EditorFindResult = { ok: true; docHash: string; cuts: { frameId: string; cells: number[]; sure: boolean }[] } | { ok: false; error: string }
 
 export type PendingPaint = EditorAction | 'undo' | 'redo'
 

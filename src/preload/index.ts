@@ -1,3 +1,4 @@
+import type { EditorFindResult } from '../shared/editor'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { resolve } from 'node:path'
 import { readRuleFile } from '../core/ruleFile'
@@ -24,6 +25,10 @@ const editorApi: AixelEditorApi = {
   editorAddReference: (target) => ipcRenderer.invoke(EDITOR_IPC.addReference, target) as Promise<EditorResult>,
   editorCommit: (target, docHash, reason) => ipcRenderer.invoke(EDITOR_IPC.commit, target, docHash, reason) as Promise<EditorResult>,
   editorClose: () => ipcRenderer.invoke(EDITOR_IPC.close) as Promise<void>,
+  editorParts: (target) => ipcRenderer.invoke(EDITOR_IPC.parts, target),
+  editorSavePart: (target, layerIds, name) => ipcRenderer.invoke(EDITOR_IPC.savePart, target, layerIds, name),
+  editorRemovePart: (target, partId) => ipcRenderer.invoke(EDITOR_IPC.removePart, target, partId),
+  editorFindShape: (target, layerId, frameId, cells, frameIds) => ipcRenderer.invoke(EDITOR_IPC.findShape, target, layerId, frameId, cells, frameIds) as Promise<EditorFindResult>,
   editorTurnPreview: (target, partId) => ipcRenderer.invoke(EDITOR_IPC.turnPreview, target, partId) as Promise<EditorTurnResult>,
   openLayerPaint: (target, seenHash, layerId, part) => ipcRenderer.invoke(EDITOR_IPC.openLayerPaint, target, seenHash, layerId, part),
   keepLayerPaint: (target, waiting) => ipcRenderer.invoke(EDITOR_IPC.keepLayerPaint, target, waiting),

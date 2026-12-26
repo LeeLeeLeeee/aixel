@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   clearOutside,
   clearRect,
@@ -10,6 +10,9 @@ import {
   pasteEdits,
   rectFromCorners,
   combineAreas,
+  cellAt,
+  colorsArea,
+  linePoints,
   flipArea as flipShape,
   inRect,
   loopArea,
@@ -28,9 +31,11 @@ import { gridOf } from './paint'
 import { layerTarget, paintTarget, type PaintTarget } from './paintTarget'
 
 export type AreaTool = 'select' | 'wand' | 'lasso'
+/** What a press inside the area does instead of dragging it: keep only the pressed colours, or take them out. */
+export type AreaFilter = 'keep' | 'drop'
 
 export function useAreaSelection({
-  view, active, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource, rigPaintPending
+  view, active, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource, rigPaintPending, across
 }: {
   view: EditorView | null
   active: EditorLayer | null
@@ -44,6 +49,8 @@ export function useAreaSelection({
   rigPaintPending: { current: number }
   requirePaint: () => boolean
   colorSource: ColorSource
+  /** Set when a move or a clear goes to several cuts or a whole group; `refused` runs when it was not done. */
+  across: ((edit: { kind: 'move'; dx: number; dy: number } | { kind: 'clear' }, area: Area | null, refused?: () => void) => void) | null
 }) {
   const [selection, setSelection] = useState<Area | null>(null)
   const [clip, setClip] = useState<Clip | null>(null)
@@ -53,6 +60,18 @@ export function useAreaSelection({
   /** `frameId`, `layerId`, `partId`: what the drag started on; a drag let go on another cut, layer or part moves nothing. */
   const [areaDrag, setAreaDrag] = useState<{ start: Point; from: Area; dx: number; dy: number; frameId: string; layerId: string | null; partId: string | null } | null>(null)
   const [selecting, setSelecting] = useState(false)
+  /** 「이어진 칸만」 of the same-colour tool. */
+  const [joined, setJoined] = useState(true)
+  const [filter, setFilter] = useState<AreaFilter | null>(null)
+  /** The area the filter began on and the colours pressed since; the result is always worked out from these. */
+  const filtering = useRef<{ base: Area; colors: Set<string>; last: Point | null; shown: Area | null } | null>(null)
+  useEffect(() => {
+    // Another selection (or none) ends the filter it was not made by.
+    if (filtering.current && (!selection || filtering.current.shown !== selection)) {
+      filtering.current = null
+      setFilter(null)
+    }
+  }, [selection])
   /** The shape being drawn: what it is added to or taken from, and the way the pointer went. */
   const drawing = useRef<{ base: Area | null; mode: AreaMode; points: Point[] } | null>(null)
 
@@ -110,7 +129,7 @@ export function useAreaSelection({
     return true
   }
 
-  const clearArea = (): void => void onArea(clearRect, '영역에 지울 픽셀 없음', (n) => `영역의 ${n}픽셀 지움`)
+  const clearArea = (): void => across && selection ? across({ kind: 'clear' }, selection) : void onArea(clearRect, '영역에 지울 픽셀 없음', (n) => `영역의 ${n}픽셀 지움`)
   const clearOutsideArea = (): void => void onArea(clearOutside, '영역 밖에 지울 픽셀 없음', (n) => `영역 밖 ${n}픽셀 지움`)
   const flipArea = (axis: 'x' | 'y'): void => {
     const way = axis === 'x' ? '좌우' : '위아래'
@@ -129,9 +148,35 @@ export function useAreaSelection({
     return part ? { width: view.width, height: view.height, cells: part.cells } : null
   }
 
+  const startFilter = (kind: AreaFilter | null): void => {
+    filtering.current = kind && selection ? { base: selection, colors: new Set(), last: null, shown: selection } : null
+    setFilter(filtering.current ? kind : null)
+  }
+
+  /** Every colour the pointer goes over is taken, so one stroke picks a shape's shades together. */
+  const filterCell = (kind: 'down' | 'move' | 'up', cell: Point): void => {
+    const now = filtering.current
+    const grid = pickedGrid()
+    if (!now || !grid) return
+    if (kind === 'down') now.last = cell
+    if (!now.last) return
+    for (const { x, y } of linePoints(now.last, cell)) {
+      const color = inRect(now.base, x, y) ? cellAt(grid, x, y) : null
+      if (color) now.colors.add(color)
+    }
+    now.last = kind === 'up' ? null : cell
+    if (now.colors.size === 0) return
+    const picked = colorsArea(grid, now.colors, now.base)
+    now.shown = filter === 'keep' ? picked : combineAreas(grid, now.base, picked, 'subtract')
+    setSelection(now.shown)
+  }
+
+  const sameColor = (grid: Grid, at: Point): Area | null => joined ? sameColorArea(grid, at) : colorsArea(grid, new Set([cellAt(grid, at.x, at.y)]))
+
   /** Shift adds to the area, Alt+Shift takes away from it; without them a press inside the area drags it. */
   const onSelectCell = (tool: AreaTool) => (kind: 'down' | 'move' | 'up', cell: Point, _pointer: Point, _pixels: unknown, keys: PressKeys): void => {
     if (!view) return
+    if (filter) return filterCell(kind, cell)
     const size = { width: view.width, height: view.height }
     const mode: AreaMode = !keys.shift ? 'replace' : keys.alt ? 'subtract' : 'add'
     if (kind === 'down' && selection && mode === 'replace' && inRect(selection, cell.x, cell.y)) {
@@ -141,7 +186,7 @@ export function useAreaSelection({
       dragArea(kind, cell)
       const clicked = kind === 'up' && cell.x === areaDrag.start.x && cell.y === areaDrag.start.y
       const grid = clicked && tool === 'wand' ? pickedGrid() : null
-      if (grid) setSelection(sameColorArea(grid, cell))
+      if (grid) setSelection(sameColor(grid, cell))
       return
     }
     if (kind === 'down') {
@@ -156,7 +201,7 @@ export function useAreaSelection({
       const grid = tool === 'wand' ? pickedGrid() : null
       const next = tool === 'select' ? rectFromCorners({ ...size, cells: [] }, start, cell)
         : tool === 'lasso' ? loopArea(size, now.points)
-        : grid && sameColorArea(grid, start)
+        : grid && inRect({ x: 0, y: 0, ...size }, start.x, start.y) ? sameColor(grid, start) : null
       setSelection(combineAreas(size, now.base, next, now.mode))
     }
     if (kind === 'up') {
@@ -186,6 +231,10 @@ export function useAreaSelection({
     if (view.frameId !== areaDrag.frameId || (active?.id ?? null) !== areaDrag.layerId || (active?.kind === 'rig-part' && (part?.id ?? null) !== areaDrag.partId)) {
       return setNote({ text: '끄는 사이 컷이나 레이어 바뀜 · 영역 안 옮김', refused: true })
     }
+    if (across) {
+      setSelection(moved)
+      return across({ kind: 'move', dx, dy }, areaDrag.from, () => setSelection(areaDrag.from))
+    }
     const r = region()
     if (!r) return
     const result = moveRect(r.grid, areaDrag.from, dx, dy)
@@ -198,6 +247,10 @@ export function useAreaSelection({
 
   const moveBy = (dx: number, dy: number): void => {
     if (!view) return
+    if (across) {
+      if (selection) setSelection({ ...selection, x: selection.x + dx, y: selection.y + dy })
+      return across({ kind: 'move', dx, dy }, selection, () => setSelection(selection))
+    }
     if (selection) {
       const r = region()
       if (!r) return
@@ -256,7 +309,7 @@ export function useAreaSelection({
 
   const shownSel = areaDrag ? { ...areaDrag.from, x: areaDrag.from.x + areaDrag.dx, y: areaDrag.from.y + areaDrag.dy } : selection
   return {
-    selection,
+    selection, joined, setJoined, filter, startFilter,
     deselect: () => setSelection(null),
     /** W81: the work screen puts back the selection it was left with. */
     select: setSelection,

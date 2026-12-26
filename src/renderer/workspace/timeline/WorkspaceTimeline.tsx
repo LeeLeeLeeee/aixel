@@ -141,6 +141,9 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
             {row.locked !== undefined ? <IconButton className="wt-visible" icon={row.locked ? 'lock' : 'unlock'} tip="above"
               label={`${row.name} · ${row.locked ? '잠김' : '안 잠김'}`}
               onClick={() => onCommand({ type: 'setRowLocked', rowId: row.id, locked: !row.locked })} /> : null}
+            {row.open !== undefined ? <IconButton className="wt-visible wt-fold" icon={row.open ? 'fold_open' : 'fold_shut'} tip="above"
+              label={`${row.name} · ${row.open ? '접기' : '펼치기'}`} aria-expanded={row.open}
+              onClick={() => onCommand({ type: 'openRow', rowId: row.id, open: !row.open })} /> : row.inGroup ? <span className="wt-in-group" aria-hidden="true" /> : null}
             {naming?.rowId === row.id ? <RowNameInput name={row.name} done={naming.done} undo={naming.undo} /> : row.control ?? <div className="wt-row-text" onContextMenu={openMenu}>
               <div className="wt-row-label">
                 <button type="button" className="wt-row-name" title={row.name} aria-pressed={chosen}
@@ -154,6 +157,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
           cells: <div className="wt-track" style={{ width: trackWidth }}>
             {columns?.map((column) => (
               <button type="button" key={column.id} className="wt-cell" style={{ width: columnWidth }}
+                data-editing={(selection.editing?.rowIds.includes(row.id) && selection.editing.cutIds.includes(column.id)) || undefined}
                 aria-label={`${row.name} · ${column.label}`} aria-pressed={chosen && selection.cutId === column.id} onContextMenu={openMenu}
                 onClick={() => onCommand({ type: 'selectCell', rowId: row.id, cutId: column.id })}>
                 {row.cells?.[column.id]}

@@ -1,61 +1,12 @@
-import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { openAsset } from '../../src/core/asset'
-import { importPicture } from '../../src/core/importPicture'
 import { pixelMethod } from '../../src/core/methods/pixel'
 import { checkPixelDocument } from '../../src/core/methods/pixel/checks'
-import { parsePixelDocument, type Cel, type Layer, type PixelDocument, type PixelLayer } from '../../src/core/methods/pixel/document'
+import { parsePixelDocument, type PixelDocument, type PixelLayer } from '../../src/core/methods/pixel/document'
 import { cellsToLayer, duplicateLayer, mergeLayers, refuseWholeCuts } from '../../src/core/methods/pixel/layerChanges'
-import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
-import { pixelDocument } from '../../src/core/stages/pictures'
-import { documentHash, StageStore } from '../../src/core/stage'
-import { EditorSession } from '../../src/main/editorService'
+import { documentHash } from '../../src/core/stage'
 import type { EditorAction } from '../../src/shared/editor'
-import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
-
-const GREEN = '#8ea26a'
-const FRAMES = ['f1', 'f2', 'f3']
-type Paint = [x: number, y: number, color: string][]
-
-async function setup(layers: { id: string; kind?: 'pixel' | 'fx'; visible?: boolean; locked?: true; cels: Record<string, Paint | { paint: Paint; cel: Partial<Cel> }> }[]) {
-  const lib = await tempLibrary()
-  const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED, GREEN] })
-  const asset = await openAsset(lib, assetId)
-  const made = await Promise.all(layers.map(async ({ id, kind = 'pixel', visible = true, locked, cels }): Promise<Layer> => ({
-    id, name: kind === 'fx' ? `fx.${id}` : id, kind, visible, ...(locked && { locked }),
-    cels: Object.fromEntries(await Promise.all(Object.entries(cels).map(async ([frame, value]) => {
-      const { paint, cel } = Array.isArray(value) ? { paint: value, cel: {} } : value
-      const image = blankImage(6, 6)
-      for (const [x, y, color] of paint) setPixel(image, x, y, color)
-      return [frame, { image: await asset.blobs.put(encodePng(image), 'png'), x: 0, y: 0, z: 0, ...cel }] as const
-    })))
-  })))
-  const doc: PixelDocument = { ...pixelDocument(6, 6, [DARK, RED, GREEN]), frames: FRAMES.map((id) => ({ id, durationMs: 100 })), layers: made }
-  const stage = new StageStore<PixelDocument>(asset, `motion-${randomUUID()}`)
-  await stage.createDraft(doc, 'human')
-  const session = await EditorSession.open(lib.root, assetId, stage.stageId)
-  return { asset, stage, session, doc: await session.document() }
-}
-type Fixture = Awaited<ReturnType<typeof setup>>
-
-const pictures = async ({ asset }: Fixture, doc: PixelDocument): Promise<string[]> => (await Promise.all(doc.frames.flatMap(({ id }) =>
-  [PREVIEW_KINDS, BODY_KINDS].map((kinds) => renderFrame(doc, asset, id, kinds))))).map(({ data }) => Buffer.from(data).toString('base64'))
-
-/** Does it, undoes it and does it again: one step each way, back to exactly the same document. */
-async function step(fixture: Fixture, action: EditorAction): Promise<PixelDocument> {
-  const { session } = fixture
-  const before = await session.document()
-  const { history } = await session.view()
-  await session.act(action)
-  const after = await session.document()
-  expect((await session.view()).history).toHaveLength(history.length + 1)
-  await session.undo()
-  expect(await session.document()).toEqual(before)
-  await session.redo()
-  expect(await session.document()).toEqual(after)
-  return after
-}
+import { DARK, RED } from './helpers'
+import { GREEN, pictures, setup, step, type Paint } from './layerFixture'
 
 const BODY: Paint = [[1, 1, DARK], [2, 1, RED], [3, 1, RED], [2, 2, GREEN]]
 const simple = () => setup([{ id: 'back', cels: { f1: [[3, 1, GREEN]], f2: [[1, 1, GREEN]] } },
@@ -65,7 +16,7 @@ describe('W230 떼기와 복사', () => {
   it('떼면 모든 컷 그림이 같고 원래 레이어의 고른 칸만 빠지며 바로 앞에 놓인다', async () => {
     const fixture = await simple()
     const before = await pictures(fixture, fixture.doc)
-    const after = await step(fixture, { type: 'cellsToLayer', layerId: 'body', frameId: 'f1', cells: [{ x: 2, y: 1 }, { x: 3, y: 1 }, { x: 5, y: 5 }], keep: false })
+    const after = await step(fixture, { type: 'cellsToLayer', layerId: 'body', cuts: [{ frameId: 'f1', cells: [{ x: 2, y: 1 }, { x: 3, y: 1 }, { x: 5, y: 5 }] }], keep: false })
     expect(await pictures(fixture, after)).toEqual(before)
     expect(after.layers.map(({ name }) => name)).toEqual(['back', 'body', 'body 조각', 'hat'])
     const { layers } = await fixture.session.view()
@@ -77,7 +28,7 @@ describe('W230 떼기와 복사', () => {
 
   it('복사는 원래 레이어를 그대로 두고 그림도 바꾸지 않는다', async () => {
     const fixture = await simple()
-    const after = await step(fixture, { type: 'cellsToLayer', layerId: 'body', frameId: 'f1', cells: [{ x: 2, y: 1 }], keep: true })
+    const after = await step(fixture, { type: 'cellsToLayer', layerId: 'body', cuts: [{ frameId: 'f1', cells: [{ x: 2, y: 1 }] }], keep: true })
     expect(after.layers[1]).toEqual(fixture.doc.layers[1])
     expect(await pictures(fixture, after)).toEqual(await pictures(fixture, fixture.doc))
   })
@@ -92,7 +43,7 @@ describe('W230 떼기와 복사', () => {
     const before = await pictures(fixture, fixture.doc)
     for (const frameId of ['f1', 'f2']) {
       for (const keep of [true, false]) {
-        const { changes } = await cellsToLayer(fixture.doc, fixture.asset, 'body', frameId, [at(1, 1), at(3, 3)], keep)
+        const { changes } = await cellsToLayer(fixture.doc, fixture.asset, 'body', [{ frameId, cells: [at(1, 1), at(3, 3)] }], keep)
         const after = parsePixelDocument({ ...fixture.doc, layers: (changes[0] as { after: unknown }).after })
         expect(await pictures(fixture, after)).toEqual(before)
       }
@@ -109,14 +60,14 @@ describe('W230 떼기와 복사', () => {
       .files.map(({ path, bytes }) => [path, Buffer.from(bytes).toString('base64')])
     const checks = (doc: PixelDocument) => checkPixelDocument(doc, fixture.asset)
     const [files, found] = [await exported(fixture.doc), await checks(fixture.doc)]
-    const after = await step(fixture, { type: 'cellsToLayer', layerId: 'body', frameId: 'f1', cells: [{ x: 2, y: 1 }], keep: false })
+    const after = await step(fixture, { type: 'cellsToLayer', layerId: 'body', cuts: [{ frameId: 'f1', cells: [{ x: 2, y: 1 }] }], keep: false })
     expect(await exported(after)).toEqual(files)
     expect(await checks(after)).toEqual(found)
   })
 
   it('떼자마자 쓴 이름은 떼기와 함께 되돌리고, 그 뒤에 다른 것을 고쳤으면 따로 되돌린다', async () => {
     const fixture = await simple()
-    const split = { type: 'cellsToLayer' as const, layerId: 'body', frameId: 'f1', cells: [{ x: 2, y: 1 }], keep: false }
+    const split = { type: 'cellsToLayer' as const, layerId: 'body', cuts: [{ frameId: 'f1', cells: [{ x: 2, y: 1 }] }], keep: false }
     const id = await fixture.session.act(split) as string
     await fixture.session.act({ type: 'renameLayer', layerId: id, name: '목도리', fresh: true })
     const named = await fixture.session.document()
@@ -127,7 +78,7 @@ describe('W230 떼기와 복사', () => {
     await fixture.session.redo()
     expect(await fixture.session.document()).toEqual(named)
 
-    const second = await fixture.session.act({ ...split, cells: [{ x: 1, y: 1 }] }) as string
+    const second = await fixture.session.act({ ...split, cuts: [{ frameId: 'f1', cells: [{ x: 1, y: 1 }] }] }) as string
     const { document } = await fixture.stage.readDraft()
     await fixture.session.act({ type: 'cells', layerId: 'hat', cells: [{ x: 5, y: 5, before: null, after: RED }] })
     await fixture.session.act({ type: 'renameLayer', layerId: second, name: '끈', fresh: true })
@@ -138,7 +89,7 @@ describe('W230 떼기와 복사', () => {
 
   it('고른 곳에 픽셀이 없으면 아무것도 바꾸지 않고 거절한다', async () => {
     const fixture = await simple()
-    await expect(fixture.session.act({ type: 'cellsToLayer', layerId: 'body', frameId: 'f1', cells: [{ x: 5, y: 5 }], keep: false })).rejects.toThrow('픽셀이 없습니다')
+    await expect(fixture.session.act({ type: 'cellsToLayer', layerId: 'body', cuts: [{ frameId: 'f1', cells: [{ x: 5, y: 5 }] }], keep: false })).rejects.toThrow('픽셀이 없습니다')
     expect(await fixture.session.document()).toEqual(fixture.doc)
   })
 })
@@ -215,13 +166,13 @@ describe('W230 잠그기', () => {
       { type: 'cells', layerId: 'body', cells: [{ x: 1, y: 1, before: DARK, after: RED }] },
       { type: 'translateFrame', frameId: 'f1', dx: 0, dy: 1, expectedHash: documentHash(doc) },
       { type: 'editColor', from: GREEN, to: '#123456' },
-      { type: 'cellsToLayer', layerId: 'body', frameId: 'f1', cells: [{ x: 1, y: 1 }], keep: false },
+      { type: 'cellsToLayer', layerId: 'body', cuts: [{ frameId: 'f1', cells: [{ x: 1, y: 1 }] }], keep: false },
       { type: 'deleteLayer', layerId: 'body' }, { type: 'mergeDown', layerId: 'body' }, { type: 'mergeDown', layerId: 'hat' }, { type: 'mergeVisible' }
     ]
     for (const action of refused) await expect(fixture.session.act(action), action.type).rejects.toThrow('잠')
     expect(await fixture.session.document()).toEqual(doc)
     await fixture.session.act({ type: 'cells', layerId: 'hat', cells: [{ x: 5, y: 5, before: null, after: RED }] })
-    await fixture.session.act({ type: 'cellsToLayer', layerId: 'body', frameId: 'f1', cells: [{ x: 1, y: 1 }], keep: true })
+    await fixture.session.act({ type: 'cellsToLayer', layerId: 'body', cuts: [{ frameId: 'f1', cells: [{ x: 1, y: 1 }] }], keep: true })
     expect((await fixture.session.document()).layers.map(({ locked }) => locked)).toEqual([undefined, true, undefined, undefined])
   })
 

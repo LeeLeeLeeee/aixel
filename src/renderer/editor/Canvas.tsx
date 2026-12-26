@@ -149,6 +149,8 @@ function drawOutline(ctx: CanvasRenderingContext2D, rim: { cells: number[]; colo
 
 export interface CanvasPreview {
   cells: { x: number; y: number; color: string | null }[]
+  /** The picture stays at full strength under them (placing a part). */
+  bright?: true
 }
 
 /**
@@ -275,8 +277,10 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.fillRect(...cellRect(c.x, c.y))
     }
     if (props.preview) {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'
-      ctx.fillRect(clip.x, clip.y, clip.width, clip.height)
+      if (!props.preview.bright) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'
+        ctx.fillRect(clip.x, clip.y, clip.width, clip.height)
+      }
       for (const c of props.preview.cells) {
         if (c.color === null) {
           ctx.clearRect(...cellRect(c.x, c.y))

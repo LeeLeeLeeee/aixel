@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useState } from 'react'
 import type { EditorAction, EditorView } from '../../../shared/editor'
 import type { MotionGifSource } from '../../../shared/motionGif'
 import { isMotionStage } from '../../../shared/motions'
@@ -8,7 +8,10 @@ import { WorkspaceTimeline } from './WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './playback'
 import type { TimelineColumn, TimelineCommand, TimelineRow } from './types'
 
-export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, act, onNote, onSelectCut, onSelectLayer, onChecked, canCheck, canLock, naming, onLayerMenu,
+/** A group's row is named apart from the layers' ids. */
+export const GROUP_ROW = 'group:'
+
+export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, act, onNote, onSelectCut, onSelectLayer, onChecked, canCheck, canLock, naming, onLayerMenu, group,
   playing, onPlaying, onPlayFrame, clock, tag, rowsFor, onOtherRowVisible, headAction, columnsEnd, gif }: {
   view: EditorView
   activeId: string | null
@@ -25,6 +28,8 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   canLock: boolean
   naming?: React.ComponentProps<typeof WorkspaceTimeline>['naming']
   onLayerMenu?: (layerId: string, at: { x: number; y: number }) => void
+  /** The groups: the one chosen, the folded ones, and what choosing one does. `editing`: what the next edit changes. */
+  group: { id: string | null; shut: ReadonlySet<string>; onSelect(groupId: string): void; onOpen(groupId: string, open: boolean): void; editing?: { rowIds: string[]; cutIds: string[] } }
   playing: boolean
   onPlaying(playing: boolean): void
   onPlayFrame(frameId: string | null): void
@@ -72,7 +77,8 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   useLayoutEffect(() => { if (clock) clock.current = playback.sceneMs }, [clock, playback.sceneMs])
 
   const rows = useMemo<TimelineRow[]>(() => {
-    const own = [...view.layers].reverse().map((layer) => ({
+    const own = [...view.layers].reverse().map((layer): TimelineRow & { groupId?: string } => ({
+      ...(layer.groupId !== undefined && { groupId: layer.groupId, inGroup: true }),
       id: layer.id,
       name: layer.name,
       visible: layer.visible,
@@ -80,12 +86,34 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
       note: layer.kind === 'reference' ? '참고' : undefined,
       cells: Object.fromEntries(Object.entries(layer.cutPreviews ?? {}).map(([id, src]) => [id, <img src={src} alt="" />]))
     }))
-    return rowsFor ? rowsFor(own, view.frames) : own
-  }, [view, rowsFor, canLock])
+    const grouped = own.flatMap((row, i): TimelineRow[] => {
+      const found = view.groups.find(({ id }) => id === row.groupId)
+      if (!found) return [row]
+      const open = !group.shut.has(found.id)
+      const inside = own.filter(({ groupId }) => groupId === found.id)
+      const head: TimelineRow[] = own[i - 1]?.groupId === found.id ? [] : [{
+        id: GROUP_ROW + found.id, name: found.name, open, visible: inside.some(({ visible }) => visible), note: `레이어 ${inside.length}`,
+        ...(canLock && { locked: inside.every(({ locked }) => locked) }),
+        cells: Object.fromEntries(view.frames.map(({ id }) => [id, [...inside].reverse().map((layer) => <Fragment key={layer.id}>{layer.cells?.[id]}</Fragment>)]))
+      }]
+      return open ? [...head, row] : head
+    })
+    return rowsFor ? rowsFor(grouped, view.frames) : grouped
+  }, [view, rowsFor, canLock, group.shut])
 
   const command = (action: TimelineCommand): void => {
     // A row that is not a layer (구간, 몸 틀) picks no layer.
     const layerRow = view.layers.some(({ id }) => id === (action.type === 'selectRow' || action.type === 'selectCell' ? action.rowId : ''))
+    const groupId = 'rowId' in action && action.rowId.startsWith(GROUP_ROW) ? action.rowId.slice(GROUP_ROW.length) : null
+    if (groupId !== null) switch (action.type) {
+      case 'selectRow': return group.onSelect(groupId)
+      case 'selectCell':
+        group.onSelect(groupId)
+        return onSelectCut(action.cutId)
+      case 'setRowVisible': return act({ type: 'setGroupVisible', groupId, visible: action.visible })
+      case 'setRowLocked': return act({ type: 'setGroupLocked', groupId, locked: action.locked })
+      case 'openRow': return group.onOpen(groupId, action.open)
+    }
     switch (action.type) {
       case 'selectRow': return layerRow ? onSelectLayer(action.rowId) : undefined
       case 'selectCut': return onSelectCut(action.cutId)
@@ -100,13 +128,14 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
       case 'setCutDuration':
         return act({ type: 'setDuration', frameId: action.cutId, ms: action.durationMs, expectedHash: action.expectedHash,
           afterOwnEdit: action.typed })
-      case 'setInterval': return
+      case 'setInterval':
+      case 'openRow': return
     }
   }
   const gifSource = gif && { ...gif, tag: range.tag }
   return <WorkspaceTimeline axis={{ kind: 'columns', columns, canCheck }} rows={rows}
-    selection={{ rowId: activeId, cutId: view.frameId, checkedIds: checked }}
+    selection={{ rowId: group.id === null ? activeId : GROUP_ROW + group.id, cutId: view.frameId, checkedIds: checked, editing: group.editing }}
     draftHash={view.docHash} playback={playback} headAction={<>{headAction}{gifSource && (range.tag || (gifSource.target.stageId && isMotionStage(gifSource.target.stageId)))
       && <MotionGifAction source={gifSource} />}</>} columnsEnd={columnsEnd} onCommand={command} onNote={onNote}
-    naming={naming} rowMenu={onLayerMenu && { has: (id) => view.layers.some((layer) => layer.id === id), open: onLayerMenu }} />
+    naming={naming} rowMenu={onLayerMenu && { has: (id) => id.startsWith(GROUP_ROW) || view.layers.some((layer) => layer.id === id), open: onLayerMenu }} />
 }

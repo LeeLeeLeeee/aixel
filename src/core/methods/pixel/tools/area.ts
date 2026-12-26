@@ -59,6 +59,12 @@ export function sameColorArea(grid: Grid, at: Point): Area | null {
   return areaOf(grid, cells)
 }
 
+/** Every cell of these colours, wherever it is; with `within`, only inside that area. */
+export function colorsArea(grid: Grid, colors: ReadonlySet<string | null>, within?: Area | null): Area | null {
+  const inside = within ? areaCells(grid, within) : grid.cells.keys()
+  return areaOf(grid, new Set([...inside].filter((i) => colors.has(grid.cells[i] ?? null))))
+}
+
 /** The cells a drawn loop runs through and those it goes round. The last point joins the first. */
 export function loopArea(size: Size, points: readonly Point[]): Area | null {
   const inside = ({ x, y }: Point): boolean => x >= 0 && y >= 0 && x < size.width && y < size.height

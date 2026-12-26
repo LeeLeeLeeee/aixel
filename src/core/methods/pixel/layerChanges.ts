@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { EditRefusedError } from '../../draftErrors'
 import type { EditChange } from '../../edits'
 import { canonicalJson } from '../../hash'
 import type { JsonValue } from '../../../shared/json'
@@ -6,6 +7,7 @@ import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, type Rgba } from '../../png'
 import { isLegacyGroundShadow, type Cel, type CelOverdraw, type FxLayer, type Layer, type LayerKind, type PixelDocument, type PixelLayer } from './document'
 import { keepDrawSlots, layerIndex, layersChange } from './docChanges'
+import { layerListChanges } from './groupChanges'
 import { BODY_KINDS, celDrawOrder, compareDrawOrder, PREVIEW_KINDS, renderFrame } from './render'
 import type { Point } from './tools/grid'
 
@@ -21,7 +23,7 @@ const lockWord = (layer: Layer): string => `「${layer.name}」 레이어 잠김
 
 function drawnLayerAt(doc: PixelDocument, layerId: string): DrawnLayer {
   const layer = doc.layers[layerIndex(doc, layerId)]
-  if (!isDrawnLayer(layer)) throw new Error('그림과 이펙트 레이어만 고칠 수 있습니다')
+  if (!isDrawnLayer(layer)) throw new EditRefusedError('그림과 이펙트 레이어만 고칠 수 있습니다')
   return layer
 }
 
@@ -54,16 +56,16 @@ function wholeCutWhy(doc: PixelDocument, cutIds: readonly string[]): string | nu
 
 export function refuseWholeCuts(doc: PixelDocument, cutIds: readonly string[]): void {
   const why = wholeCutWhy(doc, cutIds)
-  if (why) throw new Error(why)
+  if (why) throw new EditRefusedError(why)
 }
 
 /** A polished motion is received part by part: a layer that is no part, or a locked one, would refuse the AI's work at the end. */
 export function refusePolishLayers(doc: PixelDocument, parts: PixelDocument): void {
   const layers = doc.layers.filter((layer) => layer.kind === 'pixel' && isDrawnLayer(layer))
   const extra = layers.find(({ id }) => !parts.layers.some((part) => part.id === id))
-  if (extra) throw new Error(`부위가 아닌 「${extra.name}」 레이어가 있어 다시 다듬을 수 없습니다. 부위 레이어와 합치거나 지운 뒤 다시 요청해 주세요.`)
+  if (extra) throw new EditRefusedError(`부위가 아닌 「${extra.name}」 레이어가 있어 다시 다듬을 수 없습니다. 부위 레이어와 합치거나 지운 뒤 다시 요청해 주세요.`)
   const locked = layers.find((layer) => layer.locked)
-  if (locked) throw new Error(lockWord(locked))
+  if (locked) throw new EditRefusedError(lockWord(locked))
 }
 
 export function setLayerLocked(doc: PixelDocument, layerId: string, locked: boolean): EditChange[] {
@@ -113,21 +115,40 @@ export function duplicateLayer(doc: PixelDocument, layerId: string): { changes: 
   return { changes: putInFront(doc, source, added), layerId: added.id }
 }
 
+export interface CutCells {
+  frameId: string
+  cells: readonly Point[]
+}
+
 /**
- * The chosen cells of one cut as a new layer in front of the one they were on. `keep`: they stay there as well. The
- * picture of the whole cut is the same either way.
+ * The chosen cells of each cut as one new layer in front of the one they were on. `keep`: they stay there as well. The
+ * picture of every cut is the same either way.
  */
 export async function cellsToLayer(
-  doc: PixelDocument, ctx: MethodContext, layerId: string, frameId: string, cells: readonly Point[], keep: boolean
+  doc: PixelDocument, ctx: MethodContext, layerId: string, cuts: readonly CutCells[], keep: boolean
 ): Promise<{ changes: EditChange[]; layerId: string; count: number }> {
   const source = drawnLayerAt(doc, layerId)
-  if (source.locked && !keep) throw new Error(lockWord(source))
-  const cel = source.cels[frameId]
+  if (source.locked && !keep) throw new EditRefusedError(lockWord(source))
+  const taken = await Promise.all(cuts.map(async ({ frameId, cells }) => ({ frameId, ...await splitCel(doc, ctx, source.cels[frameId], cells) })))
+  const missing = taken.find(({ count }) => count === 0)
+  if (!missing && taken.length > 0) {
+    const { locked: _locked, ...open } = source
+    const added = { ...open, id: randomUUID(), name: newName(source, keep ? '복사' : '조각', doc),
+      cels: Object.fromEntries(taken.map(({ frameId, moved }) => [frameId, moved!])) }
+    // A layer emptied by this keeps its (blank) picture: a cut without one counts as not drawn yet.
+    const replaced = keep ? source : { ...source, cels: { ...source.cels, ...Object.fromEntries(taken.map(({ frameId, left }) => [frameId, left!])) } }
+    return { changes: putInFront(doc, source, added, replaced), layerId: added.id, count: taken.reduce((sum, { count }) => sum + count, 0) }
+  }
+  throw new EditRefusedError(`${cuts.length > 1 && missing ? `${doc.frames.findIndex(({ id }) => id === missing.frameId) + 1}번 컷 · ` : ''}고른 곳에 이 레이어의 픽셀이 없습니다`)
+}
+
+async function splitCel(doc: PixelDocument, ctx: MethodContext, cel: Cel | undefined, cells: readonly Point[]): Promise<{ count: number; moved?: Cel; left?: Cel }> {
+  if (!cel) return { count: 0 }
   const chosen = new Set(cells.filter(({ x, y }) => x >= 0 && y >= 0 && x < doc.width && y < doc.height).map(({ x, y }) => `${x},${y}`))
-  const image = cel ? decodePng(await ctx.blobs.get(cel.image)) : blankImage(1, 1)
+  const image = decodePng(await ctx.blobs.get(cel.image))
   const moved = blankImage(image.width, image.height)
   const left: Rgba = { ...image, data: new Uint8Array(image.data) as Rgba['data'] }
-  const isChosen = ({ x, y }: Point): boolean => !!cel && chosen.has(`${x + cel.x},${y + cel.y}`)
+  const isChosen = ({ x, y }: Point): boolean => chosen.has(`${x + cel.x},${y + cel.y}`)
   let count = 0
   for (let i = 0; i < image.width * image.height; i++) {
     if (!image.data[i * 4 + 3] || !isChosen({ x: i % image.width, y: Math.floor(i / image.width) })) continue
@@ -135,17 +156,13 @@ export async function cellsToLayer(
     left.data.fill(0, i * 4, i * 4 + 4)
     count++
   }
-  if (!cel || count === 0) throw new Error('고른 곳에 이 레이어의 픽셀이 없습니다')
+  if (count === 0) return { count }
   const put = async (picture: Rgba, marked: (at: Point) => boolean): Promise<Cel> => {
     const { dither, ...rest } = cel
     const marks = dither?.filter(marked)
     return { ...rest, image: await ctx.blobs.put(encodePng(picture), 'png'), ...(marks?.length && { dither: marks }) }
   }
-  const { locked: _locked, ...open } = source
-  const added = { ...open, id: randomUUID(), name: newName(source, keep ? '복사' : '조각', doc), cels: { [frameId]: await put(moved, isChosen) } }
-  // A layer emptied by this keeps its (blank) picture: a cut without one counts as not drawn yet.
-  const replaced = keep ? source : { ...source, cels: { ...source.cels, [frameId]: await put(left, (at) => !isChosen(at)) } }
-  return { changes: putInFront(doc, source, added, replaced), layerId: added.id, count }
+  return { count, moved: await put(moved, isChosen), left: await put(left, (at) => !isChosen(at)) }
 }
 
 export function deleteLayerWhy(doc: PixelDocument, layerId: string): string | null {
@@ -158,8 +175,8 @@ export function deleteLayerWhy(doc: PixelDocument, layerId: string): string | nu
 
 export function deleteLayer(doc: PixelDocument, layerId: string): EditChange[] {
   const why = deleteLayerWhy(doc, layerId)
-  if (why) throw new Error(why)
-  return [layersChange(doc, keepDrawSlots(doc.layers, doc.layers.filter(({ id }) => id !== layerId)))]
+  if (why) throw new EditRefusedError(why)
+  return layerListChanges(doc, keepDrawSlots(doc.layers, doc.layers.filter(({ id }) => id !== layerId)))
 }
 
 // ---------- joining ----------
@@ -225,14 +242,17 @@ const same = (a: Rgba[], b: Rgba[]): boolean => a.every((image, i) => Buffer.fro
  */
 export async function mergeLayers(doc: PixelDocument, ctx: MethodContext, ids: readonly string[], keepId?: string): Promise<{ changes: EditChange[]; layerId: string }> {
   const why = mergeWhy(doc, ids)
-  if (why) throw new Error(why)
+  if (why) throw new EditRefusedError(why)
   const layers = doc.layers.filter((layer): layer is DrawnLayer => ids.includes(layer.id) && isDrawnLayer(layer))
   const slotOf = (layer: Layer): number => doc.layers.indexOf(layer) + (layer.orderOffset ?? 0)
   const bottom = layers.reduce((low, layer) => slotOf(layer) < slotOf(low) ? layer : low)
   const kept = layers.find(({ id }) => id === keepId) ?? bottom
   const slot = slotOf(bottom)
+  // A group joined into one layer is no group any more.
+  const { groupId, ...loose } = bottom
+  const groupEnds = groupId !== undefined && !doc.layers.some((layer) => layer.groupId === groupId && !ids.includes(layer.id))
   const base = doc.layers.flatMap((layer): Layer[] => {
-    if (layer.id === bottom.id) return [{ ...bottom, id: kept.id, name: kept.name, cels: {} }]
+    if (layer.id === bottom.id) return [{ ...(groupEnds ? loose : bottom), id: kept.id, name: kept.name, cels: {} }]
     if (ids.includes(layer.id)) return []
     if (!isDrawnLayer(layer)) return [layer]
     return [{ ...layer, cels: Object.fromEntries(Object.entries(layer.cels).map(([id, cel]) => [id, cel.overdraw ? {
@@ -259,10 +279,10 @@ export async function mergeLayers(doc: PixelDocument, ctx: MethodContext, ids: r
       found = next
       break
     }
-    if (!found) throw new Error(`${i + 1}번 컷 그림이 달라져 합치지 않음${betweenWords(doc, layers, frameId, orders)}`)
+    if (!found) throw new EditRefusedError(`${i + 1}번 컷 그림이 달라져 합치지 않음${betweenWords(doc, layers, frameId, orders)}`)
     cels[frameId] = found
   }
-  return { changes: [layersChange(doc, withCels(cels).layers)], layerId: kept.id }
+  return { changes: layerListChanges(doc, withCels(cels).layers), layerId: kept.id }
 }
 
 function betweenWords(doc: PixelDocument, layers: DrawnLayer[], frameId: string, orders: Order[]): string {

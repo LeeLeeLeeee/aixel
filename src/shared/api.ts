@@ -2,6 +2,7 @@
 
 import type { ColorVariantAction, ColorVariantResult } from './colorVariant'
 import type { EffectSetSummary } from './effectSets'
+import type { PartListReply, PartReply } from './partDrawer'
 import type { ExpectedExportVersions, ExportPreviewResult, PaletteFixAction, PaletteFixResult, PaletteFixTarget } from './exportPreview'
 import type { LayeredSendPreview } from './layered/types'
 import type { MigrationHold } from './migration'
@@ -72,7 +73,7 @@ export const IPC = {
 
 // Pixel editor (M1). The window opens one asset's 04 손질 draft; every call answers with the draft as it is now.
 
-import type { PendingPaint, EditorAction, EditorChanged, EditorInputRecord, EditorResult, EditorTarget, EditorTurnResult } from './editor'
+import type { PendingPaint, EditorAction, EditorChanged, EditorFindResult, EditorInputRecord, EditorResult, EditorTarget, EditorTurnResult } from './editor'
 import type { LayerPaintPart } from './layered/paint'
 import type { StageTarget } from './stages'
 
@@ -93,6 +94,12 @@ export interface AixelEditorApi {
   editorClose(): Promise<void>
   /** M5: 「±15° 돌려 보기」 of one part in the shown cut (Python; nothing is saved). */
   editorTurnPreview(target: EditorTarget, partId: string): Promise<EditorTurnResult>
+  /** The library's part drawer. */
+  editorParts(target: EditorTarget): Promise<PartListReply>
+  editorSavePart(target: EditorTarget, layerIds: string[], name: string): Promise<PartReply>
+  editorRemovePart(target: EditorTarget, partId: string): Promise<PartReply>
+  /** The shape chosen in one cut, looked for in others. Nothing is saved. */
+  editorFindShape(target: EditorTarget, layerId: string, frameId: string, cells: number[], frameIds: string[]): Promise<EditorFindResult>
   /** Called when another writer (AI, CLI) changed the open draft. Returns an unsubscribe function. */
   onEditorChanged(listener: (change: EditorChanged) => void): () => void
   /** M37f 「직접 그리기」: opens this window's scratch draft and answers its stage id for the editor. */
@@ -112,6 +119,10 @@ export const EDITOR_IPC = {
   inputRecords: 'editor:input-records',
   addReference: 'editor:add-reference',
   turnPreview: 'editor:turn-preview',
+  findShape: 'editor:find-shape',
+  parts: 'editor:parts',
+  savePart: 'editor:save-part',
+  removePart: 'editor:remove-part',
   commit: 'editor:commit',
   close: 'editor:close',
   changed: 'editor:changed',

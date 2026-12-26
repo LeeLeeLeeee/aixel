@@ -8,3 +8,6 @@ export class CellsChangedError extends Error {}
 export class CommitRefusedError extends Error {}
 /** A check whose draft was replaced while it ran. */
 export class CheckSupersededError extends Error {}
+
+/** An edit refused with a reason already worded for the person: the editor shows it as it is. */
+export class EditRefusedError extends Error {}

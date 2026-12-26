@@ -33,6 +33,8 @@ export const PIXEL_GUIDES_SCHEMA_VERSION = 8
 const PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION = 9
 /** An older app would drop the lock on save and edit the layer. */
 export const PIXEL_LAYER_LOCK_SCHEMA_VERSION = 10
+/** An older app would drop the groups on save. */
+export const PIXEL_LAYER_GROUP_SCHEMA_VERSION = 11
 const FORMAT4_PLANS: readonly string[] = ['humanoid', 'quadruped']
 
 export interface Point {
@@ -65,6 +67,14 @@ interface LayerBase {
   orderOffset?: number
   /** A drawn layer nobody's edit may change: neither a person's nor an AI run's. */
   locked?: true
+  /** The group a drawn layer is in. Layers of one group are next to each other in the list. */
+  groupId?: string
+}
+
+/** Drawn layers handled as one. Shown and locked are its layers' own, so every use of the picture reads them there. */
+export interface LayerGroup {
+  id: string
+  name: string
 }
 
 /** Frame-by-frame cel pictures. Still pictures and frame animation use this. */
@@ -306,7 +316,7 @@ export interface PixelDocument {
   itemAnimationLoop?: boolean
   effectCuts?: Record<string, EffectCutMarks>
   effectCutCount?: number
-  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION | typeof PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION | typeof PIXEL_LAYER_LOCK_SCHEMA_VERSION
+  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION | typeof PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION | typeof PIXEL_LAYER_LOCK_SCHEMA_VERSION | typeof PIXEL_LAYER_GROUP_SCHEMA_VERSION
   width: number
   height: number
   /** `#rrggbb`; pixels outside the palette are refused by edits. */
@@ -315,6 +325,7 @@ export interface PixelDocument {
   tags: FrameTag[]
   /** Bottom first. */
   layers: Layer[]
+  groups?: LayerGroup[]
   /**
    * M6a: the finishing values of an item, prop or effect (docs/contracts/m6a-kinds.md 1-3). Missing or null: none yet.
    * Changed only by value edits on `['finish']` (`src/core/kinds/finishChanges.ts`), so confirm, the document hash
@@ -365,7 +376,7 @@ function readPixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
   const legacy = raw.schemaVersion === 1
   // Schema 2 is schema 3 without the optional rig fields (M5); it is read as it is and saved as 3.
-  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_REFERENCE_FRAME_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_GUIDES_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_LOCK_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_REFERENCE_FRAME_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_GUIDES_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_LOCK_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_GROUP_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const frames = asArray(raw.frames, 'frames').map((f, i) => {
     const frame = asRecord(f, `frames[${i}]`)
     return { id: asString(frame.id, `frames[${i}].id`), durationMs: asInt(frame.durationMs, `frames[${i}].durationMs`, 1) }
@@ -402,6 +413,12 @@ function readPixelDocument(value: unknown): PixelDocument {
     if (doc.directions.placements) doc.schemaVersion = PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION
   }
   if (layers.some((l) => l.locked)) doc.schemaVersion = PIXEL_LAYER_LOCK_SCHEMA_VERSION
+  const groups = raw.groups == null ? [] : parseGroups(raw.groups)
+  checkGroups(layers, groups)
+  if (groups.length > 0) {
+    doc.groups = groups
+    doc.schemaVersion = PIXEL_LAYER_GROUP_SCHEMA_VERSION
+  }
   if (raw.finish !== undefined && raw.finish !== null) doc.finish = parseFinish(raw.finish, frameIds)
   if (raw.itemAnimationLoop !== undefined) {
     if (typeof raw.itemAnimationLoop !== 'boolean') throw new Error('배치 애니메이션의 반복 설정을 확인해 주세요.')
@@ -445,6 +462,29 @@ function readPixelDocument(value: unknown): PixelDocument {
   }
   if (raw.layered !== undefined && raw.layered !== null) doc.layered = parseLayered(raw.layered)
   return doc
+}
+
+function parseGroups(value: unknown): LayerGroup[] {
+  const groups = asArray(value, 'groups').map((entry, i) => {
+    const group = asRecord(entry, `groups[${i}]`)
+    return { id: asString(group.id, `groups[${i}].id`), name: asString(group.name, `groups[${i}].name`) }
+  })
+  if (new Set(groups.map(({ id }) => id)).size !== groups.length) throw new Error('픽셀 문서: 묶음 id가 겹칩니다')
+  return groups
+}
+
+function checkGroups(layers: Layer[], groups: LayerGroup[]): void {
+  const known = new Set(groups.map(({ id }) => id))
+  const closed = new Set<string>()
+  layers.forEach((layer, i) => {
+    const { groupId } = layer
+    const before = layers[i - 1]?.groupId
+    if (before !== undefined && before !== groupId) closed.add(before)
+    if (groupId === undefined) return
+    if ((layer.kind !== 'pixel' && layer.kind !== 'fx') || isLegacyGroundShadow(layer)) throw new Error(`픽셀 문서: 묶을 수 없는 레이어 ${layer.name}`)
+    if (!known.has(groupId)) throw new Error(`픽셀 문서: ${layer.name} 레이어의 묶음이 없습니다`)
+    if (closed.has(groupId)) throw new Error(`픽셀 문서: 묶음의 레이어가 떨어져 있습니다: ${layer.name}`)
+  })
 }
 
 function direction(value: unknown, what: string): (typeof DIRECTIONS)[number] {
@@ -506,7 +546,7 @@ export function parseDirectionPlacement(value: unknown, width: number, height: n
 
 /** True when the document uses a field schema 2 did not have (so it cannot have been saved as schema 2). */
 export function hasSchema3Fields(doc: PixelDocument): boolean {
-  if (doc.ramps !== undefined || doc.directions !== undefined) return true
+  if (doc.ramps !== undefined || doc.directions !== undefined || doc.groups !== undefined) return true
   return doc.layers.some((layer) => {
     if (layer.orderOffset !== undefined || layer.locked) return true
     if (layer.kind === 'reference') return layer.frameId !== undefined
@@ -559,6 +599,7 @@ function parseLayer(value: unknown, what: string, frameIds: Set<string>): Layer 
     if (orderOffset !== 0) base.orderOffset = orderOffset
   }
   if (raw.locked !== undefined && asBool(raw.locked, `${what}.locked`)) base.locked = true
+  if (raw.groupId != null) base.groupId = asString(raw.groupId, `${what}.groupId`)
   switch (raw.kind) {
     case 'pixel':
       return { ...base, kind: 'pixel', cels: parseCels(raw.cels, `${what}.cels`, frameIds) }

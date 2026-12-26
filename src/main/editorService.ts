@@ -16,6 +16,10 @@ import { directionPartsInputs } from '../core/stages/directionParts'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { setRamp } from '../core/methods/pixel/docChanges'
 import { cellsToLayer, deleteLayer, deleteLayerWhy, duplicateLayer, isDrawnLayer, mergeLayers, mergeWhy, setLayerLocked } from '../core/methods/pixel/layerChanges'
+import { insertPart, readPart, savePart } from '../core/partDrawer'
+import { editCuts } from '../core/methods/pixel/cutEdits'
+import { groupDown, groupDownWhy, leaveGroup, leaveGroupWhy, moveGroup, moveLayerPastGroup, renameGroup, setGroup, ungroup } from '../core/methods/pixel/groupChanges'
+import { findShape } from '../core/methods/pixel/tools'
 import { recutPartFence, assertAppliedRigGuides, rigGuideHash, setupGuideState, cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, rigLayerAt, setJoints, setPartOrder, setPartJoinedPoint, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
 import { rigSlotIds } from '../core/methods/pixel/rigFolderIo'
 import { rigDrawOrder } from '../core/methods/pixel/render'
@@ -53,7 +57,7 @@ import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng, encodePng } from '../core/png'
 import { josa } from '../shared/korean'
 import { EFFECT_FRAMES_STAGE, isItemAnimationStage, itemAnimationStage, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS, PROP_ANIMATION_MAX_SHEET, PROP_ANIMATION_STAGE, PROP_FINISH_STAGE, PROP_STATES_STAGE } from '../shared/kinds'
-import { CellsChangedError, CommitRefusedError, StaleStageDraftError } from '../core/draftErrors'
+import { CellsChangedError, CommitRefusedError, EditRefusedError, StaleStageDraftError } from '../core/draftErrors'
 import { documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../core/stage'
 import type { EditorAction, EditorDrawn, EditorFrame, EditorGuideAction, EditorHistoryRow, EditorInputRecord, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorVersion, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
@@ -125,6 +129,8 @@ async function layerDisplayName(assetDir: string, layer: Layer): Promise<string>
 
 const APP_LAYER_WHY = '앱이 이 동작을 만들 때 쓰는 레이어라 못 지움'
 const visibleLayers = (doc: PixelDocument): string[] => doc.layers.filter((layer) => isDrawnLayer(layer) && layer.visible).map(({ id }) => id)
+
+const groupLayers = (doc: PixelDocument, groupId: string): string[] => doc.layers.filter((layer) => layer.groupId === groupId).map(({ id }) => id)
 
 function lockedWhy(layer: Layer, rigOn: boolean): string | null {
   if (layer.kind === 'reference') return '따라 칠할 때 쓰는 밑바탕 레이어입니다'
@@ -336,6 +342,21 @@ export class EditorSession {
     }))
   }
 
+  /** Keeps these layers in the library's part drawer. The picture itself does not change. */
+  async savePart(layerIds: string[], name: string): Promise<void> {
+    await savePart(await openLibrary(this.root), await this.document(), this.ctx, layerIds, name)
+  }
+
+  /** Looks in the other cuts for the shape chosen in one. Changes nothing. */
+  async findShape(layerId: string, frameId: string, cells: number[], frameIds: string[]): Promise<{ docHash: string; cuts: { frameId: string; cells: number[]; sure: boolean }[] }> {
+    const doc = await this.document()
+    const layer = doc.layers.find(({ id }) => id === layerId)
+    if (!layer || !isDrawnLayer(layer)) throw new Error('그림이나 이펙트 레이어를 먼저 골라 주세요')
+    const grid = await layerGrid(doc, this.ctx, layer, frameId)
+    const others = await Promise.all(frameIds.map((id) => layerGrid(doc, this.ctx, layer, id)))
+    return { docHash: documentHash(doc), cuts: findShape(grid, cells, others).map((found, i) => ({ frameId: frameIds[i], ...found })) }
+  }
+
   private shownFrame(doc: PixelDocument): string {
     return doc.frames.some((f) => f.id === this.selected) && this.selected ? this.selected : doc.frames[0].id
   }
@@ -396,6 +417,7 @@ export class EditorSession {
       layers.push({
         id: layer.id, name: drawn?.poseLayerId === layer.id ? POSE_LAYER_NAME : await layerDisplayName(this.asset.dir, layer), kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible,
         lockedWhy: lockedWhy(layer, rig !== null), locked: layer.locked === true,
+        ...(layer.groupId !== undefined && { groupId: layer.groupId }), groupDownWhy: groupDownWhy(doc, layer.id), leaveGroupWhy: leaveGroupWhy(doc, layer.id),
         deleteWhy: appLayers.has(layer.id) ? APP_LAYER_WHY : deleteLayerWhy(doc, layer.id), mergeDownWhy: this.mergeDownWhy(doc, layer.id, frameId, appLayers), referenceDeleteWhy: referenceDeleteWhy(layer), cells: grid.cells,
         ...(scope !== undefined && { referenceFrameId: scope }),
         ...(referenceCells && { referenceCells }),
@@ -466,6 +488,10 @@ export class EditorSession {
       directionsText: directionsText(doc),
       layers,
       mergeVisibleWhy: this.mergeIdsWhy(doc, visibleLayers(doc), appLayers),
+      groups: (doc.groups ?? []).flatMap(({ id, name }) => {
+        const inside = groupLayers(doc, id)
+        return inside.length ? [{ id, name, mergeWhy: this.mergeIdsWhy(doc, inside, appLayers) }] : []
+      }),
       drawOrder: order,
       ...(overdraw.size && { overdraw: Object.fromEntries(overdraw) }),
       docHash: hash,
@@ -951,6 +977,10 @@ export class EditorSession {
       return [...changes, { type: 'value', path: ['effectCuts'], before: null, after: effectCutMarks(doc) }]
     }
     const cutObj = (id: string): string => `${cut(id)}${josa(cutIndex(doc, id) + 1, '을', '를')}`
+    const refuseLockedCuts = (ids: string[]): void => {
+      const locked = this.stage.stageId === EFFECT_FRAMES_STAGE ? ids.find((id) => effectCutMark(doc, id).locked) : undefined
+      if (locked) throw new EditRefusedError(`${cut(locked)} · 잠긴 컷은 먼저 잠금을 풀어 주세요.`)
+    }
     const paint = parseLayerPaintStage(this.stage.stageId)
     if (paint?.part === 'mask' && (action.type === 'addColor' || action.type === 'editColor')) throw new Error(MASK_PALETTE_WHY)
     if (paint && action.type === 'setDuration' && action.ms < LAYER_PAINT_MIN_MS) throw new Error(LAYER_PAINT_MIN_MS_WHY)
@@ -1045,7 +1075,7 @@ export class EditorSession {
         if (action.visible && doc.layers.find(({ id }) => id === action.layerId)?.kind === 'rig-part' && await this.drawnSettings()) throw new Error(POSE_LAYER_ON_WHY)
         return { changes: setLayerVisible(doc, action.layerId, action.visible), reason: action.visible ? '레이어 보이기' : '레이어 숨기기' }
       case 'moveLayer':
-        return { changes: moveLayer(doc, action.layerId, action.delta), reason: action.delta > 0 ? '레이어를 앞으로' : '레이어를 뒤로' }
+        return { changes: moveLayerPastGroup(doc, action.layerId, action.delta) ?? moveLayer(doc, action.layerId, action.delta), reason: action.delta > 0 ? '레이어를 앞으로' : '레이어를 뒤로' }
       case 'addLayer': {
         const { changes, layerId } = addLayer(doc, action.kind, action.name)
         return { changes, addedLayerId: layerId, reason: action.kind === 'fx' ? '이펙트 레이어 추가' : '레이어 추가' }
@@ -1070,8 +1100,41 @@ export class EditorSession {
         return { changes, addedLayerId: layerId, reason: '보이는 레이어 모두 합침' }
       }
       case 'cellsToLayer': {
-        const { changes, layerId, count } = await cellsToLayer(doc, this.ctx, action.layerId, action.frameId, action.cells, action.keep)
-        return { changes, addedLayerId: layerId, reason: `${cut(action.frameId)} · ${count}칸을 새 레이어로 ${action.keep ? '복사' : '뗌'}` }
+        if (action.expectedHash !== undefined && documentHash(doc) !== action.expectedHash) throw new StaleStageDraftError(STALE)
+        const { changes, layerId, count } = await cellsToLayer(doc, this.ctx, action.layerId, action.cuts, action.keep)
+        const where = action.cuts.length === 1 ? `${cut(action.cuts[0].frameId)} · ` : `${action.cuts.length}컷 · `
+        return { changes, addedLayerId: layerId, reason: `${where}${count}칸을 새 레이어로 ${action.keep ? '복사' : '뗌'}` }
+      }
+      case 'groupDown':
+        return { changes: groupDown(doc, action.layerId).changes, reason: '아래 레이어와 묶음' }
+      case 'leaveGroup':
+        return { changes: leaveGroup(doc, action.layerId), reason: '레이어를 묶음에서 뺌' }
+      case 'ungroup':
+        return { changes: ungroup(doc, action.groupId), reason: '묶음 풂' }
+      case 'renameGroup':
+        return { changes: renameGroup(doc, action.groupId, action.name), reason: `묶음 이름 바꿈: ${action.name.trim()}` }
+      case 'setGroupVisible':
+        return { changes: setGroup(doc, action.groupId, { visible: action.visible }), reason: action.visible ? '묶음 보이기' : '묶음 숨기기' }
+      case 'setGroupLocked':
+        return { changes: setGroup(doc, action.groupId, { locked: action.locked }), reason: action.locked ? '묶음 잠금' : '묶음 잠금 풀기' }
+      case 'moveGroup':
+        return { changes: moveGroup(doc, action.groupId, action.delta), reason: action.delta > 0 ? '묶음을 앞으로' : '묶음을 뒤로' }
+      case 'mergeGroup': {
+        const { changes, layerId } = await this.merge(doc, groupLayers(doc, action.groupId))
+        return { changes, addedLayerId: layerId, reason: '묶음을 한 레이어로 합침' }
+      }
+      case 'insertPart': {
+        refuseLockedCuts(action.cuts.map(({ frameId }) => frameId))
+        const part = await readPart(await openLibrary(this.root), action.partId)
+        const { changes, layerId } = await insertPart(doc, this.ctx, part, action)
+        return { changes, addedLayerId: layerId, reason: `부품 「${part.name}」 ${action.cuts.length > 1 ? `${action.cuts.length}컷` : cut(action.cuts[0].frameId)}에 넣음` }
+      }
+      case 'editCuts': {
+        refuseLockedCuts(action.frameIds)
+        const { changes, count, cuts } = await editCuts(doc, this.ctx, action.layerIds, action.frameIds, action.edit, action.area)
+        if (changes.length === 0) throw new EditRefusedError('고른 컷에 바뀔 픽셀 없음')
+        const word = { recolor: '색 바꿈', move: '옮김', clear: '지움' }[action.edit.kind]
+        return { changes, reason: `${cuts > 1 ? `${cuts}컷` : cut(action.frameIds[0])} · ${count}픽셀 ${word}` }
       }
       default:
         return this.rigChangesFor(doc, action, origin)

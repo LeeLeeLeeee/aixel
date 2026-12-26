@@ -27,7 +27,7 @@ export function layersChange(doc: PixelDocument, after: Layer[]): ValueChange {
   return { type: 'value', path: ['layers'], before: json(doc.layers), after: json(after) }
 }
 
-function withOrderOffset(layer: Layer, offset: number): Layer {
+export function withOrderOffset(layer: Layer, offset: number): Layer {
   if (offset === (layer.orderOffset ?? 0)) return layer
   if (offset !== 0) return { ...layer, orderOffset: offset }
   const { orderOffset: _offset, ...rest } = layer

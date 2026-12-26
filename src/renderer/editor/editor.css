@@ -1661,3 +1661,60 @@
 .ed-guide-review .ws-pop-foot { flex-wrap: wrap; align-items: center; }
 .ed-guide-review .task-picture { min-height: 320px; }
 .ed-guide-review img[alt="기록 그림"] { width: min(100%, 400px); }
+
+.ed-cut-split { display: flex; flex-direction: column; gap: 8px; padding: 10px; font-size: 13px; }
+.ed-cut-split header { display: flex; justify-content: space-between; }
+.ed-cut-split header span, .ed-cut-split p { margin: 0; color: #a3a3a3; font-size: 12px; }
+.ed-cut-split ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 0; padding: 0; max-height: 136px; overflow-y: auto; list-style: none; }
+.ed-cut-split li button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 4px;
+  width: 100%;
+  padding: 3px 4px;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  border: 1px solid #353535;
+  border-radius: 6px;
+  background: #101010;
+  cursor: pointer;
+}
+.ed-cut-split li button[aria-pressed='true'] { border-color: #e5e5e5; }
+.ed-cut-split canvas { grid-column: 1 / -1; width: 100%; height: 38px; object-fit: contain; image-rendering: pixelated; }
+.ed-cut-split [data-state='check'] { color: #ffb86b; }
+.ed-cut-split-row { display: flex; gap: 6px; }
+.ed-cut-split-row .ws-btn { flex: 1; }
+.ed-cut-scope.wa-seg > button { height: 36px; }
+
+.ed-parts { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; font-size: 13px; }
+.ed-parts header { display: flex; align-items: center; justify-content: space-between; }
+.ed-parts p { margin: 0; color: #a3a3a3; font-size: 12px; }
+.ed-parts p[role='alert'] { color: #ffb86b; }
+.ed-parts ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ed-parts li { display: flex; align-items: center; gap: 4px; border: 1px solid #353535; border-radius: 6px; background: #101010; }
+.ed-parts li > button:first-child {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 48px 1fr;
+  gap: 0 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 5px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.ed-parts li canvas { grid-row: 1 / 3; width: 48px; height: 38px; object-fit: contain; image-rendering: pixelated; }
+.ed-parts li small { color: #a3a3a3; font-size: 11px; }
+.ed-parts label { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.ed-parts .ws-input { min-width: 0; }
+.ed-parts .wa-seg > button { flex: 1; }
+.ed-parts-row { display: flex; gap: 6px; }
+.ed-parts-row .ws-btn { flex: 1; }
+.ed-parts-colors { display: flex; flex-direction: column; gap: 5px; }
+.ed-parts-colors i { display: inline-block; width: 12px; height: 12px; margin-left: 2px; vertical-align: -2px; border: 1px solid #555; }

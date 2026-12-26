@@ -53,6 +53,8 @@ export const libraryPaths = {
   asset: (root: string, assetId: string) => join(root, 'assets', assetId),
   profiles: (root: string) => join(root, 'profiles'),
   palettes: (root: string) => join(root, 'palettes'),
+  /** The part drawer (부품 서랍): layers kept by name to be copied into other pictures. */
+  parts: (root: string) => join(root, 'parts'),
   styles: (root: string) => join(root, 'styles'),
   /** M10f: aixel's own per-game choices; `profiles/` is the game app's and is rewritten from the game. */
   gameChoices: (root: string, gameId: string) => join(root, 'game-choices', `${gameId}.json`),

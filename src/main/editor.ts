@@ -5,6 +5,10 @@ import { editorConfirmMotion } from '../core/stages/motions'
 import { isMotionStage } from '../shared/motions'
 import { partsStageDirection, RIG_STAGES } from '../shared/rig'
 import { EDITOR_IPC } from '../shared/api'
+import { openLibrary } from '../core/library'
+import { listParts, removePart } from '../core/partDrawer'
+import type { PartListReply, PartReply } from '../shared/partDrawer'
+import type { EditorFindResult } from '../shared/editor'
 import type { PendingPaint, EditorAction, EditorChanged, EditorResult, EditorTarget, EditorTurnResult } from '../shared/editor'
 import { EditorSession } from './editorService'
 import { editorError } from './editorErrors'
@@ -203,6 +207,36 @@ export function registerEditorIpc(): void {
   ipcMain.handle(EDITOR_IPC.turnPreview, async (e, target: EditorTarget, partId: string): Promise<EditorTurnResult> => {
     try {
       return { ok: true, images: await (await session(e.sender, target)).turnPreview(partId) }
+    } catch (error) {
+      return { ok: false, error: message(error) }
+    }
+  })
+  ipcMain.handle(EDITOR_IPC.parts, async (_e, target: EditorTarget): Promise<PartListReply> => {
+    try {
+      return { ok: true, ...await listParts(await openLibrary(target.root)) }
+    } catch (error) {
+      return { ok: false, error: message(error) }
+    }
+  })
+  ipcMain.handle(EDITOR_IPC.savePart, async (e, target: EditorTarget, layerIds: string[], name: string): Promise<PartReply> => {
+    try {
+      await (await session(e.sender, target)).savePart(layerIds, name)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: message(error) }
+    }
+  })
+  ipcMain.handle(EDITOR_IPC.removePart, async (_e, target: EditorTarget, partId: string): Promise<PartReply> => {
+    try {
+      await removePart(await openLibrary(target.root), partId)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: message(error) }
+    }
+  })
+  ipcMain.handle(EDITOR_IPC.findShape, async (e, target: EditorTarget, layerId: string, frameId: string, cells: number[], frameIds: string[]): Promise<EditorFindResult> => {
+    try {
+      return { ok: true, ...await (await session(e.sender, target)).findShape(layerId, frameId, cells, frameIds) }
     } catch (error) {
       return { ok: false, error: message(error) }
     }

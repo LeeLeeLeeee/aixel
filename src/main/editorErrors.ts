@@ -1,4 +1,4 @@
-import { StaleStageDraftError } from '../core/draftErrors'
+import { EditRefusedError, StaleStageDraftError } from '../core/draftErrors'
 import { PixelDocumentError } from '../core/methods/pixel/document'
 import type { EditorResult } from '../shared/editor'
 import { LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY } from '../shared/layered/paint'
@@ -86,6 +86,7 @@ export function editorError(cause: unknown, opening: boolean): ErrorText {
   const detail = cause instanceof Error ? cause.message : String(cause)
   const summary = (error: string): ErrorText => error === detail || !detail ? { error } : { error, errorDetail: detail }
   if (cause instanceof StaleStageDraftError) return summary('작업본이 바뀜 · 바뀐 그림을 보고 다시 편집')
+  if (cause instanceof EditRefusedError) return { error: detail }
   if (cause instanceof PixelDocumentError) {
     return summary(documentErrors.find(([pattern]) => pattern.test(detail))?.[1] ?? '작업본의 그림 정보 오류')
   }

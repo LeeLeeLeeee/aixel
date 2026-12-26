@@ -98,6 +98,9 @@
   background: #292929;
   box-shadow: inset 0 0 0 1px #aaa;
 }
+.wt-cell[data-editing] { box-shadow: inset 0 0 0 2px #81c2fa; }
+.wt-in-group { flex: none; width: 14px; height: 20px; border-left: 2px solid #4a4a4a; margin-left: 6px; }
+.wt-cell:has(> img ~ img) > img { grid-area: 1 / 1; }
 .wt-cell:hover, .wt-cut:hover, .wt-ms:hover, .wt-row-name:hover { background: #262626; }
 .wt-mark { color: #d1d1d1; font-size: 10px; line-height: 1.1; }
 .wt-mark b { color: #ffb86b; font-weight: 600; }

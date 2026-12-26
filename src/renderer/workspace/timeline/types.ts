@@ -44,6 +44,9 @@ export interface TimelineRow {
   name: string
   visible?: boolean
   locked?: boolean
+  /** A group's own row: whether its layers' rows show. */
+  open?: boolean
+  inGroup?: boolean
   note?: string
   /** W87: the row's own setting in the name cell (프레임 이펙트 「바닥」), for a row that is not picked or hidden. */
   control?: ReactNode
@@ -62,6 +65,8 @@ export interface TimelineSelection {
   rowId: string | null
   cutId: string | null
   checkedIds?: readonly string[]
+  /** The cells the next edit changes, when that is more than the one shown. */
+  editing?: { rowIds: readonly string[]; cutIds: readonly string[] }
 }
 
 export type TimelineCommand =
@@ -71,6 +76,7 @@ export type TimelineCommand =
   | { type: 'checkCut'; cutId: string; checked: boolean }
   | { type: 'setRowVisible'; rowId: string; visible: boolean }
   | { type: 'setRowLocked'; rowId: string; locked: boolean }
+  | { type: 'openRow'; rowId: string; open: boolean }
   | { type: 'setCutDuration'; cutId: string; durationMs: number; expectedHash: string; typed?: true }
   | ({ type: 'setInterval'; rowId: string; intervalId: string; expectedHash: string } & TimelineIntervalTime)
 

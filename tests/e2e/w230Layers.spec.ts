@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
@@ -7,6 +7,7 @@ import { poseSession } from '../../src/core/stages/motionPose'
 import { readPolish, recordPolish, savePolish } from '../../src/core/stages/motionPolishState'
 import { motionContext, motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
 import { prepareMotionRun } from '../../src/core/stages/motionRuns'
+import { EditorSession } from '../../src/main/editorService'
 import { oldPlan, planCuts } from '../fixtures/oldPlan'
 import { registerByParts } from '../fixtures/partsPick'
 import { requirePrereqs } from './prereqs'
@@ -16,6 +17,15 @@ import { expectMotion, openStage } from './w82Tabs'
 requirePrereqs('python', 'onboarding')
 
 const command = (page: Page, name: string) => page.locator('.wt-end').getByRole('button', { name, exact: true })
+/** A command of the chosen layer's row menu. */
+const inMenu = async (page: Page, name: string, use: (item: Locator) => Promise<void>): Promise<void> => {
+  await page.locator('.ws-row[aria-selected="true"] .wt-row-name').click({ button: 'right' })
+  const menu = page.getByRole('menu', { name: '레이어' })
+  await use(menu.getByRole('menuitem', { name: new RegExp(`^${name}`) }))
+  if (await menu.isVisible()) await page.keyboard.press('Escape')
+}
+const off = (item: Locator) => expect(item).toBeDisabled()
+const press = (item: Locator) => item.click()
 const region = (page: Page, name: string) => page.getByRole('toolbar', { name: '고른 영역' }).getByRole('button', { name })
 
 test('W230: 고른 모양을 새 레이어로 떼어 고치고, 이 레이어만 보고, 잠그고, 합친 뒤 되돌린다', async () => {
@@ -53,7 +63,7 @@ test('W230: 고른 모양을 새 레이어로 떼어 고치고, 이 레이어만
         for (const point of points.slice(1)) await page.mouse.move(...await at(...point), { steps: 4 })
         await page.mouse.up()
       }
-      await expect(command(page, '아래와 합치기')).toBeDisabled()
+      await inMenu(page, '아래와 합치기', off)
       await page.keyboard.press('l')
       await lasso([[mx, my - 4], [mx + 4, my], [mx, my + 4], [mx - 4, my]])
       await expect(page.locator('.ed-sel path')).toHaveCount(2)
@@ -92,14 +102,14 @@ test('W230: 고른 모양을 새 레이어로 떼어 고치고, 이 레이어만
       await expect(page.getByRole('button', { name: /목도리 · 잠김$/ })).toBeVisible()
       await expect(region(page, '지우기').first()).toBeDisabled()
       await expect(region(page, '지우기').first()).toHaveAttribute('title', '레이어 잠김 · 잠금 풀기 먼저')
-      await expect(command(page, '레이어 지우기')).toBeDisabled()
-      await expect(command(page, '아래와 합치기')).toBeDisabled()
+      await inMenu(page, '레이어 지우기', off)
+      await inMenu(page, '아래와 합치기', off)
       await page.keyboard.press('Delete')
       await expect(page.locator('.ws-status')).toContainText('잠김')
       expect(await pictures()).toEqual(before)
       await page.getByRole('button', { name: /목도리 · 잠김$/ }).click()
 
-      await command(page, '아래와 합치기').click()
+      await inMenu(page, '아래와 합치기', press)
       await expect.poll(layerCount).toBe(first)
       expect(await pictures()).toEqual(before)
       await page.keyboard.press('Meta+z')
@@ -169,13 +179,26 @@ test('W230: 부위별로 다듬는 동작에서 떼고 합쳐도 부위와 검�
       expect(await checks()).toEqual(checked)
       await expect(polish(true)).rejects.toThrow('부위가 아닌 「')
 
-      await command(page, '아래와 합치기').click()
+      await inMenu(page, '아래와 합치기', press)
       await expect.poll(ids).toEqual(parts)
       expect(await pictures()).toEqual(before)
       expect(await checks()).toEqual(checked)
       expect((await readPolish(stage))!.received).toHaveProperty(cuts[0])
       expect((await polish(true)).polish!.cuts).toHaveLength(cuts.length)
     })
+    // W231: parts in a group are polished as before and stay in it; a locked group is refused before the AI starts.
+    const session = await EditorSession.open(input.root, assetId, target.stageId)
+    try {
+      const layer = (await session.view()).layers.find(({ groupDownWhy }) => groupDownWhy === null)!
+      await session.act({ type: 'groupDown', layerId: layer.id })
+      expect(await pictures()).toEqual(before)
+      const again = (await polish(true)).polish!
+      await savePolish(stage, recordPolish(await readPolish(stage), again, cuts, again.raw, again.shaded, 'codex'))
+      expect(await ids()).toEqual(parts)
+      const [group] = (await doc()).groups!
+      await session.act({ type: 'setGroupLocked', groupId: group.id, locked: true })
+      await expect(polish(true)).rejects.toThrow('레이어 잠김')
+    } finally { session.close() }
   } finally {
     await fixture.dispose()
   }
