@@ -19,6 +19,8 @@ interface Props {
   /** W87 머리 줄 오른쪽 끝, always in view: the kind's own (앞뒤 컷 겹치기, 레이어 더하기), then 컷 더하기. */
   headAction?: React.ReactNode
   columnsEnd?: React.ReactNode
+  /** 마지막 컷 바로 뒤, 컷과 함께 옆으로 밀립니다. */
+  edge?: React.ReactNode
   onSeek?: (ms: number) => void
   onCommand(command: TimelineCommand): void
   onNote?(text: string, refused: boolean): void
@@ -28,7 +30,7 @@ interface Props {
   naming?: { rowId: string; done(name: string | null): void; undo(): void } | null
 }
 
-export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, headAction, columnsEnd, onSeek, onCommand, onNote, rowMenu, naming }: Props): React.JSX.Element {
+export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, headAction, columnsEnd, edge, onSeek, onCommand, onNote, rowMenu, naming }: Props): React.JSX.Element {
   const selected = useRef<HTMLDivElement>(null)
   const gesture = useTimelineGesture(onCommand)
   const { preview } = gesture
@@ -116,7 +118,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
   return (
     <WorkspaceRows label="시간표" selectedId={selection.rowId}
       head={playback ? <PlaybackControls playback={playback} step={canStep ? step : null} stepNote={columns ? null : '40ms씩'} /> : head}
-      columns={<div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}
+      columns={<div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}{edge}
         {!columns && onSeek ? <input className="wt-seek" type="range" aria-label="장면 시각" style={{ width: timeEnd * pxPerMs }} min={0} max={Math.max(0, timeEnd - 1)}
           value={Math.floor(Math.min(sceneMs, Math.max(0, timeEnd - 1)))} onChange={(event) => onSeek(event.currentTarget.valueAsNumber)} /> : null}
       </div>}

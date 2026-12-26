@@ -216,6 +216,8 @@ export function DirectStage<V>({ name, label, scene, value, sel, busy, onChange,
       event.preventDefault()
       if (target.dataset.p !== undefined) return void target.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       if (s) onSel(s)
+      // 손잡이에서 누르면 그 곁의 숫자를 적습니다.
+      else if (d) box.current?.querySelector<HTMLInputElement>(`[data-beside="${CSS.escape(d)}"] :is(input, select)`)?.focus()
       return
     }
     const arrow = ARROWS[event.key]
@@ -299,6 +301,11 @@ export function Grip({ drag, x, y, label, text, cursor = 'grab', round = false }
     <circle className="new-clear" r={18} />
     {round ? <circle className="new-knob" r={9} /> : <rect className="new-knob" x={-7.5} y={-7.5} width={15} height={15} rx={4} />}
   </g>
+}
+
+/** 손잡이 곁에 바로 적는 값. `of`는 그 손잡이의 `drag`입니다. */
+export function Beside({ of, x, y, children }: { of: string; x: number; y: number; children: ReactNode }): React.JSX.Element {
+  return <div className="new-beside" data-beside={of} style={{ left: x, top: y }}>{children}</div>
 }
 
 /** 누르거나 끌 수 있는 것. `outline`은 가리키거나 골랐을 때만 보입니다. */

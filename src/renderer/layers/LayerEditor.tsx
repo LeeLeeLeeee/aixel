@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { STYLE_LABEL } from '../../shared/effects/params'
 import { bakeCuts, drawLayerAt } from '../../shared/layered/sample'
 import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
 import type { LayerPictureResize } from '../../shared/layered/pictureRequests'
@@ -6,15 +7,33 @@ import type { LayerPaintPart } from '../../shared/layered/paint'
 import { EffectLayerStage, NO_CHARACTER_CAST_MS } from './EffectLayerStage'
 import { LayerList } from './LayerList'
 import { LayerSide } from './LayerSide'
-import { LayerStage, type LayerFloor } from './LayerStage'
+import { useDraft, useShown, type Draft } from '../workspace/effects/draft'
+import { InnerDetails, useInnerValue, type InnerValue } from '../workspace/effects/InnerValue'
+import { LayerHandles } from '../workspace/effects/LayerHandles'
+import { resizedPreview, type LayerSize } from '../workspace/effects/layerHandleModel'
+import { LoopLane } from '../workspace/effects/LoopLane'
+import { ValueHandles } from '../workspace/effects/ValueHandles'
+import '../workspace/effects/d4.css'
+import { LayerStage, type LayerFloor, type StagePlace } from './LayerStage'
 import { RepeatBar } from './RepeatBar'
 import { SeamCompare } from './SeamCompare'
-import { barSpan, farOutside, type Edit } from './layerModel'
+import { barSpan, farOutside, setLayerBody, type Edit } from './layerModel'
 import { useLayerPictures } from './useLayerPictures'
 import { useLayerMove } from './useLayerMove'
 import './layers.css'
 
 const SPEEDS = [0.25, 0.5, 1] as const
+
+type LayerHandlesProps = React.ComponentProps<typeof LayerHandles>
+/** 재생하는 동안 시각만 바뀔 때는 손잡이를 다시 그리지 않습니다. */
+const PropHandles = memo(function PropHandles({ width, height, x, y, scale, inner, disabled, ...rest }: StagePlace & Omit<LayerHandlesProps, 'place' | 'stage' | 'prop'> & { inner: InnerValue | null }): React.JSX.Element {
+  const stage = { width, height }
+  const layer = useShown(rest.draft, rest.doc).layers.find(({ id }) => id === rest.layerId)
+  if (!inner || !layer) return <LayerHandles {...rest} prop stage={stage} disabled={disabled} place={{ x, y, scale, facing: 'right' }} />
+  return <ValueHandles key={inner.layer.id} draft={inner.draft} layer={inner.layer} disabled={disabled} stage={stage}
+    place={{ x: x + layer.x * scale, y: y + layer.y * scale, scale, facing: 'right' }} />
+})
+const PropLoop = memo(LoopLane)
 /** The layer picked last, by `pickKey`: back from 직접 그리기 the same layer is still picked. */
 const lastPicked = new Map<string, string>()
 
@@ -37,6 +56,8 @@ export interface LayerEditorProps {
   onResize?: (layerId: string, change: LayerPictureResize) => void
   /** Remembers the picked layer under this key while the app runs (the asset id). */
   pickKey?: string
+  /** W232, props: places, sizes, flow and times are dragged on the stage and the repeat bar. */
+  direct?: boolean
   /** Buttons for the top row (템플릿으로 저장). */
   actions?: React.ReactNode
 }
@@ -46,7 +67,7 @@ export interface LayerEditorProps {
  * picked layer's values on the right, the repeat bar under them. 「이음새·판 비교」 swaps the middle and right for the
  * seam view and version compare. Sizes never depend on playing, picking or solo.
  */
-export function LayerEditor({ view, host, busy, why = null, onChange, renderRequest, onEditBase, onPaint, onResize, pickKey, actions }: LayerEditorProps): React.JSX.Element {
+export function LayerEditor({ view, host, busy, why = null, onChange, renderRequest, onEditBase, onPaint, onResize, pickKey, direct = false, actions }: LayerEditorProps): React.JSX.Element {
   const { doc } = view
   const sources = useLayerPictures(view.images, view.kind === 'prop' ? view.base : '', view.palette)
   const effect = view.kind === 'effect'
@@ -95,12 +116,28 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
   const edit = (change: Edit) => { if (!busy && change.reason) onChange(change.doc, change.reason) }
   // M49: while a drag or held arrow key moves the picked layer, the stage and the side draw the moved place.
   const move = useLayerMove({ doc, layer: saved, solo, busy, edit })
-  const shownDoc = move.shown
+  const draft = useDraft<LayeredDoc>(busy, onChange)
+  const sizes = useDraft<LayerSize>(busy, ({ id, width, height }) => onResize?.(id, { mode: 'scale', width, height }))
+  const size = useShown<LayerSize | null>(sizes as Draft<LayerSize | null>, null)
+  const { inner, innerId, setInnerId } = useInnerValue(draft, doc, direct ? saved : undefined)
+  const flush = useRef(move.flush)
+  flush.current = move.flush
+  const pickOnStage = useCallback((id: string) => { flush.current(); if (pickKey) lastPicked.set(pickKey, id); pick(id) }, [pickKey])
+  const seekCut = useCallback((index: number) => {
+    const cuts = saved?.body.kind === 'frames' ? saved.body.cuts : []
+    const phase = saved?.phaseMs ?? 0
+    const loop = cuts.reduce((ms, cut) => ms + cut.durationMs, 0)
+    const start = cuts.slice(0, index).reduce((ms, cut) => ms + cut.durationMs, 0)
+    setPlaying(false)
+    if (loop) setT((((start - phase) % loop + loop) % loop) / (saved?.speed ?? 1))
+  }, [saved])
+  const shownDoc = useShown(draft, move.shown)
   const base = shownDoc.layers.find((layer) => layer.base)
   const hidePreviewBase = !!(base && !base.hidden && hideBase)
   const previewDoc = hidePreviewBase
     ? { ...shownDoc, layers: shownDoc.layers.map((layer) => layer === base ? { ...layer, hidden: true as const } : layer) }
     : shownDoc
+  const preview = size ? resizedPreview(previewDoc, sources, size) : { doc: previewDoc, sources }
   const previewSolo = hidePreviewBase && base?.id === solo ? null : solo
   const layer = shownDoc.layers.find((item) => item.id === saved?.id) ?? saved
   const moveKeys = { onKeyDown: move.keyDown, onKeyUp: move.keyUp, onBlur: move.flush }
@@ -140,8 +177,10 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
               </button>}
               <span className="hint" data-testid="layer-solo-state">{previewSolo ? `혼자 보기: ${doc.layers.find((item) => item.id === solo)?.name ?? ''}` : `보이는 레이어 ${shown - Number(hidePreviewBase)}개`}</span>
             </div>
-            <LayerStage side={{ doc: previewDoc, sources }} view={view} t={t} solo={previewSolo} floor={floor} maxHeight={300} label="합친 미리 보기 무대" move={move} />
-            <p className="hint layer-move" data-testid="layer-move-state" title="화살표 1픽셀 · Shift와 화살표 8픽셀">{move.state}</p>
+            <LayerStage side={preview} view={view} t={t} solo={previewSolo} floor={floor} maxHeight={direct ? 380 : 300} label="합친 미리 보기 무대" move={direct ? null : move}
+              handles={direct ? (place) => <PropHandles {...place} draft={draft} sizes={sizes} doc={move.shown} layerId={pickedId || null} disabled={busy} solo={previewSolo} inner={inner} onPick={pickOnStage} /> : undefined} />
+            {direct ? null : <p className="hint layer-move" data-testid="layer-move-state" title="화살표 1픽셀 · Shift와 화살표 8픽셀">{move.state}</p>}
+            <div className={direct ? 'layer-controls' : undefined}>
             <div className="side-row">
               <button className="btn btn-sm" type="button" onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>
               <button className="btn btn-sm" type="button" onClick={() => { setPlaying(false); setT((value) => Math.max(0, value - stepMs)) }}>◀ 컷</button>
@@ -157,17 +196,26 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
               <button type="button" className={floor === 'tile' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={floor === 'tile'} onClick={() => setFloor('tile')}>맵 타일</button>
               <button type="button" className={floor === 'black' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={floor === 'black'} onClick={() => setFloor('black')}>검정</button>
             </div>
+            </div>
             <p className="layer-alert" data-testid="layer-alert">{outside ? <><span className="chip chip-wait">알림</span> {outside}</> : ' '}</p>
           </section> : <p className="hint">무대 없음</p>}
           {layer ? <LayerSide doc={shownDoc} layer={layer} sources={sources} t={t} busy={busy} palette={view.palette} onEdit={edit}
             onRequest={renderRequest ? () => setRequesting(layer.id) : null} onEditBase={onEditBase ?? null}
             onResize={onResize ? (change) => onResize(layer.id, change) : null}
             onPaint={onPaint ? (part) => onPaint(layer.id, part) : null} onSeam={effect ? null : () => setMode('seam')}
-            effect={effect ? { castMs } : null} /> : null}
+            effect={effect ? { castMs } : null} inner={!direct ? undefined : layer.body.kind !== 'values' ? null : <>
+              <div className="d4-actions" role="group" aria-label="끌 것">
+                <button type="button" className="ws-btn" aria-pressed={!inner} onClick={() => setInnerId(null)}>레이어</button>
+                {layer.body.layers.map((value) => <button key={value.id} type="button" className="ws-btn" aria-pressed={value.id === innerId} onClick={() => setInnerId(value.id)}>{STYLE_LABEL[value.style]}</button>)}
+              </div>
+              {inner ? <InnerDetails key={`${layer.id}/${inner.layer.id}`} {...inner} palettes={{ game: view.palette }} disabled={busy}
+                onChange={(next, reason) => layer.body.kind === 'values' && edit(setLayerBody(doc, layer.id, { ...layer.body, layers: layer.body.layers.map((item) => item.id === next.id ? next : item) }, reason))} /> : null}
+            </>} /> : null}
         </> : view.kind === 'prop' && layer && <SeamCompare doc={doc} sources={sources} view={view} layerId={layer.id} t={t} floor={floor} busy={busy}
           onPickLayer={setPicked} onRestore={(version, next) => edit({ doc: next, reason: `${version}판으로 되돌리기` })} />}
       </div>
-      <RepeatBar doc={doc} t={t} picked={pickedId} onPick={setPicked} onSeek={(at) => { setPlaying(false); setT(at) }} effect={effect ? { castMs } : null} />
+      <RepeatBar doc={doc} t={t} picked={pickedId} onPick={setPicked} onSeek={(at) => { setPlaying(false); setT(at) }} effect={effect ? { castMs } : null}
+        lane={direct ? (pxPerMs) => <PropLoop key={pickedId} draft={draft} doc={doc} layerId={pickedId} cut={-1} pxPerMs={pxPerMs} disabled={busy} onCut={seekCut} /> : undefined} />
       {requesting && renderRequest ? renderRequest(requesting, () => setRequesting(null)) : null}
     </div>
   )

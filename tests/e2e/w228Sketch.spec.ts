@@ -160,9 +160,9 @@ test('AI 그림 8컷을 골라 자세로 읽고 고친 뒤, 내 동작으로 저
 
       // The wrist and the whole body are fixed by number beside the sketch.
       await pose.getByRole('button', { name: '오른손', exact: true }).click()
-      const wrist = pose.getByLabel('오른손 굽히기')
-      await wrist.fill('-60')
-      await wrist.press('Enter')
+      await pose.getByRole('button', { name: '오른손 굽히기 직접 적기' }).click()
+      await pose.getByRole('spinbutton', { name: '오른손 굽히기 °' }).fill('-60')
+      await page.keyboard.press('Enter')
       await expect.poll(async () => (await motion(copy.id)).keys.c5.pose['hand_r.bend']).toBe(-60)
       expect((await motion(copy.id)).cuts[4].held).toBe('person')
       await page.screenshot({ path: shot('4-wrist') })

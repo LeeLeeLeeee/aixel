@@ -76,7 +76,6 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
       const editor = page.getByTestId('layer-editor')
       await expect(editor).toBeVisible()
       await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
-      await page.getByRole('tab', { name: '움직임' }).click()
       await expect(editor.getByRole('button', { name: '물보라 그림 없음', exact: true })).toBeVisible()
       await expect(editor.getByRole('button', { name: '그림 요청', exact: true })).toBeEnabled()
 
@@ -142,7 +141,6 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
       await expect(page.getByTestId('layer-row-spray')).not.toContainText('1컷')
       await expect.poll(() => sprayCells(page)).toBe(0)
 
-      await page.getByRole('tab', { name: '움직임' }).click()
       await editor.getByRole('button', { name: '직접 그리기', exact: true }).click()
       await expect(put).toBeEnabled()
       const latest = (await store.readDraft()).document
@@ -181,7 +179,6 @@ test('W74 O03 · 물보라 한 컷 취소, 삽입, 합성, 되돌리기', async 
     const pick = layer.locator('.layer-pick')
     const selectSpray = async () => {
       await pick.click()
-      await page.getByRole('tab', { name: '움직임' }).click()
     }
     await selectSpray()
     const empty = editor.getByRole('button', { name: '물보라 그림 없음', exact: true })
@@ -265,7 +262,6 @@ test('다른 창의 물보라 획은 버릴 수 없고, 앱이 종료되면 다�
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.getByRole('button', { name: '바위 폭포', exact: true }).click()
       await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
-      await page.getByRole('tab', { name: '움직임' }).click()
       await page.getByTestId('layer-editor').getByRole('button', { name: '직접 그리기', exact: true }).click()
       await expect(page.getByRole('button', { name: '레이어에 넣기', exact: true })).toBeVisible()
       return { app, page }

@@ -6,7 +6,7 @@ import { PAINT_EFFECT_EDGE, paintCutLimit } from '../../../shared/paint'
 import type { StageDefaults } from '../../../shared/stages'
 import { NumberField, type KindForm } from '../KindFields'
 import { PixelGrid } from './ItemStage'
-import { Choices, clamp, DirectStage, Grip, near, Part, Pills, Tag, type Look, type Scene } from './stage'
+import { Beside, Choices, clamp, DirectStage, Grip, near, Part, Tag, type Look, type Scene } from './stage'
 import { viewpointScene } from './viewpoint'
 
 /** 끌면 가까이에서 붙는 캔버스 크기. */
@@ -95,7 +95,7 @@ export function EffectStage({ value, onChange, sel, onSel, busy, game, layers, p
     draw(look) {
       const { value: form, drag, W, H } = look, { w, h, n, ms, u, cut, film, cy, x, y, strip } = place(look)
       const ring = { x: W / 2, y: cy, r: Math.min(w, h) * u * 0.42, turn: viewpoint.turnOf(look) }
-      const end = film + cut * n, ruler = rulerOf(ms), total = n * ms
+      const cuts = sel === 'film' || sel === 'time', end = film + cut * n, ruler = rulerOf(ms), total = n * ms
       const hots: [string, number, number][] = [['누르면 크기 손잡이', W / 2, y + h * u - 14], ['빈 곳을 끌면 시점', W / 2 + 380, H / 2 - 60]]
       return {
         hots: layers ? hots : [...hots, ['끝을 끌면 컷 수', end + 40, strip + 64], ['끌면 한 컷 시간', film + ruler / 2 - 30, strip - 52]],
@@ -108,23 +108,36 @@ export function EffectStage({ value, onChange, sel, onSel, busy, game, layers, p
           <Tag x={W / 2} y={y - 20} text={`${w}×${h}px`} tone={sel === 'canvas' ? 'hot' : ''} />
           {sel === 'canvas' && drag !== 'turn' ? CORNERS.map(([id, sx, sy, word, cursor]) => <Grip key={id} drag={`canvas:${id}`} x={W / 2 + (sx * w * u) / 2} y={cy + (sy * h * u) / 2}
             label={`캔버스 ${word} 끌기`} text={`${w}×${h}px`} cursor={`${cursor}-resize`} />) : null}
-          {viewpoint.tag(look, W / 2, y + h * u + 24, onChange)}
+          {viewpoint.tag(look, W / 2 + (sel === 'canvas' ? 170 : 0), y + h * u + (sel === 'canvas' ? 32 : 24), onChange)}
           {layers ? null : <>
             <Part id="film" drag="film" label={`컷 ${n}개`} on={sel === 'film'} cursor="ew-resize" outline={<rect x={film - 3} y={strip - 4} width={cut * n + 6} height={54} rx={4} />}>
               <Playing n={n} ms={ms} loop={form.loop} ring={picture ? null : ring} cells={{ x: film, y: strip, w: cut }} />
             </Part>
-            <Tag x={film + (cut * n) / 2} y={strip + 64} text={`${n}컷 · ${(total / 1000).toFixed(total < 1000 ? 2 : 1)}초`} tone={sel === 'film' ? 'hot' : ''} />
+            <Tag x={film + (cut * n) / 2 + (cuts && !drag ? 70 : 0)} y={strip + 64} text={`${n}컷 · ${(total / 1000).toFixed(total < 1000 ? 2 : 1)}초`} tone={sel === 'film' ? 'hot' : ''} />
             {sel === 'film' ? <Grip drag="film" x={end} y={strip + 23} label="컷 수 끌기" text={`${n}컷`} cursor="ew-resize" /> : null}
             <Part id="time" drag="time" label={`한 컷 ${ms}ms`} on={sel === 'time'} cursor="ew-resize" outline={<path d={`M${film} ${strip - 30}h${ruler}`} />}>
               <rect className="new-clear" x={film - 4} y={strip - 43} width={ruler + 8} height={26} />
               <path className="new-ruler" d={`M${film} ${strip - 36}v12M${film} ${strip - 30}h${ruler}M${film + ruler} ${strip - 36}v12`} />
             </Part>
-            <Tag x={film + ruler + 62} y={strip - 30} text={`한 컷 ${ms}ms`} tone={sel === 'time' ? 'hot' : ''} />
+            {cuts && !drag ? null : <Tag x={film + ruler + 62} y={strip - 30} text={`한 컷 ${ms}ms`} tone={sel === 'time' ? 'hot' : ''} />}
             {sel === 'time' ? <Grip drag="time" x={film + ruler} y={strip - 30} label="한 컷 시간 끌기" text={`${ms}ms`} cursor="ew-resize" /> : null}
             <Choices x={end + 84} y={strip + 23} label="재생 고르기" options={LOOPS} now={form.loop ? 'loop' : 'once'} onPick={(id) => { if (!busy) onChange({ ...form, loop: id === 'loop' }) }} />
           </>}
         </>
       }
+    },
+    fields(look) {
+      if (look.drag || (sel !== 'canvas' && sel !== 'film' && sel !== 'time')) return null
+      const { value: form } = look, { w, h, n, ms, u, cut, film, cy, y, strip } = place(look), set = (patch: Partial<KindForm>): void => onChange({ ...form, ...patch })
+      if (sel === 'canvas') return <>
+        <Beside of="canvas:e" x={look.W / 2 + (w * u) / 2 + (layers ? 92 : 72)} y={cy}><fieldset disabled={busy}><NumberField label={words[0]} value={form.frameWidth} onChange={(frameWidth) => set({ frameWidth })} /></fieldset></Beside>
+        <Beside of="canvas:s" x={look.W / 2} y={y + h * u + 32}><fieldset disabled={busy}><NumberField label={words[1]} value={form.frameHeight} onChange={(frameHeight) => set({ frameHeight })} /></fieldset></Beside>
+        {sizeNote ? <p className="hint hint-warn new-beside-note" style={{ left: look.W / 2, top: Math.max(8, y - 60) }}>{sizeNote}</p> : null}
+      </>
+      return <>
+        <Beside of="film" x={film + (cut * n) / 2 - 54} y={strip + 64}><fieldset disabled={busy}><NumberField label="컷 수" value={form.frameCount} onChange={(frameCount) => set({ frameCount })} /></fieldset></Beside>
+        <Beside of="time" x={film + rulerOf(ms) + 84} y={strip - 30}><fieldset disabled={busy}><NumberField label="한 컷 (ms)" value={form.durationMs} onChange={(durationMs) => set({ durationMs })} /></fieldset></Beside>
+      </>
     },
     drags: {
       ...viewpoint.drags,
@@ -171,28 +184,9 @@ export function EffectStage({ value, onChange, sel, onSel, busy, game, layers, p
       time: (_arg, dx, dy, big, { value: form }) => ({ ...form, durationMs: String(clamp(numbers(form, edge).ms + (dx || -dy) * (big ? 100 : 10), 20, 60000)) })
     },
     panel({ value: form }) {
-      const set = (patch: Partial<KindForm>): void => onChange({ ...form, ...patch })
       if (sel === 'view') return viewpoint.panel(form, onChange)
       if (sel === 'template') return { title: '템플릿', body: templatePanel }
-      if (sel === 'canvas') return {
-        title: '캔버스', body: <fieldset disabled={busy}>
-          <div className="new-numbers">
-            <NumberField label={words[0]} value={form.frameWidth} onChange={(frameWidth) => set({ frameWidth })} />
-            <NumberField label={words[1]} value={form.frameHeight} onChange={(frameHeight) => set({ frameHeight })} />
-          </div>
-          {sizeNote ? <p className="hint hint-warn">{sizeNote}</p> : null}
-        </fieldset>
-      }
-      if (sel !== 'film' && sel !== 'time') return null
-      return {
-        title: '컷과 재생', body: <fieldset disabled={busy}>
-          <div className="new-numbers new-field">
-            <NumberField label="컷 수" value={form.frameCount} onChange={(frameCount) => set({ frameCount })} />
-            <NumberField label="한 컷 (ms)" value={form.durationMs} onChange={(durationMs) => set({ durationMs })} />
-          </div>
-          <Pills label="재생" options={LOOPS} now={form.loop ? 'loop' : 'once'} onPick={(id) => set({ loop: id === 'loop' })} />
-        </fieldset>
-      }
+      return null
     }
   }
   return <DirectStage name={layers ? 'effect-layers' : 'effect'} label="이펙트 미리 보기" scene={scene} value={value} sel={sel} busy={busy} onChange={onChange} onSel={onSel}>{children}</DirectStage>

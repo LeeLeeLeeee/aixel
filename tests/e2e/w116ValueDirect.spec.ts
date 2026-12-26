@@ -96,7 +96,7 @@ test('그림 위 손잡이: 배율, 세로 비율, 퍼짐, 떠오름, 크기, �
         const before = await picture()
         await drag(button('배율 손잡이'), 60, -60, false)
         await expect.poll(picture).not.toBe(before)
-        await expect(page.locator('.d4-drag-tag')).toContainText('배율')
+        await expect(page.locator('.handle-tag')).toContainText('배율')
         if (shots) await page.screenshot({ path: join(shots, 'value-drag-scale.png') })
         await page.keyboard.press('Escape')
         await expect.poll(picture).toBe(before)
@@ -120,6 +120,15 @@ test('그림 위 손잡이: 배율, 세로 비율, 퍼짐, 떠오름, 크기, �
         await expect.poll(async () => (await layer('ring')).scale).toBe(1.2)
         await button('되돌리기').click()
         await expect.poll(async () => (await layer('ring')).scale).toBe(1)
+      })
+      await test.step('손잡이의 숫자를 눌러 적는다', async () => {
+        await button('끝 크기 손잡이').hover()
+        await button('끝 크기 직접 적기').click()
+        await page.getByRole('spinbutton', { name: '끝 크기 px' }).fill('30')
+        await page.keyboard.press('Enter')
+        await expect.poll(async () => param('endRadius')(await layer('ring'))).toBe(30)
+        await button('되돌리기').click()
+        await expect.poll(async () => param('endRadius')(await layer('ring'))).toBe(14)
       })
       await pick('slash')
       const [wide, flat] = await changes('slash', button('세로 비율 손잡이'), [0, -30], param('squash'))
@@ -161,6 +170,16 @@ test('시간줄: 지연, 수명, 막대 안의 점, 시각, 앞뒤 순서', asyn
       await expect.poll(async () => (await layer('ring')).delayMs).toBe(10)
       await undo()
       await expect.poll(async () => (await layer('ring')).delayMs).toBe(0)
+
+      for (const [end, name, value, read] of [['구간 옮기기', '지연 ms', 35, ({ delayMs }) => delayMs], ['끝 끌기', '수명 ms', 333, param('lifeMs')]] as [string, string, number, (layer: EffectLayer) => number][]) {
+        await slider(`충격파 고리 · ${end}`).focus()
+        await page.keyboard.press('Enter')
+        await page.getByRole('spinbutton', { name }).fill(String(value))
+        await page.keyboard.press('Enter')
+        await expect.poll(async () => read(await layer('ring'))).toBe(value)
+        await undo()
+        await expect.poll(async () => read(await layer('ring'))).not.toBe(value)
+      }
 
       await pick('slash')
       const [sweep, slower] = await changes('slash', button('쓸고 가는 시간 끌기'), [40, 0], param('sweep'))

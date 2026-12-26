@@ -38,6 +38,24 @@ async function openEdge(page: Page): Promise<void> {
   await expect(currentStage(page)).toHaveText('경계 모양')
 }
 
+/** Drags the 고정점 by the white dot in the middle of the map one px toward the upper material. */
+async function lessAnchor(page: Page): Promise<void> {
+  const dot = page.getByRole('button', { name: '고정점', exact: true })
+  const tag = page.getByRole('button', { name: '고정점 직접 적기' })
+  await dot.hover()
+  const from = parseInt(await tag.innerText())
+  const box = (await dot.boundingBox())!
+  const x = box.x + box.width / 2, y = box.y + box.height / 2
+  await page.mouse.down()
+  // Which way the upper material lies depends on the dot: try the four ways until the value drops by one.
+  for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    await page.mouse.move(x + dx * 2, y + dy * 2)
+    if (parseInt(await tag.innerText()) === from - 1) break
+  }
+  await expect(tag).toHaveText(`${from - 1} px`)
+  await page.mouse.up()
+}
+
 test('W83 E1: 경계 모양 · 앱 제시 → 값 고치기 → 맵 반영 → 붓 → 고정점 확인 → 다시 열기', async () => {
   test.setTimeout(300_000)
   registerBuiltinMethods()
@@ -84,7 +102,7 @@ test('W83 E1: 경계 모양 · 앱 제시 → 값 고치기 → 맵 반영 → �
     await expect(page.locator('.ws-state')).toHaveText('앱 제시 모양')
     await expect(page.getByRole('group', { name: '16조각' }).getByRole('button')).toHaveCount(16)
     await expect(page.getByRole('slider', { name: '구불거림' })).toHaveAttribute('aria-valuenow', '55')
-    await expect(page.getByRole('button', { name: '고정점', exact: true })).toHaveText('16 px')
+    await expect(page.getByRole('button', { name: '고정점 직접 적기' })).toHaveText('16 px')
     expect(await readShape(asset.dir)).toBeNull()
     expect(await frameFaults(page)).toEqual([])
     await shot(page, 'e1-propose')
@@ -168,22 +186,17 @@ test('W83 E1: 경계 모양 · 앱 제시 → 값 고치기 → 맵 반영 → �
     await page.getByRole('group', { name: '경계 모양 보기' }).getByRole('button', { name: '맵' }).click()
 
     // 고정점 바꾸기 확인: a brushed piece asks first; 취소 keeps both, 붓질 지우고 바꾸기 clears the brush, one 되돌리기 brings both back.
-    await page.getByRole('button', { name: '고정점', exact: true }).click()
-    const range = page.getByRole('slider', { name: '고정점 px' })
-    await range.focus()
-    await page.keyboard.press('ArrowLeft')
+    await lessAnchor(page)
     const confirm = page.getByRole('dialog', { name: '고정점 바꾸기' })
     await expect(confirm).toContainText('16 → 15 px')
     await expect(confirm).toContainText(/붓질 \d+픽셀이 지워짐/)
     await shot(page, 'e1-anchor')
     await confirm.getByRole('button', { name: '취소' }).click()
     expect((await readShape(asset.dir))?.values.anchor).toBe(16)
-    await range.focus()
-    await page.keyboard.press('ArrowLeft')
+    await lessAnchor(page)
     await confirm.getByRole('button', { name: '붓질 지우고 바꾸기' }).click()
     await expect.poll(async () => (await readShape(asset.dir))?.values.anchor).toBe(15)
     expect((await readShape(asset.dir))?.brush).toEqual({})
-    await page.getByRole('dialog', { name: '고정점' }).getByRole('button', { name: '닫기' }).click()
     await page.getByRole('button', { name: '되돌리기' }).click()
     await expect.poll(async () => (await readShape(asset.dir))?.values.anchor).toBe(16)
     expect(Object.keys((await readShape(asset.dir))?.brush ?? {})).toEqual(['6'])
@@ -354,9 +367,8 @@ test('W83 E1 리뷰: 첫 저장 되돌리기, 빠른 탭 전환, 같은 재질 �
       await stroke(16, 16)
     }
     await expect.poll(async () => Object.keys((await readShape(asset.dir))?.brush ?? {}).length).toBe(8)
-    await page.getByRole('button', { name: '고정점', exact: true }).click()
-    await page.getByRole('slider', { name: '고정점 px' }).focus()
-    await page.keyboard.press('ArrowLeft')
+    await page.getByRole('group', { name: '경계 모양 보기' }).getByRole('button', { name: '맵' }).click()
+    await lessAnchor(page)
     const confirm = page.getByRole('dialog', { name: '고정점 바꾸기' })
     await expect(confirm.locator('.es-confirm-row')).toHaveCount(8)
     expect(await confirm.locator('.es-confirm-list').evaluate((list) => list.scrollHeight > list.clientHeight)).toBe(true)
@@ -597,7 +609,7 @@ test('W83 E3: 빈 곳 선택은 AI 타일로, 옛 덮개는 시험 맵 칠하기
       await page.getByText('기본 모양', { exact: true }).click()
       await expect(page.getByRole('slider', { name: '구불거림' })).toBeVisible()
       await page.getByText('기본 모양', { exact: true }).click()
-      await page.getByRole('slider', { name: '덮개 두께' }).press('ArrowRight')
+      await page.getByRole('button', { name: '덮개 두께', exact: true }).press('ArrowDown')
       await page.getByLabel('덮개 출처').selectOption('material')
       const directions = page.getByRole('group', { name: '경계 방향' })
       await directions.getByRole('button', { name: '아래', exact: true }).click()
@@ -608,7 +620,7 @@ test('W83 E3: 빈 곳 선택은 AI 타일로, 옛 덮개는 시험 맵 칠하기
       await expect.poll(() => mapPicture(page)).not.toEqual(before)
       await directions.getByRole('button', { name: '위', exact: true }).click()
       await page.getByRole('checkbox', { name: '윗면 덮개' }).uncheck()
-      await expect(page.getByRole('slider', { name: '덮개 두께' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: '덮개 두께', exact: true })).toHaveCount(0)
       await directions.getByRole('button', { name: '아래', exact: true }).click()
       await page.getByRole('checkbox', { name: '밑면 드리움' }).uncheck()
       await expect(page.getByRole('slider', { name: '드리움 양' })).toHaveCount(0)
@@ -628,7 +640,7 @@ test('W83 E3: 빈 곳 선택은 AI 타일로, 옛 덮개는 시험 맵 칠하기
       const cap = page.getByRole('checkbox', { name: '윗면 덮개' })
       await expect(cap).not.toBeChecked()
       await cap.check()
-      await expect(page.getByRole('slider', { name: '덮개 두께' })).toHaveAttribute('aria-valuenow', '5')
+      await expect(page.getByRole('button', { name: '덮개 두께 직접 적기' })).toHaveText('5 px')
       await expect(page.getByLabel('덮개 출처')).toHaveValue('material')
       const directions = page.getByRole('group', { name: '경계 방향' })
       await directions.getByRole('button', { name: '아래', exact: true }).click()

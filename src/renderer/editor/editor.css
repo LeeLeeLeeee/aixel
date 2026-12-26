@@ -1714,6 +1714,12 @@
 .ed-parts label { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
 .ed-parts .ws-input { min-width: 0; }
 .ed-parts .wa-seg > button { flex: 1; }
+.ed-parts-pictures { display: flex; flex-wrap: wrap; gap: 4px; max-height: 132px; overflow: auto; }
+.ed-parts-pictures > button { min-width: 48px; height: 40px; padding: 2px 6px; }
+.ed-parts-pictures > button[aria-pressed='true'] { outline: 2px solid #fff; outline-offset: -2px; background: #404040; }
+.ed-parts-pictures canvas { width: 36px; height: 32px; object-fit: contain; image-rendering: pixelated; }
+.ed-move-frame { position: absolute; padding: 0; border: 0; outline: 2px dashed #fbab60; outline-offset: 1px; background: none; cursor: move; touch-action: none; }
+.ed-move-frame:focus-visible { outline: 2px solid #fff; }
 .ed-parts-row { display: flex; gap: 6px; }
 .ed-parts-row .ws-btn { flex: 1; }
 .ed-parts-colors { display: flex; flex-direction: column; gap: 5px; }

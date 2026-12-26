@@ -182,7 +182,35 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await expect(settings.getByLabel('붙는 곳', { exact: true })).toHaveCount(0)
     await expect(preview.getByTestId('fxs-summary')).toHaveText(/^캐릭터 위 · [^·]+ · 속도 /)
     await preview.getByRole('button', { name: '설정 닫기', exact: true }).click()
-    await expect(preview.locator('label').filter({ hasText: '비행 거리' })).toHaveText(/비행 거리\s*px/)
+    // W232: 맞는 자리를 끌면 비행 거리, 「날아감」 끝을 끌면 비행 시간. 저장한 뒤 처음 값으로 되돌린다.
+    const distance = preview.getByRole('button', { name: '비행 거리 직접 적기' })
+    const flight = preview.getByRole('button', { name: '비행 시간 직접 적기' })
+    const write = async (handle: string, tag: string, unit: string, value: string): Promise<void> => {
+      await preview.getByRole('button', { name: handle }).focus()
+      await preview.getByRole('button', { name: `${tag} 직접 적기` }).click()
+      await preview.getByRole('spinbutton', { name: `${tag} ${unit}` }).fill(value)
+      await page.keyboard.press('Enter')
+    }
+    const pull = async (handle: string, dx: number): Promise<void> => {
+      const at = await box(preview.getByRole('button', { name: handle }))
+      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(at.x + at.width / 2 + dx, at.y + at.height / 2, { steps: 5 })
+      await page.mouse.up()
+      const now = await box(preview.getByRole('button', { name: handle }))
+      expect(Math.abs(now.x - at.x - dx)).toBeLessThan(4)
+    }
+    await preview.getByRole('button', { name: '맞는 자리 끌기' }).focus()
+    const firstDistance = (await distance.textContent())!
+    await pull('맞는 자리 끌기', 30)
+    await expect(distance).not.toHaveText(firstDistance)
+    await write('맞는 자리 끌기', '비행 거리', 'px', firstDistance.replace('px', ''))
+    await expect(distance).toHaveText(firstDistance)
+    await pull('비행 시간 끌기', 40)
+    await expect(flight).not.toHaveText('600ms')
+    await write('비행 시간 끌기', '비행 시간', 'ms', '0')
+    await expect(preview.locator('.effect-set-strip > span')).toHaveText(['시전 320ms', '날아감 0ms', '맞음 380ms'])
+    await write('비행 시간 끌기', '비행 시간', 'ms', '600')
     /** Steps cut by cut through one whole 날아감 and gives the stage picture at its middle cut. */
     const flightMiddle = async (): Promise<Buffer> => {
       const caption = page.getByTestId('fxs-caption')
@@ -197,7 +225,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       expect(shots.length).toBeGreaterThan(2)
       return shots[Math.floor(shots.length / 2)]
     }
-    await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms'])
+    await expect(preview.locator('.effect-set-strip > span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms'])
     const caption = page.getByTestId('fxs-caption')
     await preview.getByRole('button', { name: '컷 ▶', exact: true }).scrollIntoViewIfNeeded()
     const stagePlace = await box(page.getByTestId('effect-stage-canvas'))
@@ -238,15 +266,17 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await picker.getByRole('button', { name: '이 경로 쓰기', exact: true }).click()
     await expect(travel.getByTestId('travel-path')).toHaveText('길 · 포물선 1판')
     // 이어 보기는 길로 날고, 비행 거리와 시간은 길에서 온다.
-    await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 500ms', '맞음 380ms'])
-    await expect(preview.getByLabel('비행 거리')).toHaveValue('80')
-    await expect(preview.getByLabel('비행 거리')).toBeDisabled()
+    await expect(preview.locator('.effect-set-strip > span')).toHaveText(['시전 320ms', '날아감 500ms', '맞음 380ms'])
+    await preview.getByRole('button', { name: '맞는 자리 끌기' }).focus()
+    await expect(distance).toHaveText('80px')
+    await expect(distance).toHaveAttribute('aria-disabled', 'true')
+    await expect(preview.getByRole('button', { name: '맞는 자리 끌기' })).toHaveAttribute('aria-disabled', 'true')
     const curved = await flightMiddle()
     if (process.env.AIXEL_E2E_TRAVEL_SHOT) await writeFile(process.env.AIXEL_E2E_TRAVEL_SHOT, curved)
     await travel.getByRole('button', { name: '곧게로 되돌리기', exact: true }).click()
     await expect(travel.getByTestId('travel-path')).toHaveText('길 · 곧게')
-    await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms'])
-    await expect(preview.getByLabel('비행 거리')).toBeEnabled()
+    await expect(preview.locator('.effect-set-strip > span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms'])
+    await expect(preview.getByRole('button', { name: '맞는 자리 끌기' })).not.toHaveAttribute('aria-disabled', 'true')
     // 날아감 한가운데의 무대는 굽은 길과 곧은 길에서 다르다(몸통이 길의 꼭대기에 있음).
     const straight = await flightMiddle()
     if (process.env.AIXEL_E2E_TRAVEL_SHOT) await writeFile(process.env.AIXEL_E2E_TRAVEL_SHOT.replace(/\.png$/, '-straight.png'), straight)
@@ -261,7 +291,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await end.getByLabel('사라짐 시작 모양').selectOption({ label: '바닥 먼지' })
     await end.getByRole('button', { name: '만들어 넣기', exact: true }).click()
     await expect(endTab).toContainText('불덩이 사라짐')
-    await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms', '사라짐 420ms'])
+    await expect(preview.locator('.effect-set-strip > span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms', '사라짐 420ms'])
 
     // 묶음 색 변형: a shorter window exercises scrolling the details under the pinned preview.
     await page.setViewportSize({ width: 1280, height: 680 })

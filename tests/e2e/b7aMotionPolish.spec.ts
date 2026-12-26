@@ -457,11 +457,16 @@ esac`))
             await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
             await page.getByRole('menuitem', { name, exact: true }).click()
           }
+          const writeDown = async () => {
+            await page.getByRole('button', { name: '컷 전체 끌기' }).focus()
+            await page.getByRole('button', { name: '컷 전체 세로 직접 적기' }).click()
+            await page.getByRole('spinbutton', { name: '컷 전체 세로 px' }).fill(String(dy))
+            await page.keyboard.press('Enter')
+          }
           const shift = async () => {
             await editItem('컷 전체 옮기기')
-            const dialog = page.getByRole('dialog', { name: '컷 전체 옮기기' })
-            await dialog.getByLabel('세로 이동 (px)').fill(String(dy))
-            await dialog.getByRole('button', { name: '옮기기' }).click()
+            await writeDown()
+            await page.getByRole('region', { name: '컷 전체 옮기기' }).getByRole('button', { name: '옮기기' }).click()
           }
           const expected = blankImage(picture.width, picture.height)
           paste(expected, picture, 0, dy)
@@ -470,8 +475,8 @@ esac`))
           const otherCut = frames.find(frame => frame.id !== selected.id)!
           await expect(cutButton(selected.id)).toHaveAttribute('aria-pressed', 'true')
           await editItem('컷 전체 옮기기')
-          const abandonedMove = page.getByRole('dialog', { name: '컷 전체 옮기기' })
-          await abandonedMove.getByLabel('세로 이동 (px)').fill(String(dy))
+          const abandonedMove = page.getByRole('region', { name: '컷 전체 옮기기' })
+          await writeDown()
           await cutButton(otherCut.id).click()
           await expect(cutButton(otherCut.id)).toHaveAttribute('aria-pressed', 'true')
           await expect(abandonedMove).toBeHidden()

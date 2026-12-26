@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { MATERIAL_FINISH_STAGE } from '../../../shared/tileKinds'
 import type { AnyRunView } from '../../../shared/runs'
 import type { StageTarget } from '../../../shared/stages'
 import {
-  BASE_VARIANT_LIMIT, DECO_COLLISION_LABELS, DECO_PASSAGE_LABELS, DECO_REACTION_LABELS, baseChanged, baseCounts, basePinCount, baseRedo, baseResize, baseUndo, baseWeightsProblem,
+  BASE_VARIANT_LIMIT, DECO_COLLISION_LABELS, DECO_PASSAGE_LABELS, DECO_REACTION_LABELS, baseChanged, baseCounts, basePinCount, baseRedo, baseResize, baseUndo,
   decoFixed, type BaseDeco, type BaseMapFile, type BaseMapView, type DecoCollision, type DecoPassage, type DecoReaction
 } from '../../../shared/tileBaseMap'
+import type { TestMapGrow } from '../../../shared/tileTestMap'
 import { TERRAIN_DETAIL_PLACES, terrainDrawLimit, type TerrainPictureRule } from '../../../shared/terrainDetail'
 import { Icon, IconButton } from '../../common/IconButton'
 import type { WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { ToolGroup, ToolSep } from '../WorkspaceTools'
 import { BaseMapCanvas, type BaseLayer, type BaseMapTool, type BaseStroke, type DecoClip } from './BaseMapCanvas'
+import { HandleTags } from '../effects/HandleTags'
+import { MAP_SIDES, useMapEdges } from './MapEdges'
+import { RatioBar } from './RatioBar'
 import { SizeWindow } from './TestMapScreen'
 import { mapSavesOf, resolveInLine, retryInLine, saveInLine } from './mapSaves'
 import { reapplyBaseMap } from './mapReapply'
@@ -88,7 +92,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const [sizing, setSizing] = useState(false)
   const sizeButton = useRef<HTMLButtonElement>(null)
   const [sizeAt, setSizeAt] = useState({ left: 0, top: 0 })
-  const [ratio, setRatio] = useState<string[] | null>(null)
+  const [ratio, setRatio] = useState<number[] | null>(null)
   const [variants, setVariants] = useState<HTMLImageElement[]>([])
   const [decoPictures, setDecoPictures] = useState<ReadonlyMap<string, HTMLImageElement>>(new Map())
   const line = mapSavesOf<BaseMapFile>('base', root, assetId)
@@ -158,7 +162,9 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     return () => { live = false }
   }, [view?.decoPictures])
 
-  const map = view?.map
+  const saved = view?.map
+  // While a border of the 무늬 비율 bar is dragged, the map shows that ratio.
+  const map = useMemo(() => saved && ratio ? { ...saved, weights: ratio } : saved, [saved, ratio])
   const T = view?.tileSize ?? 32
   const save = (next: (file: BaseMapFile) => BaseMapFile | null): void => {
     const current = line.latest
@@ -185,7 +191,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   }, send, saveState)
   const noVariants = view && !view.variants.length ? '재질 마무리에 변형이 아직 없음' : null
   const lockedWhy = p.lockedWhy ?? noVariants ?? (!map ? '바탕 시험 맵을 읽는 중' : null)
-  const fitScale = map ? Math.max(0.1, Math.min((space.width - 32) / (map.cols * T), (space.height - 32) / (map.rows * T))) : 1
+  const fitScale = map ? Math.max(0.1, Math.min((space.width - MAP_SIDES) / (map.cols * T), (space.height - 32) / (map.rows * T))) : 1
   const scale = zoom === 'fit' ? fitScale : zoom
   const gridShown = grid && T * scale >= GRID_MIN_PX
   const decos = map?.decos ?? []
@@ -199,8 +205,6 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const decoCells = map ? Object.keys(map.deco).length : 0
   const blockedIds = decos.filter(({ passage }) => passage === 'blocked').map(({ id }) => id)
   const blockedCells = map ? Object.values(map.deco).filter((id) => blockedIds.includes(id)).length : 0
-  const weightsShown = ratio ?? map?.weights.map(String) ?? []
-  const ratioSum = weightsShown.reduce((sum, value) => sum + (Number(value) || 0), 0)
 
   const goMode = (next: Mode): void => {
     setMode(next)
@@ -233,13 +237,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     for (const [k, v] of Object.entries(stroke.deco)) if (v === null) delete decoNext[k]; else decoNext[k] = v
     return baseChanged(file, { pins: pinsNext, deco: decoNext })
   })
-  const commitRatio = (values: string[]): void => {
-    setRatio(values)
-    const weights = values.map((value) => Number(value))
-    if (!map || baseWeightsProblem(weights, map.weights.length)) return
-    setRatio(null)
-    if (weights.join() !== map.weights.join()) save((file) => baseChanged(file, { weights }))
-  }
+  const saveRatio = (weights: number[]): void => { if (weights.join() !== saved?.weights.join()) save((file) => baseChanged(file, { weights })) }
   const editDeco = (patch: Partial<BaseDeco>): void => {
     if (!deco) return
     save((file) => baseChanged(file, { decos: file.decos.map((d) => d.id === deco.id ? decoFixed({ ...d, ...patch }) : d) }))
@@ -269,21 +267,10 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     disabledWhy={grid && !gridShown ? '이 배율에서는 칸이 촘촘해 숨김 · 1배 이상에서 보임' : null} onClick={() => setGrid(!grid)} />
   const modeBar = <Segment label="바탕과 장식" value={mode} options={MODE_LABELS} onPick={goMode} />
 
-  const variantRow = (i: number) => <div key={i} className="tm-variant">
-    <button type="button" className="tm-variant-pick" aria-pressed={variant === i} aria-label={`찍을 무늬 · ${variantName(i)}`}
-      title={`찍을 무늬 · ${variantName(i)}${variant === i ? ' · 고름' : ''}`} onClick={() => { setVariant(i); setTool('stamp') }}>
-      {view?.variants[i] ? <img src={view.variants[i]} alt="" /> : null}
-      <span><b>{variantName(i)}{variant === i ? <em> 고름</em> : null}</b><span className="tm-dim">{counts[i] ?? 0}칸</span></span>
-    </button>
-    <input aria-label={`${variantName(i)} 비율`} inputMode="numeric" value={weightsShown[i] ?? ''} disabled={!!lockedWhy}
-      onChange={(event) => commitRatio(weightsShown.map((value, k) => k === i ? event.target.value.replace(/\D/g, '').slice(0, 3) : value))} /><span>%</span>
-  </div>
   const baseRight = <div className="tm-right">
-    <h2>메인</h2>
-    {map ? variantRow(0) : null}
-    {map && map.weights.length > 1 ? <><h2>변형 {map.weights.length - 1}</h2>{map.weights.slice(1).map((_, k) => variantRow(k + 1))}</> : null}
-    <div className="tm-row"><span>합</span><b className={ratioSum === 100 ? '' : 'tm-size-warn'}>{ratioSum}%</b></div>
-    {ratioSum !== 100 ? <p className="tm-size-warn" role="alert">합이 100%가 되면 저장</p> : null}
+    <h2>무늬 비율</h2>
+    {saved ? <RatioBar weights={saved.weights} shown={map!.weights} pictures={view!.variants} counts={counts} picked={variant} disabled={!!lockedWhy}
+      onPick={(i) => { setVariant(i); setTool('stamp') }} onPreview={setRatio} onSave={saveRatio} /> : null}
     <button type="button" className="ws-btn" title={`${variantName(variant)} 원본 고치기 · 재질 마무리로`} onClick={() => p.onMaterialStage(view?.variantIds[variant] ?? null)}>고른 무늬 원본 고치기</button>
     {map && map.weights.length < BASE_VARIANT_LIMIT ? <button type="button" className="ws-btn" title={`변형 늘리기 · 재질 마무리에서 최대 ${BASE_VARIANT_LIMIT}장`} onClick={() => p.onMaterialStage(null)}>
       <Icon name="wand" size={16} />변형 늘리기</button> : null}
@@ -347,6 +334,18 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     </> : <p className="tm-dim">장식 더하기로 그림을 가져옴</p>}
   </div>
 
+  const lostAt = (cols: number, rows: number, grow: TestMapGrow): string | null => {
+    if (!map) return null
+    const kept = baseResize(map, cols, rows, grow)
+    const gonePins = pins - basePinCount({ ...map, ...kept }), goneDeco = decoCells - Object.keys(kept.deco).length
+    return gonePins + goneDeco ? `밖으로 나가는 고정 칸 ${gonePins} · 장식 ${goneDeco}칸` : null
+  }
+  const resize = (cols: number, rows: number, grow: TestMapGrow): void => {
+    setSizing(false)
+    save((file) => baseChanged(file, baseResize(file, cols, rows, grow)))
+    setZoom('fit')
+  }
+  const edges = useMapEdges({ cols: map?.cols ?? 1, rows: map?.rows ?? 1, tileSize: T, scale, quarter: false, disabled: !!lockedWhy, lost: lostAt, onResize: resize })
   const sendBody = map && view ? <div className="tm-send">
     <section>
       <h2>확인 · 바탕 {map.weights.length}장과 비율</h2>
@@ -371,11 +370,12 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const pack = view?.tilePack
   const canvas = mode === 'pack' ? pack ? <div className="tw-pack-room"><img alt="타일을 칠한 방 조각" src={pack.room} /></div>
     : <div className="tw-empty">{packBusy ? '타일을 최종 격자에 그리고 있습니다.' : '재질 요청과 게임 팔레트로 타일 한 벌을 그려 방 조각에 놓습니다.'}</div>
-    : mode === 'send' ? sendBody : map && view && variants.length ? <BaseMapCanvas map={map} tileSize={T} variants={variants} decoPictures={decoPictures}
-    scale={scale} tool={tool} layer={layer} variant={variant} deco={deco?.id ?? null} clip={clip} dim={mode === 'deco' && dim} showDeco={showDeco || mode === 'base'}
+    : mode === 'send' ? sendBody : map && view && variants.length ? <div className="tm-stage"><BaseMapCanvas map={map} tileSize={T} variants={variants} decoPictures={decoPictures}
+    scale={scale} tool={tool} over={mode === 'base' ? edges.handles : undefined} layer={layer} variant={variant} deco={deco?.id ?? null} clip={clip} dim={mode === 'deco' && dim} showDeco={showDeco || mode === 'base'}
     showPins={mode === 'base'} grid={gridShown} editable={!lockedWhy} blockedIds={blockedIds} onStroke={onStroke}
     onCopy={(next) => { setClip(next); if (next) setTool('stamp') }}
     onArea={(width, height) => setSpace((now) => now.width === width && now.height === height ? now : { width, height })} />
+      {mode === 'base' ? <HandleTags of={assetId} tags={edges.tags} held={edges.held} disabled={!!lockedWhy} /> : null}</div>
     : <div className="tw-empty" role={error ? 'alert' : undefined}>{error || noVariants || '바탕 시험 맵을 읽는 중'}</div>
 
   const confirmed = map?.confirmed
@@ -412,12 +412,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
             title={lockedWhy ?? undefined} onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setSizeAt({ left: box.left, top: box.bottom + 6 }); setSizing(!sizing) }}>
             <Icon name="size" size={16} />{map ? `${map.cols} × ${map.rows}칸` : '…'}</button>
           {sizing && map ? <SizeWindow map={map} tileSize={T} at={sizeAt} opener={sizeButton} unit="재질" grown="비율대로 섞임" onCancel={() => setSizing(false)}
-            lost={(cols, rows, grow) => {
-              const kept = baseResize(map, cols, rows, grow)
-              const gonePins = pins - basePinCount({ ...map, ...kept }), goneDeco = decoCells - Object.keys(kept.deco).length
-              return gonePins + goneDeco ? `밖으로 나가는 고정 칸 ${gonePins} · 장식 ${goneDeco}칸` : null
-            }}
-            onApply={(cols, rows, grow) => { setSizing(false); save((file) => baseChanged(file, baseResize(file, cols, rows, grow))); setZoom('fit') }} /> : null}
+            lost={lostAt} onApply={resize} /> : null}
         </span>
         <button type="button" className="ws-btn" title="다시 섞기 · 고정 칸과 장식은 그대로" disabled={!!lockedWhy}
           onClick={() => save((file) => baseChanged(file, { seed: file.seed + 1 }))}><Icon name="swap" size={16} />다시 섞기</button>

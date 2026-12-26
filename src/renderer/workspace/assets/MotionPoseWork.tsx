@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { motionGround } from '../../../shared/bodyMotion'
+import { motionForBody, motionGround } from '../../../shared/bodyMotion'
 import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { reverseTurn, turnMismatch } from '../../../shared/bodyTurn'
 import { lockFeet, screenDrag } from '../../../shared/footLock'
+import { clamp } from '../../scene/DragHandle'
+import { HandleTags, type HandleTag } from '../effects/HandleTags'
+import { PoseRings, type PoseRing } from './PoseRings'
 import type { MotionSketchView } from '../../../shared/motionSketch'
 import { partDef, ROOT_MOVE, rootAngles, type MannequinPose } from '../../../shared/mannequin'
-import { ringValue, rootMove } from '../../../shared/mannequinHandles'
+import { ringValue, rootMove, screenTurn } from '../../../shared/mannequinHandles'
 import type { MannequinDocAction } from '../../../shared/mannequinLibrary'
-import { posedModel, projectJoints } from '../../../shared/mannequinModel'
+import { projectJoints } from '../../../shared/mannequinModel'
 import { MS_LIMIT, copyToOtherSide, cutPose, flipPose, motionLength, type Ease, type MotionDoc } from '../../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../../shared/mannequinSheet'
 import { changedCutOrder, changedCutsMessage, drawnWhole, poseDirectionFit, type PoseAction, type PoseDirection, type PoseSession } from '../../../shared/motionPose'
@@ -83,7 +86,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const [playing, play] = useState(false)
   const [seen, watched] = useState('')
   const [part, pick] = useState('')
-  const [angleName, axis] = useState('')
+  const [held, hold] = useState<string | null>(null)
   const [preview, show] = useState<MannequinPose | null>(null)
   const [pictures, render] = useState(directions)
   const [values, change] = useState(doc.from?.values ?? {})
@@ -96,13 +99,11 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const box = useMemo(() => sheetFrame(facing, frames.map(f => f.pose), null, ground), [frames])
   const { pose, model } = useMemo(() => {
     if (!preview) return frames[i]
-    if (!facing.newWalk) return { pose: preview, model: posedModel(box.fit, preview, ground) }
-    // What a new walk adds to the pose shows while dragging too, so nothing jumps on release.
-    return projectMotion(facing, { ...doc, keys: { ...doc.keys, [cut.id]: { pose: preview, ease: 'step' } } }, source.amount)[i]
+    // What the character's rest pose and a new walk add to the pose shows while dragging too, so nothing jumps.
+    return projectMotion(facing, { ...doc, keys: { ...doc.keys, [cut.id]: { pose: preview, ease: key?.ease ?? 'step' } } }, source.amount)[i]
   }, [preview, frames, i])
   const joints = projectJoints(box.fit, model).filter(j => j.kind === 'joint')
   const selected = partDef(model.template, part)
-  const angle = selected?.angles.find(a => a.name === angleName)
   const label = (id: string) => partDef(model.template, id)?.label ?? id
   const picture = pictures.find(p => p.dir === source.dir)
   const ready = directions.filter(d => d.ready && !d.registered && !d.kept).map(d => DIRECTION_WORDS[d.dir]).join(' · ')
@@ -137,10 +138,15 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const patch = (changes: Partial<typeof cut>, at = i) => doc.cuts.map((c, n) => n === at ? { ...c, ...changes } : c)
   const setPose = (pose: MannequinPose, reason: string, ease: Ease = key?.ease ?? 'linear') =>
     edit({ ...doc, cuts: patch({ held: 'person' }), keys: { ...doc.keys, [cut.id]: { pose, ease } } }, reason)
+  // 화면에 보이는 자세: 동작이 건드리지 않은 관절은 캐릭터의 기본 자세를 따릅니다.
+  const start = cutPose(doc, i)
+  const standing: MannequinPose = { ...cutPose(motionForBody(doc, facing), i), ...start }
+  /** 바뀐 값만 적습니다. 기본 자세까지 적으면 다른 컷의 그 관절이 0으로 바뀝니다. */
+  const changedFrom = (next: MannequinPose): MannequinPose =>
+    ({ ...start, ...Object.fromEntries(Object.entries(next).filter(([name, value]) => value !== standing[name])) })
   const setAngle = (name: string, value: number, min: number, max: number, reason: string) => {
-    const start = cutPose(doc, i)
     const next = Math.min(max, Math.max(min, value))
-    if (!Number.isFinite(value) || Math.abs(next - (start[name] ?? 0)) < (name === 'root.y' ? 0.001 : 0.5)) return
+    if (!Number.isFinite(value) || Math.abs(next - (standing[name] ?? 0)) < (name === 'root.y' ? 0.001 : 0.5)) return
     void setPose({ ...start, [name]: next }, reason)
   }
   const toggle = () => {
@@ -263,6 +269,32 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
     const saved = await window.aixelMannequinLibrary.open(root, 'motion', result.value)
     tell(`내 동작 「${saved.ok ? (saved.value.document as MotionDoc).name : as}」 저장 · 다른 캐릭터의 「+ 동작」에서 고를 수 있습니다`)
   }
+  // 고른 관절의 각도와 높이. 끄는 동안의 값은 `preview`에 있습니다.
+  const shown = preview ? { ...standing, ...preview } : standing
+  const joint = joints.find(j => j.part === part)
+  const place = (j: { x: number; y: number }): React.CSSProperties =>
+    ({ left: `${100 * (chip.flip ? 1 - (j.x + .5) / box.width : (j.x + .5) / box.width)}%`, top: `${100 * (j.y + .5) / box.height}%` })
+  const who = !selected ? '' : selected.parent ? selected.label : '몸 전체'
+  const rings: PoseRing[] = !selected ? [] : (selected.parent ? selected.angles : rootAngles()).map(({ name, label, min, max }) => {
+    const key = `${selected.parent ? part : 'root'}.${name}`
+    return { key, label, min, max, value: Math.round(shown[key] ?? 0),
+      turn: screenTurn(box.fit, model, pose, selected.parent ? part : null, name, !!chip.flip) }
+  })
+  const drop = () => { drag.current = null; hold(null); show(null) }
+  const turn = (key: string, value: number, commit: boolean, reason: string) => {
+    if (value === (standing[key] ?? 0)) return commit ? drop() : show(null)
+    const turned = { ...standing, [key]: value }
+    const next = changedFrom(locked ? lockFeet(fit, standing, turned, frames[i].support) : turned)
+    if (!commit) { hold(key); return show(next) }
+    drop()
+    void setPose(next, reason)
+  }
+  const heightNow = +(shown['root.y'] ?? 0).toFixed(3)
+  const tags: HandleTag[] = playing ? [] : [
+    ...rings.map(({ key, label, min, max, value }) => ({ key, label: `${who} ${label}`, numbers: [{ unit: '°', value, min, max, save: (next: number) => setAngle(key, next, min, max, `${label} 값`) }] })),
+    ...(selected && !selected.parent ? [{ key: 'height', label: '바닥에서 높이', numbers: [{ unit: '키', value: heightNow, min: ROOT_MOVE.y[0], max: ROOT_MOVE.y[1], step: 0.01,
+      save: (next: number) => setAngle('root.y', next, ...ROOT_MOVE.y, '높이 값') }] }] : [])
+  ]
   const opposite = copyToOtherSide(fit, cutPose(doc, i), part)
   const questions = doc.cuts.filter((_, n) => pictures.some(d => d.warnings?.[n]?.length)).length
   const confirmed = !!copy.version && !!view.confirmWhy && doc.cuts.every((c, n) =>
@@ -386,18 +418,17 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
       {answer && <details className="mp-answer"><summary>AI 답 ▾</summary><p>{answer}</p></details>}
       {turned && <p className="mp-turned">{turned}{!turnMismatch(reversed) && <button disabled={busy} onClick={() => void turnBack()}>도는 방향 뒤집기</button>}</p>}
       {kept && <p>{kept} {copy.name}은(는) 바꾸지 않고 지금 그림을 그대로 씁니다.</p>}</div>
-    <div className="mp-stage">
-      {sketch && sketchAt(cut.id) >= 0 && <div className="mp-sketch"><SketchCell sheet={sketch.sheet} index={sketchAt(cut.id)} filled={!key} />
+    <div className="mp-stage" onPointerDown={e => { if (e.target === e.currentTarget || e.target === canvas.current) pick('') }}>
+      {sketch && sketchAt(cut.id) >= 0 && <div data-avoid className="mp-sketch"><SketchCell sheet={sketch.sheet} index={sketchAt(cut.id)} filled={!key} />
         <small>시안 {sketchAt(cut.id) + 1}번{!key && ' · 사이 컷'}</small></div>}
-      <div className="mp-model" style={{ aspectRatio: box.width / box.height, '--shape': box.width / box.height } as React.CSSProperties}>
+      <div data-picture className="mp-model" style={{ aspectRatio: box.width / box.height, '--shape': box.width / box.height } as React.CSSProperties}>
         <canvas ref={canvas} width={box.width} height={box.height} style={{ transform: chip.flip ? 'scaleX(-1)' : '' }} />
         {joints.map(j => <button key={j.part} aria-label={j.label} title={j.label} className="mp-dot" aria-pressed={part === j.part}
           disabled={busy || playing} data-support={frames[i].support.includes(j.part)}
-          style={{ left: `${100 * (chip.flip ? 1 - (j.x + .5) / box.width : (j.x + .5) / box.width)}%`, top: `${100 * (j.y + .5) / box.height}%` }}
+          style={place(j)} onClick={() => pick(j.part)}
           onPointerDown={e => {
             e.currentTarget.setPointerCapture(e.pointerId)
             pick(j.part)
-            axis(partDef(model.template, j.part)?.angles[0]?.name ?? '')
             drag.current = { id: j.part, x: e.clientX, y: e.clientY }
           }}
           onPointerMove={e => {
@@ -408,25 +439,33 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
             const def = partDef(model.template, j.part)
             const vertical = Math.abs(dy) > Math.abs(dx)
             const angle = def?.angles[e.shiftKey || vertical || def.angles.length < 2 ? 0 : 1]
-            const start = cutPose(doc, i)
             const scale = box.height / canvas.current!.clientHeight / box.fit.scale
-            const result = angle && def?.parent ? ringValue({ ...fit, rest: start }, j.part, angle.name,
-              start[`${j.part}.${angle.name}`] ?? 0, vertical ? -dy : dx, false)
-              : rootMove(start, start, screenDrag(facing.view, dx * scale, dy * scale))
-            axis(angle?.name ?? '')
+            const result = angle && def?.parent ? ringValue({ ...fit, rest: standing }, j.part, angle.name,
+              standing[`${j.part}.${angle.name}`] ?? 0, vertical ? -dy : dx, false)
+              : rootMove(standing, standing, screenDrag(facing.view, dx * scale, dy * scale))
+            hold(angle ? `${j.part}.${angle.name}` : null)
             tell(result.stopped ?? '')
-            grab.next = locked ? lockFeet(fit, start, result.rest, frames[i].support) : result.rest
+            grab.next = changedFrom(locked ? lockFeet(fit, standing, result.rest, frames[i].support) : result.rest)
             show(grab.next)
           }}
-          onPointerCancel={() => { drag.current = null; show(null) }}
+          onPointerCancel={drop}
           onPointerUp={() => {
             if (drag.current?.next) void setPose(drag.current.next, `${j.label} 끌기`)
-            drag.current = null
-            show(null)
+            drop()
           }} />)}
-        {angle && <output>{selected?.label} {angle.label} {Math.round(pose[`${part}.${angle.name}`] ?? 0)}° · 한계 {angle.min}–{angle.max}°</output>}
+        {joint && !playing && <div className="mp-turn" style={place(joint)}>
+          <PoseRings rings={rings} name={who} disabled={busy} onCancel={drop}
+            onTurn={(key, value, commit) => turn(key, value, commit, `${rings.find(r => r.key === key)!.label} 끌기`)}
+            height={selected?.parent ? undefined : { start: () => {
+              const scale = box.height / canvas.current!.clientHeight / box.fit.scale
+              const rise = Math.max(.2, screenDrag(facing.view, 0, -1).y)
+              return (dy, commit, keyboard) => turn('root.y', +clamp((standing['root.y'] ?? 0) - (keyboard ? dy * .01 : dy * scale / rise), ...ROOT_MOVE.y).toFixed(3), commit, '높이 끌기')
+            } }} />
+        </div>}
       </div>
-      <div className="mp-images">
+      <HandleTags of={part} tags={tags} first={[...tags.slice(selected?.parent ? 0 : -1), ...tags].slice(0, 3).map(t => t.key)}
+        held={held === 'root.y' ? 'height' : held} disabled={busy} />
+      <div data-avoid className="mp-images">
         <strong>{whole ? '모형 시트' : '픽셀 초안'} · {i + 1}번 컷</strong>
         {(parallel ? directions : [chip]).map(d => {
           const p = pictures.find(p => p.dir === (d.flip ?? d.dir))!
@@ -450,11 +489,6 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
       <label>사이 컷 채우기 <select disabled={!key} value={key?.ease ?? 'linear'} onChange={e => setPose(key.pose, '사이 컷 채우기', e.target.value as Ease)}>
         <option value="step">유지</option><option value="linear">직선</option><option value="smooth">부드럽게</option></select></label>
       <button aria-pressed={locked} onClick={() => lock(!locked)}>디딤 고정 · {locked ? '켬' : '끔'}</button>
-      {selected && (selected.parent ? selected.angles.map(a => ({ ...a, key: `${part}.${a.name}` })) : rootAngles().map(a => ({ ...a, key: `root.${a.name}` }))).map(a =>
-        <label key={cut.id + a.key + (pose[a.key] ?? 0)}>{selected.parent ? selected.label : '몸 전체'} {a.label} <input type="number" min={a.min} max={a.max} step={1} defaultValue={Math.round(cutPose(doc, i)[a.key] ?? 0)}
-          onBlur={e => setAngle(a.key, +e.target.value, a.min, a.max, `${a.label} 값`)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} />°</label>)}
-      {selected && !selected.parent && <label key={`${cut.id}-height-${pose['root.y'] ?? 0}`}>바닥에서 높이 <input type="number" min={ROOT_MOVE.y[0]} max={ROOT_MOVE.y[1]} step={0.01} defaultValue={cutPose(doc, i)['root.y'] ?? 0}
-        onBlur={e => setAngle('root.y', +e.target.value, ...ROOT_MOVE.y, '높이 값')} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} /> 키</label>}
       <details><summary>디딤발 ▾</summary>{model.template.contacts.map(id => <button key={id} aria-pressed={frames[i].support.includes(id)}
         onClick={() => edit({ ...doc, cuts: patch({ held: 'person', support: frames[i].support.includes(id) ? frames[i].support.filter(x => x !== id) : [...frames[i].support, id] }) }, '디딤발')}>{label(id)}</button>)}</details>
 

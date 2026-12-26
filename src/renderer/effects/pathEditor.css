@@ -67,3 +67,4 @@
   .path-motions { display: flex; overflow: auto; }
   .path-motion { min-width: 90px; }
 }
+.path-play .path-inline .input { width: 84px; }

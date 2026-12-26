@@ -100,23 +100,31 @@ test('W83 qmap: 쿼터뷰 맵 칠하기 → 경계 모양에 같은 맵 · 옆�
 
     await page.getByRole('button', { name: /시험 맵 크기/ }).click()
     const sizing = page.getByRole('dialog', { name: '시험 맵 크기' })
-    const pxWidth = sizing.getByLabel('그림 가로 px')
-    const pxHeight = sizing.getByLabel('그림 세로 px')
-    await expect(pxWidth).toHaveValue('416')
-    await expect(pxHeight).toHaveValue('208')
+    await expect(sizing).toContainText('416 × 208 px')
     await expect(sizing.getByLabel('늘릴 쪽').locator('option')).toHaveText([
       '오른쪽 아래 · 왼쪽 아래', '왼쪽 위 · 왼쪽 아래', '오른쪽 아래 · 오른쪽 위', '왼쪽 위 · 오른쪽 위'
     ])
-    await pxWidth.fill('432')
-    await expect(sizing.getByLabel('가로 칸')).toHaveValue('17')
-    await expect(pxHeight).toHaveValue('216')
-    await pxHeight.fill('224')
-    await expect(sizing.getByLabel('세로 칸')).toHaveValue('11')
-    await expect(pxWidth).toHaveValue('448')
+    await sizing.getByLabel('가로 칸').fill('17')
+    await sizing.getByLabel('세로 칸').fill('11')
+    await expect(sizing).toContainText('448 × 224 px')
     await sizing.getByRole('button', { name: '적용' }).click()
     await expect(page.locator('.ws-status')).toContainText('17 × 11칸 · 448 × 224 px')
     await page.getByRole('button', { name: '되돌리기' }).click()
     await expect(page.locator('.ws-status')).toContainText('16 × 10칸 · 416 × 208 px')
+
+    // 마름모의 오른쪽 아래 변은 가로, 오른쪽 위 변은 위쪽 세로.
+    for (const [label, way, size] of [['가로 칸 수', 1, '17 × 10칸'], ['오른쪽 위 세로 칸 수', -1, '16 × 11칸']] as const) {
+      const edge = (await page.getByRole('button', { name: label, exact: true }).boundingBox())!
+      const cell = (await page.locator('.tm-drawing').boundingBox())!.width / 13
+      const x = edge.x + edge.width / 2, y = edge.y + edge.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + cell / 2, y + way * cell / 4, { steps: 4 })
+      await page.mouse.up()
+      await expect(page.locator('.ws-status')).toContainText(size)
+      await page.getByRole('button', { name: '되돌리기' }).click()
+      await expect(page.locator('.ws-status')).toContainText('16 × 10칸')
+    }
 
     await drag(page, map, [[2, 2], [6, 2], [6, 6]], T)
     await expect.poll(async () => testMapUpperCount(await readMap(asset.dir))).toBe(9)

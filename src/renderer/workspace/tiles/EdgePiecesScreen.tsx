@@ -14,6 +14,7 @@ import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTaskGroup } from '../co
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { ToolGroup } from '../WorkspaceTools'
 import { TestMapCanvas, type TestMapArea } from './TestMapCanvas'
+import { MAP_SIDES } from './MapEdges'
 import { kept, ZOOM_LABELS, type Zoom } from './TestMapScreen'
 import { mapSavesOf } from './mapSaves'
 import { CHECKER_UNDERLAY } from './underlay'
@@ -327,7 +328,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     kept.set(key, { zoom, area: zoomArea, left: scroll.current.left, top: scroll.current.top, ...kept.get(key), ...patch })
   }
   const mapSize = map ? testMapPixels(map, T, quarter) : null
-  const fitScale = mapSize ? Math.max(0.1, Math.min((space.width - 32) / mapSize.width, (space.height - 32) / mapSize.height)) : 1
+  const fitScale = mapSize ? Math.max(0.1, Math.min((space.width - (quarter ? 32 : MAP_SIDES)) / mapSize.width, (space.height - 32) / mapSize.height)) : 1
   const scaleFor = (area: TestMapArea) => Math.max(0.1, Math.min((space.width - 32) / area.width, (space.height - 32) / area.height))
   const scale = zoom === 'fit' ? fitScale : zoom === 'area' && zoomArea ? scaleFor(zoomArea) : typeof zoom === 'number' ? zoom : fitScale
   const setZoomTo = (value: Zoom, area: TestMapArea | null = null) => {

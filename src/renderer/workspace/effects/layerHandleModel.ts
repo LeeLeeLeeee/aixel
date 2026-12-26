@@ -2,6 +2,7 @@ import { baseLoopMs, blankRgba, effectLayerLife, type Rgba, type SampleSources }
 import type { EffectLasts, EffectLayerPlay, LayeredDoc, LoopLayer, ScrollDirection } from '../../../shared/layered/types'
 import { LAYERED_LIMITS as LIMITS } from '../../../shared/layered/validate'
 import { setPlay } from '../../layers/effectLayerModel'
+import type { TagNumber } from './placeTags'
 import type { TimelineIntervalHandle, TimelineIntervalTime } from '../timeline/types'
 import { clamp } from './valueHandleModel'
 
@@ -170,7 +171,11 @@ export function hasLoopLane(layer: LoopLayer): boolean {
 }
 
 /** 한 바퀴에서 끄는 것. `ms`는 레이어 시작부터의 시간. */
-export interface LoopMark { key: string; label: string; ms: number; text: string; set: (ms: number, free: boolean) => LoopLayer; nudge: (by: number) => LoopLayer }
+export interface LoopMark {
+  key: string; label: string; ms: number; text: string; set: (ms: number, free: boolean) => LoopLayer; nudge: (by: number) => LoopLayer
+  /** 눌러 적는 값. */
+  number: Omit<TagNumber, 'save'> & { set: (value: number) => LoopLayer }
+}
 
 export function loopMarks(layer: LoopLayer): LoopMark[] {
   const { body, speed } = layer
@@ -183,17 +188,17 @@ export function loopMarks(layer: LoopLayer): LoopMark[] {
     from += durationMs
     const set = (ms: number): LoopLayer => ({ ...layer, body: { ...body, cuts: body.cuts.map((cut, i) => i === index
       ? { ...cut, durationMs: clamp(ms, LIMITS.durationMin, LIMITS.durationMax) } : cut) } })
-    marks.push({ key: `cut-${index + 1}`, label: `컷 ${index + 1} 시간`, ms: from / speed, text: `${durationMs}ms`,
+    marks.push({ key: `cut-${index + 1}`, label: `컷 ${index + 1} 시간`, ms: from / speed, text: `${durationMs}ms`, number: { unit: 'ms', value: durationMs, min: LIMITS.durationMin, max: LIMITS.durationMax, set: (value) => set(Math.round(value)) },
       set: (ms, free) => set(snap(ms * speed - start, free)), nudge: (by) => set(durationMs + by * 10) })
   })
   if (body.kind === 'values') {
     const set = (everyMs: number): LoopLayer => ({ ...layer, body: { ...body, everyMs: clamp(everyMs, LIMITS.everyMs.min, LIMITS.everyMs.max) } })
-    marks.push({ key: 'every', label: '뿜는 간격', ms: body.everyMs / speed, text: `${body.everyMs}ms`,
+    marks.push({ key: 'every', label: '뿜는 간격', ms: body.everyMs / speed, text: `${body.everyMs}ms`, number: { unit: 'ms', value: body.everyMs, ...LIMITS.everyMs, set: (value) => set(Math.round(value)) },
       set: (ms, free) => set(snap(ms * speed, free)), nudge: (by) => set(body.everyMs + by * 10) })
   }
   const setSpeed = (next: number): LoopLayer =>
     ({ ...layer, speed: Number(clamp(Math.round(next * 10) / 10, LIMITS.speed.min, LIMITS.speed.max).toFixed(1)) })
-  marks.push({ key: 'speed', label: '재생 배속', ms: base / speed, text: `${speed}배`,
+  marks.push({ key: 'speed', label: '재생 배속', ms: base / speed, text: `${speed}배`, number: { unit: '배', value: speed, ...LIMITS.speed, step: 0.1, set: (value) => ({ ...layer, speed: value }) },
     set: (ms) => setSpeed(base / Math.max(1, ms)), nudge: (by) => setSpeed(speed - by * 0.1) })
   if (layer.play?.lasts !== 'once') {
     const last = Math.max(0, Math.ceil(base) - 1)
@@ -202,6 +207,7 @@ export function loopMarks(layer: LoopLayer): LoopMark[] {
     const stops = body.kind === 'frames' ? body.cuts.map((_, i) => body.cuts.slice(0, i).reduce((sum, cut) => sum + cut.durationMs, 0)) : []
     const phase = base > 0 ? layer.phaseMs % base : 0
     marks.push({ key: 'phase', label: '시작 어긋남', ms: phase / speed, text: `${Math.round(phase)}ms`,
+      number: { unit: 'ms', value: Math.round(layer.phaseMs), min: 0, max: Math.max(Math.round(layer.phaseMs), last), set: (value) => ({ ...layer, phaseMs: Math.round(value) }) },
       set: (ms, free) => set((free ? undefined : stops.find((stop) => Math.abs(stop - ms * speed) < 15)) ?? snap(ms * speed, free)),
       nudge: (by) => set(Math.round(phase) + by * 10) })
   }

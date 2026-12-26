@@ -4,7 +4,7 @@ import { assetViewpoint } from '../../../shared/mannequin'
 import type { StageDefaults } from '../../../shared/stages'
 import { EMPTY_KIND_FORM, kindSettings, NumberField, profileTile, RANGE_NAMES, type KindForm } from '../KindFields'
 import { boundsOf, cellAt, centered, groundMatrix, outline, project, unproject, type Point } from './geo'
-import { Choices, clamp, DirectStage, Grip, near, Part, Pills, Tag, type Look, type Scene } from './stage'
+import { Beside, Choices, clamp, DirectStage, Grip, near, Part, Pills, Tag, type Look, type Scene } from './stage'
 import { viewNow, viewpointScene } from './viewpoint'
 
 /** 게임에서 빛이 닿는 반지름(px). core/methods/paint/export.ts와 같은 값입니다. */
@@ -106,7 +106,7 @@ export function PropStage({ value, onChange, sel, onSel, busy, game, layered, ex
             {startPicture ? <image className="new-pixels" href={startPicture} x={left} y={top} width={right - left} height={bottom - top} preserveAspectRatio="xMidYMax meet" /> : null}
             <rect className="new-frame" x={left} y={top} width={right - left} height={bottom - top} />
           </Part>
-          <Tag x={middle} y={top - 20} text={`바닥 ${cols}×${rows}칸${up ? ` · 위로 ${up}칸` : ''}${canvas ? ` · ${canvas.width}×${canvas.height}px` : ''}`} tone={sel === 'prop' ? 'hot' : ''} />
+          <Tag x={middle} y={top - 20} text={(sel === 'prop' && canvasOf(form).why) || `바닥 ${cols}×${rows}칸${up ? ` · 위로 ${up}칸` : ''}${canvas ? ` · ${canvas.width}×${canvas.height}px` : ''}`} tone={sel !== 'prop' ? '' : canvas ? 'hot' : 'warn'} />
           {sel === 'prop' && drag !== 'turn' ? ([
             ['cols', at(cols, rows / 2), '가로 칸 끌기', `${cols}칸`, flat ? 'ew-resize' : 'nwse-resize'], ['rows', at(cols / 2, rows), '세로 칸 끌기', `${rows}칸`, flat ? 'ns-resize' : 'nesw-resize'],
             ['both', at(cols, rows), '가로와 세로 칸 끌기', `${cols}×${rows}칸`, 'move'], ['up', at(cols / 2, 0, up), '위쪽 여유 끌기', `${up}칸`, 'ns-resize']
@@ -139,9 +139,29 @@ export function PropStage({ value, onChange, sel, onSel, busy, game, layered, ex
             text={why ?? (form.exitFrame ? `출구 문틀 · ${sideName(form)}` : '출구 문틀 아님')} />
           {sel === 'exit' && form.exitFrame && !drag ? <Choices x={corner.x + ROOM / 2} y={corner.y + ROOM + 70} label="문의 상태 고르기" options={STATES} now={form.exitState || null}
             onPick={(exitState) => { if (!busy) onChange({ ...form, exitState }) }} /> : null}
-          {sel === 'light' ? null : viewpoint.tag(look, W / 2, Math.min(H - 116, bottom + 34), onChange)}
+          {sel === 'light' ? null : viewpoint.tag(look, W / 2, Math.min(H - 116, bottom + (sel === 'prop' ? 66 : 34)), onChange)}
         </>
       }
+    },
+    fields(look) {
+      if (sel !== 'prop' || look.drag) return null
+      const { value: form } = look, { cols, rows, up, at } = place(look), set = (patch: Partial<KindForm>): void => onChange({ ...form, ...patch })
+      const flat = viewpoint.turnOf(look) < 0.5 || viewpoint.turnOf(look) > 1.5
+      const { left, top, bottom } = boundsOf([at(0, 0, up), at(cols, 0, up), at(cols, 0), at(cols, rows), at(0, rows), flat ? at(0, 0) : at(0, rows, up)])
+      const [right, side] = at(cols, rows / 2), [front] = at(cols / 2, rows), [back] = at(cols / 2, 0, up)
+      return <>
+        <Beside of="cols" x={right + 78} y={side}><fieldset disabled={busy}><NumberField label="가로 칸" value={form.cols} onChange={(next) => onChange(resize(form, next, form.rows))} /></fieldset></Beside>
+        <Beside of="rows" x={front} y={bottom + 32}><fieldset disabled={busy}><NumberField label="세로 칸" value={form.rows} onChange={(next) => onChange(resize(form, form.cols, next))} /></fieldset></Beside>
+        <Beside of="up" x={back} y={top - 56}><fieldset disabled={busy}>
+          {form.exitFrame && viewOf(form) === 'top-down' ? <label>앞면 높이 (칸)
+            <select className="input input-sm" value={form.heightAllowance} onChange={(event) => set({ heightAllowance: event.target.value })}>
+              {form.heightAllowance !== '0' && form.heightAllowance !== '1' && <option value={form.heightAllowance}>높이 선택</option>}
+              <option value="0">1</option><option value="1">2</option>
+            </select>
+          </label> : <NumberField label="위쪽 여유" value={form.heightAllowance} onChange={(heightAllowance) => set({ heightAllowance })} />}
+        </fieldset></Beside>
+        <Beside of="tile" x={left - 78} y={side}><fieldset disabled={busy}><NumberField label="한 칸 px" placeholder={`${profileTile(game)}`} value={form.tileSize} onChange={(tileSize) => set({ tileSize })} /></fieldset></Beside>
+      </>
     },
     drags: {
       ...viewpoint.drags,
@@ -201,25 +221,9 @@ export function PropStage({ value, onChange, sel, onSel, busy, game, layered, ex
     again: { light: (form) => ({ ...form, light: ({ none: 'warm', warm: 'white', white: 'none' } as const)[form.light] }) },
     panel({ value: form }) {
       const set = (patch: Partial<KindForm>): void => onChange({ ...form, ...patch })
-      const top = viewOf(form) === 'top-down', { why, canvas } = canvasOf(form), noExit = exitWhy(form)
+      const top = viewOf(form) === 'top-down', noExit = exitWhy(form)
       if (sel === 'view') return viewpoint.panel(form, onChange)
       if (sel === 'template') return { title: '템플릿', body: templatePanel }
-      if (sel === 'prop') return {
-        title: '차지하는 칸', body: <fieldset disabled={busy}>
-          <div className="new-numbers new-field">
-            <NumberField label="가로 칸" value={form.cols} onChange={(cols) => onChange(resize(form, cols, form.rows))} />
-            <NumberField label="세로 칸" value={form.rows} onChange={(rows) => onChange(resize(form, form.cols, rows))} />
-            {form.exitFrame && top ? <label>앞면 높이 (칸)
-              <select className="input input-sm" value={form.heightAllowance} onChange={(event) => set({ heightAllowance: event.target.value })}>
-                {form.heightAllowance !== '0' && form.heightAllowance !== '1' && <option value={form.heightAllowance}>높이 선택</option>}
-                <option value="0">1</option><option value="1">2</option>
-              </select>
-            </label> : <NumberField label="위쪽 여유" value={form.heightAllowance} onChange={(heightAllowance) => set({ heightAllowance })} />}
-            <NumberField label="한 칸 px" placeholder={`${profileTile(game)}`} value={form.tileSize} onChange={(tileSize) => set({ tileSize })} />
-          </div>
-          <p className="hint">{why ?? (canvas ? `캔버스 ${canvas.width}×${canvas.height}px` : '')}</p>
-        </fieldset>
-      }
       if (sel === 'light') return {
         title: '빛', body: <>
           <Pills label="빛" options={LIGHTS} now={form.light} disabled={busy} onPick={(light) => set({ light })} />

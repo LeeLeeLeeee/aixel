@@ -1,5 +1,6 @@
 import { DesignReferenceButton, DesignReferenceWindow, useDesignReference } from '../../common/DesignReference'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { QuarterSides } from '../../../shared/quarterSides'
 import type { StageTarget } from '../../../shared/stages'
 import {
@@ -8,18 +9,20 @@ import {
 } from '../../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../../shared/tileEdgeView'
 import { testMapInUse, testMapPiece, testMapPixels, testMapPlaces, testMapUses, type TestMapSide } from '../../../shared/tileTestMap'
-import { createPortal } from 'react-dom'
 import { IconButton } from '../../common/IconButton'
 import { beginPixelDraw, drawPixelGrid, drawPixelImage, pixelCanvasProps, pixelCell, pixelEdge, usePixelViewport } from '../../editor/pixelCanvas'
 import type { WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
+import { DragHandle } from '../effects/DragHandle'
+import { HandleTags, TagInput, type HandleTag } from '../effects/HandleTags'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { ToolGroup, ToolSep } from '../WorkspaceTools'
 import { mapSavesOf, resolveInLine, retryInLine, saveInLine } from './mapSaves'
 import { reapplyShape, type ShapeSave } from './mapReapply'
 import { SaveRecovery } from './SaveRecovery'
 import { QuarterMapPreview } from './QuarterMapPreview'
-import { quarterTestMap } from './quarterTestMap'
+import { quarterEdgeSpot, quarterTestMap } from './quarterTestMap'
 import { lineCells, TestMapCanvas, type TestMapArea } from './TestMapCanvas'
+import { MAP_SIDES } from './MapEdges'
 import { kept, ZOOM_LABELS, type Zoom } from './TestMapScreen'
 import { useUnderlay } from './underlay'
 import { useQuarterSides } from './useQuarterSides'
@@ -56,6 +59,9 @@ type View = 'map' | 'piece'
 type Tool = 'pick' | 'upper' | 'lower' | 'erase' | 'hand' | 'zoom'
 
 const ANCHOR_TIP = '경계가 조각 변을 지나는 자리 · 위 재질 모서리에서 잰 거리'
+/** Screen px one px of the 테두리 or 덮개 lever takes at least: 0–2 px could not be dragged at the map's own scale. */
+const LINE_STEP = 12
+const CAP_STEP = 8
 const LINE_TIP = '위 재질 가장자리를 어둡게 칠하는 굵기'
 const DARK_TIP = '테두리를 어둡게 하는 정도'
 const SIDE_TIPS = { cap: '윗면 덮개의 두께', drape: '밑면의 그늘과 아래로 늘어지는 뿌리의 양', brightness: '옆면의 밝기' }
@@ -112,14 +118,18 @@ function skyBehind(piece: HTMLCanvasElement, sky: string): HTMLCanvasElement {
   return canvas
 }
 
-/** A value changed by dragging left or right (or the arrow keys); `bar` draws the value as a bar inside the box. */
+/** A value changed by dragging left or right (or the arrow keys), or typed after a press or Enter; `bar` draws the value as a bar inside the box. */
 function DragNumber(p: { label: string; description: string; value: number; min: number; max: number; unit: string; bar?: boolean; disabledWhy: string | null
   onPreview(value: number | null): void; onCommit(value: number): void }): React.JSX.Element {
   const drag = useRef<{ x: number; from: number; now: number } | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const [typing, setTyping] = useState(false)
   const clamp = (v: number) => Math.max(p.min, Math.min(p.max, Math.round(v)))
   const perPx = Math.max(0.05, (p.max - p.min) / 160)
-  return <div className="es-num" role="slider" tabIndex={0} aria-label={p.label} aria-description={p.description} aria-valuemin={p.min} aria-valuemax={p.max} aria-valuenow={p.value}
-    aria-valuetext={`${p.value}${p.unit}`} aria-disabled={p.disabledWhy ? true : undefined} title={p.disabledWhy ?? `${p.label} · 좌우로 끌거나 ← →`}
+  if (typing) return <TagInput label={`${p.label} ${p.unit.trim()}`} number={{ value: p.value, min: p.min, max: p.max, save: (value) => p.onCommit(clamp(value)) }}
+    done={(back) => { flushSync(() => setTyping(false)); if (back) box.current?.focus() }} />
+  return <div ref={box} className="es-num" role="slider" tabIndex={0} aria-label={p.label} aria-description={p.description} aria-valuemin={p.min} aria-valuemax={p.max} aria-valuenow={p.value}
+    aria-valuetext={`${p.value}${p.unit}`} aria-disabled={p.disabledWhy ? true : undefined} title={p.disabledWhy ?? `${p.label} · 좌우로 끌거나 ← →, 눌러서 적기`}
     onPointerDown={(event) => {
       if (p.disabledWhy || event.button !== 0) return
       event.currentTarget.setPointerCapture(event.pointerId)
@@ -137,9 +147,12 @@ function DragNumber(p: { label: string; description: string; value: number; min:
       if (!d) return
       p.onPreview(null)
       if (d.now !== d.from) p.onCommit(d.now)
+      else setTyping(true)
     }}
+    onPointerCancel={() => { drag.current = null; p.onPreview(null) }}
     onKeyDown={(event) => {
       if (p.disabledWhy) return
+      if (event.key === 'Enter') { event.preventDefault(); setTyping(true); return }
       const step = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1
         : event.key === 'PageUp' ? 10 : event.key === 'PageDown' ? -10 : 0
       if (!step) return
@@ -221,9 +234,8 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const [picked, setPicked] = useState<number | null>(null)
   const [preview, setPreview] = useState<Partial<TileEdgeValues> | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
-  const [anchorAt, setAnchorAt] = useState<{ left: number; top: number } | null>(null)
-  const anchorOpen = anchorAt !== null
-  const setAnchorOpen = (open: boolean, at?: DOMRect): void => setAnchorAt(open && at ? { left: Math.max(8, at.left - 330), top: Math.max(8, at.top - 20) } : null)
+  const [spotKey, setSpotKey] = useState<string | null>(null)
+  const [held, setHeld] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<TileEdgeValues | null>(null)
   const [zoom, setZoom] = useState<Zoom>(kept.get(key)?.zoom ?? 'fit')
   const [zoomArea, setZoomArea] = useState<TestMapArea | null>(kept.get(key)?.area ?? null)
@@ -345,7 +357,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
 
   // ── map ──
   const mapSize = map ? testMapPixels(map, T, quarter, quarter ? floorThickness ?? 0 : 0) : null
-  const fitScale = mapSize ? Math.max(0.1, Math.min((space.width - 32) / mapSize.width, (space.height - 32) / mapSize.height)) : 1
+  const fitScale = mapSize ? Math.max(0.1, Math.min((space.width - (quarter ? 32 : MAP_SIDES)) / mapSize.width, (space.height - 32) / mapSize.height)) : 1
   const scaleFor = (area: TestMapArea) => Math.max(0.1, Math.min((space.width - 32) / area.width, (space.height - 32) / area.height))
   const scale = zoom === 'fit' ? fitScale : zoom === 'area' && zoomArea ? scaleFor(zoomArea) : typeof zoom === 'number' ? zoom : fitScale
   const setZoomTo = (value: Zoom, area: TestMapArea | null = null) => {
@@ -356,17 +368,29 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   }
   const uses = map ? testMapUses(map) : Array<number>(16).fill(0)
   const places = map && picked !== null ? testMapPlaces(map, picked) : []
-  const mapDots = useMemo(() => {
-    if (!map || !dots || quarter) return []
-    const seen = new Map<string, { x: number; y: number }>()
+  // Where the boundary crosses the piece sides: `dir` is the way a larger anchor moves it, away from the upper material.
+  const spots = useMemo(() => {
+    if (!map || quarter) return []
+    const seen = new Map<string, { key: string; x: number; y: number; dir: { x: number; y: number } }>()
     for (let y = 0; y <= map.rows; y++) for (let x = 0; x <= map.cols; x++) {
-      for (const at of edgeAnchorPoints(testMapPiece(map, x, y), T, values.anchor)) {
-        const point = { x: (x - 0.5) * T + at.x, y: (y - 0.5) * T + at.y }
-        if (point.x >= 0 && point.y >= 0 && point.x <= map.cols * T && point.y <= map.rows * T) seen.set(`${point.x},${point.y}`, point)
+      const piece = testMapPiece(map, x, y)
+      const further = edgeAnchorPoints(piece, T, values.anchor + 1)
+      for (const [i, at] of edgeAnchorPoints(piece, T, values.anchor).entries()) {
+        const point = { key: `${x},${y},${i}`, x: (x - 0.5) * T + at.x, y: (y - 0.5) * T + at.y, dir: { x: further[i].x - at.x, y: further[i].y - at.y } }
+        if (point.x >= 0 && point.y >= 0 && point.x <= map.cols * T && point.y <= map.rows * T && !seen.has(`${point.x},${point.y}`)) seen.set(`${point.x},${point.y}`, point)
       }
     }
     return [...seen.values()]
-  }, [map, dots, values.anchor, T, quarter])
+  }, [map, values.anchor, T, quarter])
+  const mapDots = useMemo(() => dots ? spots : [], [dots, spots])
+  // ── what is dragged on the map: the white dot under the pointer, and 테두리 and 덮개 beside it ──
+  const nearestSpot = <S extends { x: number; y: number }>(from: readonly S[], at: { x: number; y: number }): S | null =>
+    from.reduce<S | null>((best, one) => !best || Math.hypot(one.x - at.x, one.y - at.y) < Math.hypot(best.x - at.x, best.y - at.y) ? one : best, null)
+  const onMap = view === 'map' && !wipe && mapShown && !quarter && spots.length > 0
+  const spot = onMap ? spots.find(({ key }) => key === spotKey) ?? nearestSpot(spots, { x: map!.cols * T / 2, y: map!.rows * T / 2 }) : null
+  const capSpot = spot && data?.side && values.side?.cap ? spot.dir.y < 0 ? spot : nearestSpot(spots.filter(({ dir }) => dir.y < 0), spot) : null
+  const dropMap = view === 'map' && floorThickness ? exampleMap ?? (thickCompare ? map : null) : null
+  const dropSpot = dropMap ? quarterEdgeSpot(dropMap, T, !!data?.lower.empty) : null
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -482,31 +506,9 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     <span className="es-win-note">파랑 = 잠김 · 고정점 근처 {Number(lockR.toFixed(1))} px와 바깥 줄</span>
   </div> : null
 
-  // ── the anchor window ──
   const [anchorLow, anchorHigh] = edgeAnchorRange(T)
   const upperName = data?.upper.name ?? '위 재질'
   const lowerName = data?.lower.name ?? '아래 재질'
-  const anchorWindow = anchorAt ? createPortal(<div className="es-anchor" role="dialog" aria-label="고정점" style={anchorAt}>
-    <div className="es-anchor-head"><b>고정점</b><span className="tm-dim">16조각 공통</span>
-      <IconButton icon="x" label="닫기" onClick={() => { setPreview(null); setAnchorOpen(false) }} /></div>
-    <div className="es-anchor-body">
-      <svg width={132} height={132} viewBox="0 0 132 132" aria-hidden="true">
-        <rect x={2} y={2} width={128} height={128} fill={data?.lower.color ?? '#438575'} />
-        <rect x={2 + 128 - values.anchor / T * 128} y={2} width={values.anchor / T * 128} height={128} fill={data?.upper.color ?? '#ffce73'} />
-        <rect x={2} y={2} width={128} height={128} fill="none" stroke="#525252" />
-        <circle cx={2 + 128 - values.anchor / T * 128} cy={2} r={4} fill="#fff" stroke="#e5484d" strokeWidth={2} />
-        <line x1={2 + 128 - values.anchor / T * 128} y1={10} x2={130} y2={10} stroke="#fff" strokeWidth={1.5} />
-      </svg>
-      <div className="es-anchor-words"><b>{values.anchor} px</b><span>{upperName} 모서리에서 잰 거리</span><span>맞닿는 조각도 같은 모서리에서</span></div>
-    </div>
-    <div className="es-anchor-range"><span>{anchorLow}</span>
-      <input type="range" aria-label="고정점 px" aria-description={ANCHOR_TIP} min={anchorLow} max={anchorHigh} value={values.anchor} disabled={!!lockedWhy}
-        onChange={(event) => setPreview({ anchor: Number(event.target.value) })}
-        onPointerUp={() => { if (preview?.anchor !== undefined) { const a = preview.anchor; setPreview(null); change({ anchor: a }) } }}
-        onKeyUp={() => { if (preview?.anchor !== undefined) { const a = preview.anchor; setPreview(null); change({ anchor: a }) } }} />
-      <span>{anchorHigh} px</span></div>
-    <span className="tm-dim">조각 폭의 20~80% · 가운데 {proposed.anchor} px</span>
-  </div>, document.body) : null
 
   // ── 고정점 바꾸기 확인 ──
   const confirmWindow = confirm && shape ? <div className="es-confirm-back"><section className="es-confirm" role="dialog" aria-modal="true" aria-label="고정점 바꾸기">
@@ -565,19 +567,20 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
         onPreview={(v) => setPreview(v === null ? null : { side: { ...side, [key]: v } })}
         onCommit={(v) => key === 'brightness' ? changeSide({ brightness: v }) : changeEffect(key, v)} />
     </div>
+  // A value dragged on the map has no box here; without that place on screen (조각, 밀어 보기, 고정점 숨김, 쿼터뷰) the box stays.
   const basic = <>
-    <div className="es-row">
+    {spot && dots ? null : <div className="es-row">
       <span className="es-row-name" title={ANCHOR_TIP}>고정점</span>{changedMark('anchor')}
-      <button type="button" className="es-num es-num-button" aria-label="고정점" aria-description={ANCHOR_TIP} aria-expanded={anchorOpen} disabled={!!lockedWhy} title={lockedWhy ?? '고정점 · 누르면 작은 창'}
-        onClick={(event) => setAnchorOpen(!anchorOpen, event.currentTarget.getBoundingClientRect())}><span className="es-num-text">{values.anchor} px</span></button>
-    </div>
+      <DragNumber label="고정점" description={ANCHOR_TIP} value={values.anchor} min={anchorLow} max={anchorHigh} unit=" px" disabledWhy={lockedWhy}
+        onPreview={(v) => setPreview(v === null ? null : { anchor: v })} onCommit={(v) => change({ anchor: v })} />
+    </div>}
     {PERCENT_ROWS.map(percentRow)}
     <h2>테두리</h2>
-    <div className="es-row">
+    {spot ? null : <div className="es-row">
       <span className="es-row-name" title={LINE_TIP}>굵기</span>{changedMark('line')}
       <DragNumber label="테두리 굵기" description={LINE_TIP} value={values.line} min={0} max={2} unit=" px" disabledWhy={lockedWhy}
         onPreview={(v) => setPreview(v === null ? null : { line: v as 0 | 1 | 2 })} onCommit={(v) => change({ line: v as 0 | 1 | 2 })} />
-    </div>
+    </div>}
     <div className="es-row">
       <span className="es-row-name" title={DARK_TIP}>진하기</span>{changedMark('dark')}
       <DragNumber label="테두리 진하기" description={DARK_TIP} value={values.dark} min={0} max={100} unit="%" bar disabledWhy={lockedWhy}
@@ -590,7 +593,6 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
         <IconButton icon="undo" label="앱 제시값으로" disabledWhy={lockedWhy ?? (changed ? null : '앱 제시값 그대로')} onClick={() => change(proposed)} />
       </span>
     </div>
-    {anchorWindow}
   </>
   const quarterLocked = lockedWhy ?? (floorThickness === undefined ? '게임 두께를 읽는 중' : null)
   const quarterNumber = (key: 'left' | 'right' | 'drop', name: string, tip: string) => {
@@ -625,7 +627,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
         <input type="color" aria-label="옆면 색" className="es-quarter-color" value={quarterStyle.color}
           disabled={!!quarterLocked} onChange={(event) => quarterSides.save({ color: event.target.value })} />
       </label> : null}
-      {quarterNumber('drop', '덮개 내림', '위 재질을 앞면에 그대로 내리는 길이')}
+      {dropSpot ? null : quarterNumber('drop', '덮개 내림', '위 재질을 앞면에 그대로 내리는 길이')}
       {quarterSides.loadError || quarterSides.savedError ? <div role="alert" className="es-quarter-error">
         {quarterSides.loadError || quarterSides.savedError}
         <button type="button" className="ws-btn" disabled={!!p.lockedWhy}
@@ -636,7 +638,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const right = <div className="tm-right es-right">
     <h2>16조각</h2>
     {sheet}
-    <p className="tm-dim">{quarter ? '쿼터뷰 · 안쪽 모양만' : view === 'piece' ? '경계 없는 두 조각은 붓 잠김' : dots ? '흰 점 = 고정점 · 16조각 공통' : '16조각 공통 값'}</p>
+    <p className="tm-dim">{quarter ? '쿼터뷰 · 안쪽 모양만' : view === 'piece' ? '경계 없는 두 조각은 붓 잠김' : dots ? '흰 점 = 고정점 · 맵에서 끌기 · 16조각 공통' : '16조각 공통 값'}</p>
     {quarterControls ?? (data?.side ? <>
       <details className="es-fold"><summary>기본 모양</summary>{basic}</details>
       <details className="es-fold" open>
@@ -648,7 +650,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
           <label className="es-row"><input type="checkbox" checked={side.cap > 0} disabled={!!lockedWhy}
             onChange={(e) => changeEffect('cap', e.target.checked ? side.capBeforeOff ?? EDGE_SIDE_DEFAULTS.cap : 0)} />윗면 덮개</label>
           {side.cap > 0 ? <>
-            {sideNumber('cap', '덮개 두께', EDGE_SIDE_DEPTH, ' px')}
+            {capSpot ? null : sideNumber('cap', '덮개 두께', EDGE_SIDE_DEPTH, ' px')}
             <label className="es-row es-side-color">덮개 출처
               <select aria-label="덮개 출처" value={side.capColor === null ? 'material' : 'color'} disabled={!!lockedWhy}
                 onChange={(e) => changeSide({ capColor: e.target.value === 'material' ? null : capColor })}>
@@ -673,6 +675,65 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     </> : <><h2>모양 값</h2>{basic}</>)}
   </div>
 
+  // ── handles on the map ──
+  const mapDrag = (name: string, from: number, min: number, max: number, along: (dx: number, dy: number) => number, show: (value: number | null) => void, save: (value: number) => void) => {
+    const at = (value: number): number => Math.max(min, Math.min(max, Math.round(value)))
+    return {
+      name, disabled: !!lockedWhy,
+      start: () => {
+        let now = from
+        const done = (): void => { setHeld(null); show(null) }
+        setHeld(name)
+        return {
+          move: (dx: number, dy: number) => { const next = at(from + along(dx, dy)); if (next !== now) { now = next; show(next) } },
+          end: () => { done(); if (now !== from) save(now) },
+          cancel: done
+        }
+      },
+      nudge: (dx: number, dy: number, big: boolean) => {
+        const next = at(from + Math.sign(along(dx, dy)) * (big ? 8 : 1))
+        if (next !== from) save(next)
+      }
+    }
+  }
+  /** Beside the boundary at `at`: `aside` screen px along it, then `depth` screen px into the upper material. */
+  const beside = (at: { x: number; y: number; dir: { x: number; y: number } }, aside: number, depth: number) =>
+    ({ x: at.x * scale + Math.abs(at.dir.y) * aside - at.dir.x * depth, y: at.y * scale + Math.abs(at.dir.x) * aside - at.dir.y * depth })
+  const place = ({ x, y }: { x: number; y: number }) => ({ left: x, top: y })
+  const lineStep = Math.max(LINE_STEP, scale), capStep = Math.max(CAP_STEP, scale)
+  const lineAt = spot && beside(spot, 24, 12 + values.line * lineStep), capAt = capSpot && beside(capSpot, -24, side.cap * capStep)
+  const stem = (at: { x: number; y: number }, from: { x: number; y: number }) => <line x1={from.x} y1={from.y} x2={at.x} y2={at.y} />
+  const mapHandles = spot ? <div className="es-handles" data-through={tool !== 'pick' || undefined}>
+    <svg aria-hidden="true">{stem(lineAt!, beside(spot, 24, 0))}{capAt ? stem(capAt, beside(capSpot!, -24, 0)) : null}</svg>
+    {dots ? <DragHandle label="고정점" value={`${values.anchor} px · ${ANCHOR_TIP}`} className="es-point" style={place({ x: spot.x * scale, y: spot.y * scale })}
+      {...mapDrag('anchor', values.anchor, anchorLow, anchorHigh, (dx, dy) => (dx * spot.dir.x + dy * spot.dir.y) / scale,
+        (v) => setPreview(v === null ? null : { anchor: v }), (v) => change({ anchor: v }))} /> : null}
+    <DragHandle label="테두리 굵기" value={`${values.line} px · ${LINE_TIP}`} className="es-point" style={place(lineAt!)}
+      {...mapDrag('line', values.line, 0, 2, (dx, dy) => -(dx * spot.dir.x + dy * spot.dir.y) / lineStep,
+        (v) => setPreview(v === null ? null : { line: v as 0 | 1 | 2 }), (v) => change({ line: v as 0 | 1 | 2 }))} />
+    {capAt ? <DragHandle label="덮개 두께" value={`${side.cap} px · ${SIDE_TIPS.cap}`} className="es-point" style={place(capAt)}
+      {...mapDrag('cap', side.cap, 0, EDGE_SIDE_DEPTH, (_, dy) => dy / capStep,
+        (v) => setPreview(v === null ? null : { side: { ...side, cap: Math.max(1, v) } }), (v) => changeEffect('cap', v))} /> : null}
+  </div> : null
+  const dropHandle = (perPx: number, style: React.CSSProperties) => <DragHandle label="덮개 내림" value={`${quarterStyle.drop} px · 위 재질을 앞면에 그대로 내리는 길이`} className="es-point" style={style}
+    {...mapDrag('drop', quarterStyle.drop, 0, 64, (_, dy) => dy / perPx, (v) => setSidesPreview(v === null ? null : { drop: v }), (v) => quarterSides.save({ drop: v }))} disabled={!!quarterLocked} />
+  const tags: HandleTag[] = [
+    ...(spot && dots ? [{ key: 'anchor', label: '고정점', numbers: [{ unit: ' px', value: values.anchor, min: anchorLow, max: anchorHigh, save: (v: number) => change({ anchor: Math.round(v) }) }] }] : []),
+    ...(spot ? [{ key: 'line', label: '테두리 굵기', numbers: [{ unit: ' px', value: values.line, min: 0, max: 2, save: (v: number) => change({ line: Math.round(v) as 0 | 1 | 2 }) }] }] : []),
+    ...(capSpot ? [{ key: 'cap', label: '덮개 두께', numbers: [{ unit: ' px', value: side.cap, min: 0, max: EDGE_SIDE_DEPTH, save: (v: number) => changeEffect('cap', Math.round(v)) }] }] : []),
+    ...(dropSpot ? [{ key: 'drop', label: '덮개 내림', numbers: [{ unit: ' px', value: quarterStyle.drop, min: 0, max: 64, save: (v: number) => quarterSides.save({ drop: Math.round(v) }) }] }] : [])
+  ]
+  const handleTags = <HandleTags of={key} tags={tags} first={['anchor', 'line', 'cap', 'drop']} held={held} disabled={!!(quarter ? quarterLocked : lockedWhy)} />
+  /** The white dot under the pointer is the one to drag. */
+  const pointAt = (event: React.PointerEvent<HTMLElement>): void => {
+    if (!spot || !dots || held || event.buttons || tool !== 'pick' || !(event.target instanceof Element) || event.target.closest('[data-handle], [data-tag]')) return
+    const drawing = event.currentTarget.querySelector('.tm-drawing')?.getBoundingClientRect()
+    if (!drawing) return
+    const at = { x: (event.clientX - drawing.left) / scale, y: (event.clientY - drawing.top) / scale }
+    const near = nearestSpot(spots, at)
+    if (near && near.key !== spot.key && Math.hypot(near.x - at.x, near.y - at.y) * scale <= 9) setSpotKey(near.key)
+  }
+
   // ── canvas ──
   const after = shape?.stored ? '저장한 모양' : '앱 제시 모양'
   // W83 qmap: the painted quarter map's 밀어 보기 is 두께 0 ↔ 게임 두께, the same pieces without and with sides.
@@ -680,27 +741,31 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   let canvas: React.ReactNode
   if (!data || !shape || !pieces) canvas = <div className="tw-empty" role={error ? 'alert' : undefined}>{error || '경계 모양을 만드는 중'}</div>
   else if (exampleMap && view === 'map') {
-    canvas = <QuarterMapPreview map={exampleMap} tileSize={T} pieces={samplePieces ?? pieces} label={data.map ? '예시 맵 · 맵 칠하기에서 칠하면 그 맵으로' : '예시 맵'}
-      floorThickness={floorThickness ?? 0} style={quarterStyle} sky={data.lower.empty ? data.lower.color : '#82d9e6'} />
+    canvas = <div className="es-stage"><QuarterMapPreview map={exampleMap} tileSize={T} pieces={samplePieces ?? pieces} label={data.map ? '예시 맵 · 맵 칠하기에서 칠하면 그 맵으로' : '예시 맵'}
+      floorThickness={floorThickness ?? 0} style={quarterStyle} sky={data.lower.empty ? data.lower.color : '#82d9e6'}
+      over={dropSpot ? (width, height, perPx) => dropHandle(perPx, { left: `${dropSpot.x / width * 100}%`, top: `${(dropSpot.y + Math.min(quarterStyle.drop, floorThickness! + 4)) / height * 100}%` }) : undefined} />
+      {handleTags}</div>
   } else if (!map || !mapShown) {
     const s = Math.max(1, Math.floor(Math.min((space.width - 64) / (4 * T), 6)))
     canvas = <div className="es-quarter" aria-label="16조각 크게">
       {urls!.map((url, m) => <img key={m} src={url} alt={`조각 ${m}`} style={{ width: T * s, height: grid.height * s }} />)}
     </div>
   } else {
-    canvas = <div className="es-stage">
+    canvas = <div className="es-stage" onPointerMove={pointAt}>
       <TestMapCanvas map={map} tileSize={T} upperColor={data.upper.color} lowerColor={data.lower.color} pieces={mapPieces} pictures border
         quarter={quarter} lowerEmpty={data.lower.empty} underlay={underlay} sides={thickCompare ? { thickness: floorThickness!, style: quarterStyle } : null}
         grid={false} half={false} scale={scale} tool={view === 'map' ? (tool === 'hand' || tool === 'zoom' ? tool : 'pick') : tool === 'hand' || tool === 'zoom' ? tool : 'pick'}
         brush={1} ink={1} editable={false} scroll={scroll.current} dots={mapDots} marks={view === 'piece' ? places : undefined}
         compare={thickCompare ? (view === 'map' ? thicknessCompare : null) : wipe && straight && view === 'map' ? { pieces: straight, before: '직선 경계', after } : null}
+        over={mapHandles ?? (dropSpot ? dropHandle(scale, place({ x: dropSpot.x * scale, y: (dropSpot.y + Math.min(quarterStyle.drop, floorThickness! + 4)) * scale })) : undefined)}
         onPickPlace={(place) => pickPiece(testMapPiece(map, place.x, place.y))}
         onScroll={(left, top) => { scroll.current = { left, top }; remember({ left, top }) }}
         onStroke={() => undefined}
         onZoomArea={(area) => { if (area) setZoomTo('area', area); else setZoomTo(typeof zoom === 'number' ? (zoom === 4 ? 4 : zoom * 2 as 2 | 4) : 1) }}
         onArea={(width, height) => setSpace((now) => now.width === width && now.height === height ? now : { width, height })} />
-      {view === 'map' && !wipe && !thickCompare ? <span className="tm-tag tm-tag-right">{after}</span> : null}
+      {view === 'map' && !wipe && !thickCompare ? <span className="tm-tag tm-tag-right" data-avoid="">{after}</span> : null}
       {view === 'piece' && picked !== null ? <span className="tm-tag tm-tag-left">쓰인 자리 {places.length}곳 · {quarter ? '쿼터뷰는 안쪽 모양만 · 붓 없음' : brushing ? '칠하는 대로 보임' : '붓을 골라 칠하기'}</span> : null}
+      {view === 'map' ? handleTags : null}
       {workWindow}
       {confirmWindow}
     </div>

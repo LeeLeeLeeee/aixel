@@ -58,3 +58,4 @@
 .fxs-settings .pill { padding-inline: 6px; }
 .fxs-settings .fxs-scene { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; align-items: start; }
 .fxs-settings .fxs-scene > p { grid-column: 1 / -1; }
+.fxs-strip-cut[aria-pressed='true'] img { outline: 2px solid #ffa65a; outline-offset: -2px; }

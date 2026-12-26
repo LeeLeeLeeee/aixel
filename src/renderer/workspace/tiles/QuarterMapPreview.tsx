@@ -12,12 +12,21 @@ type Props = {
   sky?: string
   /** W83 qmap: what map this is (예시 맵), said on the picture. */
   label?: string
+  /** Drawn over the picture: its width and height in map pixels and the screen px one of them takes. */
+  over?: (width: number, height: number, perPx: number) => React.ReactNode
 }
 
-export function QuarterMapPreview({ map, tileSize, pieces, floorThickness, style, sky, label }: Props): React.JSX.Element {
+export function QuarterMapPreview({ map, tileSize, pieces, floorThickness, style, sky, label, over }: Props): React.JSX.Element {
   const picture = useRef<HTMLCanvasElement>(null)
   const before = useRef<HTMLCanvasElement>(null)
   const [wipe, setWipe] = useState(35)
+  const box = useRef<HTMLDivElement>(null)
+  const [shown, setShown] = useState(0)
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setShown(entry.contentRect.width))
+    observer.observe(box.current!)
+    return () => observer.disconnect()
+  }, [])
   const { width, height } = testMapPixels(map, tileSize, true)
   const top = useMemo(() => {
     const canvas = document.createElement('canvas')
@@ -40,7 +49,7 @@ export function QuarterMapPreview({ map, tileSize, pieces, floorThickness, style
   }, [top, withSides])
 
   return <div className="es-quarter-preview">
-    <div className="es-quarter-map" style={{ backgroundColor: sky,
+    <div ref={box} className="es-quarter-map" data-picture="" style={{ backgroundColor: sky,
       width: `min(calc(100cqw - 32px), calc((100cqh - 32px) * ${withSides.width / withSides.height}))` }}>
       <canvas ref={picture} role="img" aria-label="쿼터뷰 시험 맵" width={withSides.width} height={withSides.height}
         style={floorThickness ? { clipPath: `inset(0 0 0 ${wipe}%)` } : undefined} />
@@ -57,6 +66,7 @@ export function QuarterMapPreview({ map, tileSize, pieces, floorThickness, style
           aria-label={`밀어 보기 · 두께 0 px ↔ 게임 두께 ${floorThickness} px`}
           onChange={(event) => setWipe(Number(event.target.value))} />
       </> : null}
+      {shown ? over?.(withSides.width, withSides.height, shown / withSides.width) : null}
     </div>
   </div>
 }

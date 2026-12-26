@@ -130,7 +130,7 @@ test('W87: 프레임 이펙트에서 바닥을 바꾸고 한 컷씩 넘기며 �
           [item.getAttribute('aria-label'), item.getBoundingClientRect().width]))).toEqual([
           ['재생', 40], ['이전 컷', 36], ['다음 컷', 36], ['재생 속도', 60], ['반복', 40]])
         expect(await page.locator('.wt-end').getByRole('button').evaluateAll((items) => items.map((item) => item.getAttribute('aria-label'))))
-          .toEqual(['앞 컷 겹치기', '뒤 컷 겹치기', '+ 레이어', '+ 컷', '컷 수 바꾸기'])
+          .toEqual(['앞 컷 겹치기', '뒤 컷 겹치기', '+ 레이어', '+ 컷'])
         await button('재생').focus()
         for (const name of ['이전 컷', '다음 컷']) {
           await page.keyboard.press('Tab')
@@ -233,7 +233,7 @@ test('W87: 프레임 이펙트에서 바닥을 바꾸고 한 컷씩 넘기며 �
         expect(await places()).toEqual(before)
 
         for (const name of ['연필', '지우개', '+ 레이어', '+ 컷', '되돌리기']) await expect(button(name)).toHaveAttribute('aria-disabled', 'true')
-        await expect(button('컷 수 바꾸기')).toBeDisabled()
+        await expect(button('컷 수 바꾸기')).toHaveAttribute('aria-disabled', 'true')
         await expect(page.locator('.ws-tools [aria-pressed="true"]')).toHaveCount(0)
         await expect(page.locator('.ed-hit')).toHaveCount(0)
         await expect(page.locator('.wt-cut-handle')).toHaveCount(0)

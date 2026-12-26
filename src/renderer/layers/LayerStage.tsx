@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { drawLayerAt, type Rgba, type SampleSources } from '../../shared/layered/sample'
 import type { LayeredDoc, PropLayeredStageView } from '../../shared/layered/types'
 import { stageBox } from './layerModel'
 import type { LayerMove } from './useLayerMove'
 
 export type LayerFloor = 'tile' | 'black'
+
+/** Where the canvas's cell (0, 0) is drawn on the stage, in px of the stage (`width` × `height`). */
+export interface StagePlace { width: number; height: number; x: number; y: number; scale: number }
 
 /** One picture set drawn on the stage: a document and its decoded pictures. */
 export interface StageSide {
@@ -84,7 +87,7 @@ function drawSide(ctx: CanvasRenderingContext2D, side: StageSide, t: number, sol
  * M37 합친 미리 보기: the layered prop on a map floor at play time t. The stage keeps one size for a document (the canvas
  * plus room around it), so playing, picking, solo or comparing never move anything. Layers outside the canvas show too.
  */
-export function LayerStage({ side, view, t, solo = null, floor, maxHeight, compare = null, label, move = null }: {
+export function LayerStage({ side, view, t, solo = null, floor, maxHeight, compare = null, label, move = null, handles }: {
   side: StageSide
   view: Pick<PropLayeredStageView, 'tileSize' | 'view' | 'footprint'>
   t: number
@@ -95,6 +98,8 @@ export function LayerStage({ side, view, t, solo = null, floor, maxHeight, compa
   label: string
   /** M49: drag the picked layer and ←→↑↓ while the stage has focus. */
   move?: LayerMove | null
+  /** W232: what is dragged on the picture. */
+  handles?: (place: StagePlace) => ReactNode
 }): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
   const holder = useRef<HTMLDivElement>(null)
@@ -152,6 +157,7 @@ export function LayerStage({ side, view, t, solo = null, floor, maxHeight, compa
         onKeyDown: move.keyDown, onKeyUp: move.keyUp, onBlur: move.flush
       } : {})}>
       <canvas ref={ref} width={width} height={height} role="img" aria-label={label} data-testid="layer-stage" data-scale={scale} />
+      {handles?.({ width: maxWidth, height: maxHeight, x: (maxWidth - width) / 2 + box.left * scale, y: (maxHeight - height) / 2 + box.top * scale, scale })}
     </div>
   )
 }

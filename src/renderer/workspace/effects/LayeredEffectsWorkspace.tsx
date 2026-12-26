@@ -13,7 +13,7 @@ import { EffectSendDialog } from '../../effects/EffectSendDialog'
 import { EffectStageHost } from '../../effects/EffectStage'
 import { ValueFields, ValueNumber } from '../../effects/ValueFields'
 import { stageEffectOf, useCastMs, usePreview } from '../../layers/EffectLayerStage'
-import { addEffectLayer, duplicateEffectLayer, setAnchor, setBehind, setPlay, stepLayer } from '../../layers/effectLayerModel'
+import { addEffectLayer, duplicateEffectLayer, setPlay, stepLayer } from '../../layers/effectLayerModel'
 import { KIND_LABELS, removeLayer, renameLayer, setLayerBody, setLayerFields, toggleHidden, type Edit } from '../../layers/layerModel'
 import { useLayerPictures } from '../../layers/useLayerPictures'
 import { WorkspaceFrame } from '../WorkspaceFrame'
@@ -22,13 +22,14 @@ import type { TimelineCommand, TimelineRow } from '../timeline/types'
 import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
 import { EffectPixelCanvas } from './EffectPixelCanvas'
 import { EffectSwatches } from './EffectSwatches'
-import { partOf, useDraft, useShown, type Draft } from './draft'
+import { useDraft, useShown, type Draft } from './draft'
+import { HandleTags } from './HandleTags'
+import { InnerDetails, useInnerValue } from './InnerValue'
 import { LayerHandles } from './LayerHandles'
-import { CAST_ROW, hasLoopLane, lastsAt, layerRowOrder, patchLayer, projectLayerTime, reorderEffectLayers, resizedPreview, shownLife, type LayerSize } from './layerHandleModel'
+import { CAST_ROW, hasLoopLane, lastsAt, layerRowOrder, projectLayerTime, reorderEffectLayers, resizedPreview, shownLife, type LayerSize } from './layerHandleModel'
 import { LoopLane } from './LoopLane'
 import { RowOrder } from './RowOrder'
-import { ValueCurves } from './ValueCurves'
-import { ValueHandleNumbers, ValueHandles } from './ValueHandles'
+import { ValueHandles } from './ValueHandles'
 import { timeScale } from './valueTime'
 import './d4.css'
 
@@ -170,18 +171,7 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
   const sizes = useDraft<LayerSize>(busy, ({ id, width, height }) => {
     if (hash) void change(() => window.aixelStages.resizeLayerPicture(target, hash, id, { mode: 'scale', width, height }))
   })
-  const [innerId, setInnerId] = useState<string | null>(null)
-  const innerLayer = body?.kind === 'values' ? body.layers.find(({ id }) => id === innerId) : undefined
-  const inner = useMemo(() => {
-    if (!layer || !innerLayer) return null
-    const valuesOf = (whole: LayeredDoc): EffectLayer[] => {
-      const body = whole.layers.find(({ id }) => id === layer.id)?.body
-      return body?.kind === 'values' ? body.layers : []
-    }
-    return { layer: innerLayer, draft: partOf<LayeredDoc, EffectLayer>(draft, doc, (whole) => valuesOf(whole).find(({ id }) => id === innerLayer.id) ?? null,
-      (whole, value) => patchLayer(whole, layer.id, (item) => item.body.kind === 'values'
-        ? { ...item, body: { ...item.body, layers: item.body.layers.map((old) => old.id === value.id ? value : old) } } : item), layer.name) }
-  }, [draft, doc, layer, innerLayer])
+  const { inner, innerId, setInnerId } = useInnerValue(draft, doc, layer)
 
   function seek(ms: number): void {
     setPlaying(false)
@@ -233,7 +223,8 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
       intervals: [{ id, startMs: play?.delayMs ?? 0, durationMs: shownLife(item, castMs), edit: play ? {
         move: true, end: loopMs > 0, endKeyStepMs: loopMs || undefined,
         project: (handle, deltaMs) => projectLayerTime({ ...item, play }, castMs, pxPerMs, handle, deltaMs)
-      } : undefined }] }
+      } : undefined }],
+      track: id === layer?.id && play ? <BarTags key={id} layer={{ ...item, play }} doc={doc} castMs={castMs} draft={draft} disabled={locked} /> : undefined }
     if (id !== layer?.id || !lane) return [row]
     return [row, { id: `lane/${id}`, name: '한 바퀴', note: `${Math.round(baseLoopMs(item.body) / item.speed)}ms`,
       track: <LoopLane key={id} draft={draft} doc={doc} layerId={id} cut={cut} pxPerMs={pxPerMs} disabled={locked} onCut={pickCut} /> }]
@@ -384,11 +375,7 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
       </div> : null}
       {layer && inner ? <InnerDetails key={`${layer.id}/${inner.layer.id}`} {...inner} palettes={sources.palettes ?? {}} disabled={!!writable}
         onChange={(next, reason) => body?.kind === 'values' && edit(setLayerBody(doc, layer.id, { ...body, layers: body.layers.map((item) => item.id === next.id ? next : item) }, reason))} /> : null}
-      {layer && !inner ? <LayerDetails key={layer.id} draft={draft} sizes={sizes} layer={layer} doc={doc} castMs={castMs} disabled={!!writable} edit={edit}
-        onResize={(width, height) => {
-          if (hash) void change(() => window.aixelStages.resizeLayerPicture(target, hash, layer.id, { mode: 'scale', width, height }))
-        }} /> : null}
-      {inner ? null : <AnchorNumbers draft={draft} doc={doc} disabled={!!writable} edit={edit} />}
+      {layer && !inner ? <LayerDetails key={layer.id} draft={draft} layer={layer} doc={doc} castMs={castMs} disabled={!!writable} edit={edit} /> : null}
       {inPaint && canPaint && part !== 'mask' ? <EffectSwatches colors={palette} color={color}
         onColor={(next) => { setInk(next); setErase(false) }} /> : null}
     </div>}
@@ -412,29 +399,6 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
   </WorkspaceFrame>
 }
 
-function InnerDetails({ layer, draft, palettes, disabled, onChange }: {
-  layer: EffectLayer; draft: Draft<EffectLayer>; palettes: NonNullable<SampleSources['palettes']>; disabled: boolean
-  onChange: (next: EffectLayer, reason: string) => void
-}): React.JSX.Element {
-  return <section className="d4-details-group" aria-label="고른 값 레이어">
-    <h3>{STYLE_LABEL[layer.style]}</h3>
-    <ValueHandleNumbers draft={draft} layer={layer} disabled={disabled} onChange={onChange} />
-    <ValueCurves draft={draft} layer={layer} palettes={palettes} disabled={disabled} onChange={onChange} />
-  </section>
-}
-
-function AnchorNumbers({ draft, doc: saved, disabled, edit }: {
-  draft: Draft<LayeredDoc>; doc: LayeredDoc; disabled: boolean; edit: (edit: Edit) => void
-}): React.JSX.Element {
-  const anchor = useShown(draft, saved).anchor ?? { x: 0, y: 0 }
-  return <section className="d4-details-group" aria-label="이펙트 기준점">
-    <fieldset disabled={disabled} className="d4-detail-fields">
-      {(['x', 'y'] as const).map((axis) => <ValueNumber key={axis} label={`기준점 ${axis.toUpperCase()}`} value={anchor[axis]} {...LIMITS.position} step={1} slider={false}
-        onValue={(value) => edit(setAnchor(saved, { ...anchor, [axis]: Math.round(value) }))} />)}
-    </fieldset>
-  </section>
-}
-
 function Choices<T extends string>({ label, value, options, disabled, onPick }: {
   label: string; value: T; options: readonly (readonly [T, string])[]; disabled: boolean; onPick: (value: T) => void
 }): React.JSX.Element {
@@ -443,75 +407,54 @@ function Choices<T extends string>({ label, value, options, disabled, onPick }: 
       onClick={() => { if (key !== value) onPick(key) }}>{name}</button>)}</div>
 }
 
-function LayerDetails({ draft, sizes, layer: saved, doc, castMs, disabled, edit, onResize }: {
-  draft: Draft<LayeredDoc>; sizes: Draft<LayerSize>; layer: LoopLayer; doc: LayeredDoc; castMs: number; disabled: boolean
-  edit: (edit: Edit) => void; onResize: (width: number, height: number) => void
+/** 그림이나 시간줄에 자리가 없는 값과 고르는 값. 나머지는 손잡이와 막대에서 바꿉니다. */
+function LayerDetails({ draft, layer: saved, doc, castMs, disabled, edit }: {
+  draft: Draft<LayeredDoc>; layer: LoopLayer; doc: LayeredDoc; castMs: number; disabled: boolean; edit: (edit: Edit) => void
 }): React.JSX.Element {
   const layer = useShown(draft, doc).layers.find(({ id }) => id === saved.id) ?? saved
-  const size = useShown<LayerSize | null>(sizes as Draft<LayerSize | null>, null)
   const { body, id, play } = layer
-  const looped = body.kind !== 'still' && play?.lasts !== 'once'
   const number = (label: string, unit: string | undefined, value: number, limits: { min: number; max: number }, save: (value: number) => Edit) =>
     <ValueNumber key={label} label={label} unit={unit} value={value} min={limits.min} max={limits.max} step={1} slider={false} onValue={(next) => edit(save(Math.round(next)))} />
-  const duration = Math.ceil(effectLayerLife(layer, castMs))
   const updatePlay = (patch: Partial<NonNullable<LoopLayer['play']>>, reason: string) => edit(setPlay(doc, id, patch, reason))
-  const fixed = typeof play?.lasts === 'object' ? play.lasts.ms : undefined
+  const lane = hasLoopLane(layer)
   return <section className="d4-details-group" aria-label="고른 레이어 설정">
     <h3>{layer.name}</h3>
     <fieldset disabled={disabled} className="d4-detail-fields">
-      {play ? <label>놓는 곳 <select className="input input-sm" value={play.behind ? 'behind' : 'front'}
-        onChange={(event) => edit(setBehind(doc, id, event.target.value === 'behind'))}>
-        <option value="front">캐릭터 앞</option><option value="behind">캐릭터 뒤</option>
-      </select></label> : null}
-      {(['x', 'y'] as const).map((axis) => <ValueNumber key={axis} label={`위치 ${axis.toUpperCase()}`} value={layer[axis]}
-        {...LIMITS.position} step={1} slider={false}
-        onValue={(value) => edit(setLayerFields(doc, id, { [axis]: Math.round(value) }, '레이어 위치 바꾸기'))} />)}
-      <ValueNumber label="레이어 배율" unit="%" value={Math.round((layer.scale ?? 1) * 100)}
-        min={LIMITS.scale.min * 100} max={LIMITS.scale.max * 100} step={1} slider={false}
-        onValue={(value) => edit(setLayerFields(doc, id, { scale: Math.round(value) / 100 }, '레이어 배율 바꾸기'))} />
-      {body.kind !== 'still' ? <ValueNumber label="재생 배속" unit="배" value={layer.speed} min={0.5} max={2} step={0.1} slider={false}
+      {!lane && body.kind !== 'still' ? <ValueNumber label="재생 배속" unit="배" value={layer.speed} {...LIMITS.speed} step={0.1} slider={false}
         onValue={(speed) => edit(setLayerFields(doc, id, { speed }, '재생 속도 바꾸기'))} /> : null}
-      {play ? <>
-        <ValueNumber label="시작 지연" unit="ms" value={play.delayMs} {...LIMITS.delayMs} step={1} slider={false}
-          onValue={(delayMs) => updatePlay({ delayMs: Math.round(delayMs) }, '시작 지연 바꾸기')} />
-        <ValueNumber label="길이" unit="ms" value={fixed ?? duration} {...LIMITS.lastsMs} step={1} slider={false}
-          onValue={(ms) => updatePlay({ lasts: { ms: Math.round(ms) } }, '재생 시간 바꾸기')} />
-        <label>반복 <select className="input input-sm" value={fixed === undefined ? String(play.lasts) : 'fixed'}
-          onChange={(event) => {
-            const value = event.target.value
-            const ms = Math.max(LIMITS.lastsMs.min, Math.min(LIMITS.lastsMs.max, duration))
-            updatePlay({ lasts: value === 'once' || value === 'cast' ? value : { ms } }, '재생 시간 바꾸기')
-          }}>
-          <option value="once">한 번</option><option value="cast">시전 동안</option><option value="fixed">정한 시간</option>
-        </select></label>
-      </> : null}
-      {looped ? number('시작 어긋남', 'ms', Math.round(layer.phaseMs), { min: 0, max: Math.max(Math.round(layer.phaseMs), Math.ceil(baseLoopMs(body)) - 1) },
+      {!lane && body.kind === 'frames' && play?.lasts !== 'once' ? number('시작 어긋남', 'ms', Math.round(layer.phaseMs), { min: 0, max: Math.max(Math.round(layer.phaseMs), Math.ceil(baseLoopMs(body)) - 1) },
         (phaseMs) => setLayerFields(doc, id, { phaseMs }, '시작 어긋남 바꾸기')) : null}
-      {body.kind !== 'values' ? (['width', 'height'] as const).map((key) => {
-        const now = size?.id === id ? size : body
-        return <ValueNumber key={key} label={key === 'width' ? '너비' : '높이'} unit="px" value={now[key]} min={1} max={LIMITS.box} step={1} slider={false}
-          onValue={(value) => onResize(key === 'width' ? Math.round(value) : body.width, key === 'height' ? Math.round(value) : body.height)} />
-      }) : null}
-      {body.kind === 'scroll' ? <>
-        {number('흐름 속도', '픽셀/초', body.pxPerSec, LIMITS.pxPerSec, (pxPerSec) => setLayerBody(doc, id, { ...body, pxPerSec }, '흐름 속도 바꾸기'))}
-        {number('무늬 가로', 'px', body.patternWidth, LIMITS.pattern, (patternWidth) => setLayerBody(doc, id, { ...body, patternWidth }, '무늬 가로 바꾸기'))}
-        {number('무늬 세로', 'px', body.patternHeight, LIMITS.pattern, (patternHeight) => setLayerBody(doc, id, { ...body, patternHeight }, '무늬 세로 바꾸기'))}
-      </> : null}
-      {body.kind === 'frames' ? body.cuts.map((cut, index) => number(`컷 ${index + 1} 시간`, 'ms', cut.durationMs, { min: LIMITS.durationMin, max: LIMITS.durationMax },
-        (durationMs) => setLayerBody(doc, id, { ...body, cuts: body.cuts.map((item, i) => i === index ? { ...item, durationMs } : item) }, `컷 ${index + 1} 시간 바꾸기`))) : null}
       {body.kind === 'values' ? <>
-        {number('뿜는 간격', 'ms', body.everyMs, LIMITS.everyMs, (everyMs) => setLayerBody(doc, id, { ...body, everyMs }, '뿜는 간격 바꾸기'))}
+        {lane ? null : number('뿜는 간격', 'ms', body.everyMs, LIMITS.everyMs, (everyMs) => setLayerBody(doc, id, { ...body, everyMs }, '뿜는 간격 바꾸기'))}
         {number('변형 수', undefined, body.variants, LIMITS.variants, (variants) => setLayerBody(doc, id, { ...body, variants }, '변형 수 바꾸기'))}
         {number('시드', undefined, body.seed, { min: 0, max: Math.max(9999, body.seed) }, (seed) => setLayerBody(doc, id, { ...body, seed }, '시드 바꾸기'))}
       </> : null}
     </fieldset>
-    {body.kind === 'scroll' ? <Choices label="흐름 방향" value={body.direction} disabled={disabled} options={[['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→']]}
-      onPick={(direction) => edit(setLayerBody(doc, id, { ...body, direction }, '흐름 방향 바꾸기'))} /> : null}
+    {play ? <Choices label="반복" value={typeof play.lasts === 'object' ? 'fixed' : play.lasts} disabled={disabled} options={[['once', '한 번'], ['cast', '시전 동안'], ['fixed', '정한 시간']]}
+      onPick={(value) => updatePlay({ lasts: value === 'fixed' ? { ms: Math.max(LIMITS.lastsMs.min, Math.min(LIMITS.lastsMs.max, Math.ceil(effectLayerLife(layer, castMs)))) } : value }, '재생 시간 바꾸기')} /> : null}
     <Choices label="혼합" value={layer.blend} disabled={disabled} options={[['normal', '보통'], ['add', '더하기']]}
       onPick={(blend) => edit(setLayerFields(doc, id, { blend }, '혼합 바꾸기'))} />
     {play ? <Choices label="따라가기" value={play.follow} disabled={disabled} options={[['world', '제자리'], ['anchor', '붙는 곳']]}
       onPick={(follow) => updatePlay({ follow }, '붙는 곳 따라가기')} /> : null}
   </section>
+}
+
+/** 고른 레이어의 막대: 시작 지연과 길이를 눌러 적습니다. */
+function BarTags({ layer, doc, castMs, draft, disabled }: {
+  layer: LoopLayer & { play: NonNullable<LoopLayer['play']> }; doc: LayeredDoc; castMs: number; draft: Draft<LayeredDoc>; disabled: boolean
+}): React.JSX.Element {
+  const save = (patch: Partial<typeof layer.play>, reason: string): void => {
+    const from = draft.from(doc)
+    if (!from) return
+    draft.show(setPlay(from, layer.id, patch, reason).doc)
+    draft.drop(reason)
+  }
+  const { delayMs, lasts } = layer.play
+  return <HandleTags track of={layer.id} disabled={disabled} tags={[{ key: 'bar', label: '', numbers: [
+    { name: '시작 지연', unit: 'ms', value: delayMs, ...LIMITS.delayMs, save: (value) => save({ delayMs: Math.round(value) }, '시작 지연 바꾸기') },
+    { name: '길이', unit: 'ms', value: typeof lasts === 'object' ? lasts.ms : Math.ceil(effectLayerLife(layer, castMs)), ...LIMITS.lastsMs,
+      save: (value) => save({ lasts: { ms: Math.round(value) } }, '재생 시간 바꾸기') }
+  ] }]} />
 }
 
 function LayerMenu({ layer, view, disabled, edit, onClose }: {
@@ -533,8 +476,8 @@ function LayerMenu({ layer, view, disabled, edit, onClose }: {
         edit(setLayerBody({ ...doc, layers: doc.layers.map((item) => item.id === id ? { ...item, phaseMs: 0 } : item) }, id, next, '레이어 종류 바꾸기'))
       }}>{kinds.map((kind) => <option key={kind} value={kind}>{KIND_LABELS[kind]}</option>)}</select></label>
       {body.kind === 'values' ? body.layers.map((value) => <details key={value.id}><summary>값 편집</summary>
-        <ValueFields layer={value} palettes={{ game: palette }} onChange={(next, reason) => edit(setLayerBody(doc, id,
-          { ...body, layers: body.layers.map((item) => item.id === next.id ? next : item) }, reason))} />
+        {(['color', 'curves', 'follow'] as const).map((part) => <ValueFields key={part} part={part} layer={value} palettes={{ game: palette }} onChange={(next, reason) => edit(setLayerBody(doc, id,
+          { ...body, layers: body.layers.map((item) => item.id === next.id ? next : item) }, reason))} />)}
       </details>) : null}
       <div className="d4-inline">
         <button type="button" className="ws-btn" onClick={() => edit(stepLayer(doc, id, -1))}>위로</button>

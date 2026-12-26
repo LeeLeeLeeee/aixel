@@ -29,9 +29,7 @@ import { sameCut, ValueTouchCanvas } from './ValueTouchCanvas'
 import './d4.css'
 
 const ADD_LABELS: Partial<Record<StartShape, string>> = { ring: '고리', sparks: '불티', dust: '연기', orb: '빛 번짐' }
-const PARTS: { id: ValueFieldsPart; label: string }[] = [
-  { id: 'numbers', label: '수치' }, { id: 'color', label: '색' }, { id: 'curves', label: '곡선' }, { id: 'place', label: '위치' }
-]
+const PARTS: { id: ValueFieldsPart; label: string }[] = [{ id: 'color', label: '색' }, { id: 'curves', label: '곡선' }]
 const touchName = (id: string): string => `touch/${id}`
 
 /** The stage with the picked layer's handles. A drag draws this again, not the whole screen. */
@@ -65,7 +63,7 @@ export function ValueEffectsWorkspace(p: {
   const { view, selected, layers, busy } = p
   const { document, palettes, hash, touchStatuses } = view
   const [panel, setPanel] = useState<'add' | 'values' | 'candidates' | 'scene' | null>(null)
-  const [part, setPart] = useState<ValueFieldsPart>('numbers')
+  const [part, setPart] = useState<ValueFieldsPart>('color')
   const draft = useDraft<EffectLayer>(busy, p.onLayer)
   const [pickedMs, setPickedMs] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -319,7 +317,7 @@ export function ValueEffectsWorkspace(p: {
         colorCheck={colorCheck && sameCut(colorCheck.key, key) ? colorCheck.count : 0}
         color={mode === 'erase' ? null : color} busy={busy} act={p.onTouch} onCancel={() => setFrom(null)} />
       : <ValueStage root={p.target.root} assetId={p.target.assetId} draft={draft} layer={selected} saved={workingEffect} effectOf={effectOf}
-        still={pickedMs === null && !cutId && !playing} disabled={false} handles={!!selected && !selected.hidden && !playing && showingCompare === 'off'}
+        still={pickedMs === null && !cutId && !playing} disabled={false} handles={!!selected && !playing && showingCompare === 'off'}
         compare={p.compare} preview={gamePreview ?? undefined} onPreview={savePreview}
         workspace={{ time: playback.sceneMs, settings: { open: panel === 'scene', toggle: () => openPanel('scene') },
           comparison: { mode: showingCompare, position: divider, opacity: compareOpacity, onPosition: setDivider } }} />}
@@ -373,8 +371,8 @@ export function ValueEffectsWorkspace(p: {
         onColor={(next) => { setInk(next); setMode('brush') }} custom /> : null}
       {selected ? <section className="d4-details-group" aria-label="고른 값 레이어">
         <h3>{STYLE_LABEL[selected.style]}</h3>
-        {panel === 'values' ? null : <ValueHandleNumbers key={selected.id} draft={draft} layer={selected} disabled={busy} onChange={p.onLayer} />}
-        <button type="button" className="ws-btn" disabled={selected.hidden}
+        <ValueHandleNumbers key={selected.id} draft={draft} layer={selected} disabled={busy} onChange={p.onLayer} />
+        <button type="button" className="ws-btn"
           onClick={() => { setPlaying(false); setPanel(null); showComparison('off') }}>위치 확인</button>
         <LayerChoices layer={selected} disabled={busy} onChange={p.onLayer} />
       </section> : null}
@@ -412,7 +410,7 @@ export function ValueEffectsWorkspace(p: {
 }
 
 /** 끌 자리가 없는 값: 한 번 눌러 고릅니다. */
-function LayerChoices({ layer, disabled, onChange }: {
+export function LayerChoices({ layer, disabled, onChange }: {
   layer: EffectLayer; disabled: boolean; onChange: (next: EffectLayer, reason: string) => void
 }): React.JSX.Element {
   const choice = (label: string, pressed: boolean, next: EffectLayer, reason: string) =>

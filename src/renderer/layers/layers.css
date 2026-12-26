@@ -32,7 +32,7 @@
 .layer-actions-name { flex: 0 0 100%; font-size: 11px; color: #a3a3a3; overflow-wrap: anywhere; }
 
 .layer-center { min-width: 0; }
-.layer-stage { width: 100%; display: flex; align-items: center; justify-content: center; background: #000; border-radius: 6px; overflow: hidden; flex: none; }
+.layer-stage { position: relative; width: 100%; display: flex; align-items: center; justify-content: center; background: #000; border-radius: 6px; overflow: hidden; flex: none; }
 .layer-stage canvas { image-rendering: pixelated; }
 .side-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 28px; }
 .layer-time { flex: 1; min-width: 80px; accent-color: #f08a5d; }
@@ -166,3 +166,10 @@
 .value-curve-grid input[type=number]::-webkit-inner-spin-button, .value-curve-grid input[type=number]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 
 .side-fog { margin: 0; }
+
+/* W232 그림과 반복 막대에서 바로 끌기. */
+.repeat-bar-direct .repeat-grid { max-height: 190px; }
+.repeat-loop { position: relative; height: 46px; }
+.repeat-loop-name { font-size: 12px; color: #a3a3a3; padding-left: 12px; }
+.layer-controls { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.layer-controls > .side-row:first-child { flex: 1 1 300px; }

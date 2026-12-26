@@ -127,6 +127,20 @@ export function baseWeightsProblem(weights: readonly number[], variants: number)
   return weights.reduce((a, b) => a + b, 0) === 100 ? null : '비율의 합이 100%가 되게 해 주세요.'
 }
 
+/** 변형 하나의 비율을 바꾼 비율들. 바뀐 만큼을 다음 변형부터 차례로, 모자라면 앞의 변형에서 나눠 합 100%를 지킵니다. */
+export function baseWeightsShared(weights: readonly number[], variant: number, value: number): number[] {
+  const next = [...weights]
+  let owed = value - weights[variant]
+  next[variant] = value
+  const others = weights.map((_, i) => i).filter((i) => i !== variant).sort((a, b) => Number(a < variant) - Number(b < variant) || (a < variant ? b - a : a - b))
+  for (const i of others) {
+    const given = Math.min(next[i], owed)
+    next[i] -= given
+    owed -= given
+  }
+  return next
+}
+
 /** Pins to a variant the material has now (the ones drawn and counted). */
 export function basePinCount(map: BaseMapState): number {
   return Object.values(map.pins).filter((v) => v < map.weights.length).length

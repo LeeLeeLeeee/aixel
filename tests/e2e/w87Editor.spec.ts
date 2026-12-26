@@ -80,7 +80,6 @@ test('W87 소품 레이어 그림에서 그린 픽셀 넣기, 버리기, 되돌�
     const editor = page.locator('.ws').filter({ has: apply }).last()
     const open = async () => {
       await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
-      await page.getByRole('tab', { name: '움직임' }).click()
       await parentEditor.getByRole('button', { name: '직접 그리기', exact: true }).click()
       await expect(apply).toBeVisible()
     }

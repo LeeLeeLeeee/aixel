@@ -97,7 +97,17 @@ test('W83 E4c: 게임 두께 6px의 양쪽 옆면, 설정 복원, 두께 0px의 
 
     await page.getByRole('slider', { name: slider.left }).press('PageUp')
     for (let i = 0; i < 5; i++) await page.getByRole('slider', { name: slider.right }).press('ArrowLeft')
-    for (let i = 0; i < 2; i++) await page.getByRole('slider', { name: slider.drop }).press('ArrowLeft')
+    // 덮개 내림 is dragged on the front face itself, at the map's own scale.
+    const drop = page.getByRole('button', { name: slider.drop, exact: true })
+    const at = (await drop.boundingBox())!
+    const perPx = (await map.boundingBox())!.height / (await map.evaluate((canvas: HTMLCanvasElement) => canvas.height))
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2 - perPx, { steps: 3 })
+    await expect(page.locator('[data-tag="drop"]')).toContainText('2 px')
+    await page.mouse.up()
+    await expect.poll(async () => (await storedSides())?.drop).toBe(2)
+    await drop.press('ArrowUp')
     await expect(source).toHaveValue('material')
     await source.selectOption('color')
     await page.getByLabel('옆면 색', { exact: true }).fill(values.color)
@@ -116,7 +126,8 @@ test('W83 E4c: 게임 두께 6px의 양쪽 옆면, 설정 복원, 두께 0px의 
 
     await app?.close()
     page = await open()
-    for (const key of ['left', 'right', 'drop'] as const) {
+    await expect(page.getByRole('button', { name: `${slider.drop} 직접 적기` })).toHaveText(`${values.drop} px`)
+    for (const key of ['left', 'right'] as const) {
       await expect(page.getByRole('slider', { name: slider[key] })).toHaveAttribute('aria-valuenow', String(values[key]))
     }
     await expect(page.getByLabel('옆면 색', { exact: true })).toHaveValue(values.color)

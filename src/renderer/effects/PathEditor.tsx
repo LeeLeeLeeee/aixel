@@ -11,6 +11,7 @@ import type { EffectSetSummary } from '../../shared/effectSets'
 import type { StageCharacter, StageMotion } from '../../shared/effectStage'
 import { LibraryEditorFrame } from '../library/LibraryEditorFrame'
 import { DragHandle, type HandleDrag } from '../workspace/effects/DragHandle'
+import { TagInput } from '../workspace/effects/HandleTags'
 import {
   canPullEnd, clampShapePoint, headAt, isTimed, motionCutAt, movePoint, nearestPoint, nearestSize, newWork, PATH_USE_WORDS, pathEndAt, pathLength, pullEnd, resizeWork,
   retimeWork, reverseWork, SHAPE_SIZES, stampPoint, stampTime, startCutAt, timingLine, workFromPath, workToDraft, type DrawMethod, type PathWork
@@ -151,7 +152,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const [held, setHeld] = useState<{ x: number; y: number; text: string } | null>(null)
   const nudging = useRef<PathWork | null>(null)
   const pressing = useRef<{ pointerId: number; x: number; y: number; press: Press } | null>(null)
-  const retiming = useRef<{ pointerId: number; before: PathWork; latest: PathWork } | null>(null)
+  const [typingTime, setTypingTime] = useState(false)
 
   const readMotion = useMemo<LoadMotion>(() => {
     const requests = new Map<string, ReturnType<LoadMotion>>()
@@ -204,29 +205,6 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     if (!next) return
     setHistory({ past: [...history.past, work], future: history.future.slice(1) })
     setWorkState({ ...next, name: work.name, meaning: work.meaning })
-  }
-
-  const changeDuration = (duration: number): void => {
-    const gesture = retiming.current
-    const before = gesture?.before ?? work
-    const lengthBefore = pathLength(before.points)
-    // A loaded length can fall between ticks of the native range input.
-    if (duration === Math.max(20, Math.round(lengthBefore / 10) * 10)) {
-      if (gesture) {
-        gesture.latest = before
-        setWork(before, false)
-      }
-      return
-    }
-    const next = retimeWork(before, duration)
-    if (gesture) gesture.latest = next
-    setWork(next, !gesture)
-  }
-  const finishRetiming = (pointerId: number): void => {
-    const gesture = retiming.current
-    if (!gesture || gesture.pointerId !== pointerId) return
-    retiming.current = null
-    if (gesture.latest !== gesture.before) recordWork(gesture.before)
   }
 
   // 열 경로와 바탕 목록.
@@ -425,7 +403,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     const index = work.points.findIndex((point) => point.tMs === timeToStamp)
     return index >= 0 && nearestPoint([work.points[index]], at, reach) !== null ? index : null
   }
-  const tips = timed && work.use === 'weaponTip' && tip?.ok ? tip.tips.flatMap((item) => {
+  const tips = timed && (work.use === 'weaponTip' || method === 'tip') && tip?.ok ? tip.tips.flatMap((item) => {
     const at = headAt(item.points, shownT)
     return at ? [{ ...item, ...toScreen(at) }] : []
   }) : []
@@ -568,11 +546,6 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const endAt = toScreen(endCell)
   const firstAt = toScreen(work.points[0] ?? { x: 0, y: 0 })
   const clippedText = (count: number): string => count ? `경로 점 ${count}개를 테두리로 옮김` : ''
-  const resizeShape = (size: number): void => {
-    const resized = resizeWork(work, size)
-    setWork(resized.work)
-    setMessage(clippedText(resized.clipped))
-  }
   const followTip = (boneId = tipBone): void => {
     if (!tip?.ok) return
     const found = tip.tips.find((x) => x.boneId === boneId) ?? tip.tips[0]
@@ -753,17 +726,9 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
                   aria-pressed={method === m} disabled={(m === 'tip' && !tip?.ok) || busy}
                   onClick={() => m === 'tip' ? followTip() : setMethod(m)}>{label}</button>
               })}
-              {timed && tip?.ok ? <label className="path-field">
-                <select className="input input-sm" aria-label="따라갈 관절 끝" value={tipBone} onChange={(event) => setTipBone(event.target.value)}>
-                  {tip.tips.map(({ boneId, label }) => <option key={boneId} value={boneId}>{label}</option>)}
-                </select>
-              </label> : null}
               {timed && tipWhy ? <span className="hint" role="status">{tipWhy}</span> : null}
               {!timed ? <>
-                <label className="path-inline">캔버스 <select className="input input-sm" value={work.canvas.width}
-                  onChange={(event) => resizeShape(Number(event.target.value))}>
-                  {SHAPE_SIZES.map((n) => <option key={n} value={n}>{`${n}×${n}px`}</option>)}
-                </select></label>
+                <span className="hint" data-testid="path-size">캔버스 {work.canvas.width}×{work.canvas.height}px</span>
                 <Pills label="선" values={['open', 'closed'] as const} value={work.closed ? 'closed' : 'open'} words={(v) => v === 'open' ? '열린 선' : '닫힌 선'}
                   onPick={(v) => setWork({ ...work, closed: v === 'closed' })} />
               </> : null}
@@ -858,7 +823,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
                       }}
                       nudge={(dx, dy, big) => nudge((before, now) =>
                         retimeWork(before, Math.max(20, Math.min(10_000, pathLength(now.points) + (dx || -dy) * (big ? 80 : 10)))))}
-                      settle={settle} />
+                      onKey={(key) => { if (key === 'Enter') setTypingTime(true); return key === 'Enter' }} settle={settle} />
                   </> : null}
                 </div>
                 <span aria-hidden="true">시각</span>
@@ -869,6 +834,10 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
                     onChange={(event) => { setPlaying(false); setT(event.currentTarget.valueAsNumber) }} />
                 </div>
               </div>
+              {length ? <span className="path-inline">재생 시간 {typingTime
+                ? <TagInput label="재생 시간 ms" number={{ value: length, min: 20, max: 10_000, save: (ms) => { setPlaying(false); setWork(retimeWork(work, ms)) } }}
+                  done={() => setTypingTime(false)} />
+                : <button type="button" className="btn btn-sm" aria-label="재생 시간 직접 적기" disabled={busy || work.points.length < 2} onClick={() => setTypingTime(true)}>{length}ms</button>}</span> : null}
               <span className="mono path-where" data-testid="path-where">{where}</span>
             </div> : null}
             <p className="hint why-slot path-timing" data-testid="path-timing">{timed ? motionWhy || timingLine(durations, work.startCut, length) : where}</p>
@@ -881,20 +850,6 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
                   <Pills label="속도" values={SPEEDS} value={speed} words={(v) => `${v}×`} onPick={setSpeed} />
                   <label className="path-inline">밑바탕 투명도 · {under}%
                     <input type="range" aria-label="밑바탕 투명도" min={0} max={100} value={under} onChange={(event) => setUnder(event.currentTarget.valueAsNumber)} />
-                  </label>
-                  <label className="path-inline">재생 시간 · {length}ms
-                    <input type="range" aria-label="재생 시간" min={20}
-                      max={Math.max(2000, pathLength(retiming.current?.before.points ?? work.points) * 2)}
-                      step={10} value={length || 20} disabled={work.points.length < 2}
-                      onPointerDown={(event) => {
-                        if (event.button !== 0 || retiming.current) return
-                        retiming.current = { pointerId: event.pointerId, before: work, latest: work }
-                        event.currentTarget.setPointerCapture(event.pointerId)
-                      }}
-                      onPointerUp={(event) => finishRetiming(event.pointerId)}
-                      onPointerCancel={(event) => finishRetiming(event.pointerId)}
-                      onLostPointerCapture={(event) => finishRetiming(event.pointerId)}
-                      onChange={(event) => changeDuration(event.currentTarget.valueAsNumber)} />
                   </label>
                 </> : null}
                 <button type="button" className="btn btn-sm" disabled={work.points.length < 2} onClick={() => setWork(reverseWork(work))}>그린 순서 뒤집기</button>

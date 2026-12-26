@@ -139,7 +139,7 @@ export function StrokeTimes({ layer, slider, onChange }: {
 }
 
 /** M49: one part of the fields, for the layer editor's narrow column (no sliders, no size strip). Absent: all of them. */
-export type ValueFieldsPart = 'numbers' | 'color' | 'curves' | 'place'
+export type ValueFieldsPart = 'numbers' | 'color' | 'curves' | 'place' | 'follow'
 
 export function ValueFields({ layer, palettes, seed, onChange, part }: {
   layer: EffectLayer; palettes: EffectPalettes; seed?: number; onChange: (layer: EffectLayer, reason: string) => void
@@ -228,8 +228,8 @@ export function ValueFields({ layer, palettes, seed, onChange, part }: {
         <ValueNumber key={key} label={label} unit={unit} step={step} value={layer[key]} slider={slider}
           min={Math.min(min, layer[key])} max={Math.max(max, layer[key])}
           onValue={(value) => onChange({ ...layer, [key]: value }, `${label} 바꾸기`)} />)}
-    </div>
-    <div className="value-row">
+    </div></> : null}
+    {show('place') || part === 'follow' ? <div className="value-row">
       <label>따라가기 <select className="input" value={layer.follow}
         onChange={(event) => onChange({ ...layer, follow: event.target.value === 'anchor' ? 'anchor' : 'world' }, '따라가기 바꾸기')}>
         <option value="world">제자리</option><option value="anchor">붙은 곳</option>
@@ -238,6 +238,6 @@ export function ValueFields({ layer, palettes, seed, onChange, part }: {
         onChange={(event) => onChange({ ...layer, order: event.target.value === 'behind' ? -1 : 0 }, '앞뒤 바꾸기')}>
         <option value="front">앞</option><option value="behind">뒤</option>
       </select></label>
-    </div></> : null}
+    </div> : null}
   </section>
 }

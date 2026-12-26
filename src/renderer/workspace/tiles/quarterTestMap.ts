@@ -1,6 +1,6 @@
 import { edgePiecePixels, type EdgePaint } from '../../../shared/tileEdgeShape'
 import { paintQuarterSides, type QuarterSides } from '../../../shared/quarterSides'
-import { testMapPiece, type TestMapCells } from '../../../shared/tileTestMap'
+import { quarterMapPoint, testMapPiece, type TestMapCells } from '../../../shared/tileTestMap'
 
 type MapTop = { width: number; height: number; data: Uint8ClampedArray }
 
@@ -17,6 +17,21 @@ const sample = [
 
 export const quarterTestMap: TestMapCells = {
   cols: sample[0].length, rows: sample.length, cells: sample.join('')
+}
+
+/** Where the right front face starts, nearest the middle of the map's right front side (map pixels). */
+export function quarterEdgeSpot(map: TestMapCells, tileSize: number, lowerEmpty: boolean): { x: number; y: number } | null {
+  const solid = (x: number, y: number): boolean => x < map.cols && (!lowerEmpty || map.cells[y * map.cols + x] === '1')
+  const middle = quarterMapPoint(map.cols, map.rows / 2, map.rows, tileSize)
+  let best: { x: number; y: number } | null = null
+  let least = Infinity
+  for (let y = 0; y < map.rows; y++) for (let x = 0; x < map.cols; x++) {
+    if (!solid(x, y) || solid(x + 1, y)) continue
+    const at = quarterMapPoint(x + 1, y + 0.5, map.rows, tileSize)
+    const far = Math.hypot(at.x - middle.x, at.y - middle.y)
+    if (far < least) { least = far; best = at }
+  }
+  return best
 }
 
 /** Shift each 16-piece diamond to the corner of four game cells, as in the room renderer. */

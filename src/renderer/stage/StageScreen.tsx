@@ -2433,7 +2433,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             </>}
             {waiting && !paintRefine && <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void discard()}>버리기</button>}
             {gamePicker}</>
-    const plainCanvas = <div className="f3-stage-canvas">{propLayers ? <LayersStage target={target} stage={stage} view={propLayers}
+    const plainCanvas = <div className="f3-stage-canvas">{propLayers ? <LayersStage direct target={target} stage={stage} view={propLayers}
             seenHash={draftHash ?? null} busy={p.busy} onApply={(reply) => p.applyStage(reply, stage.def.id)}
             onEditPaint={openEditor} onEditBase={() => openEditor()} />
             : poseStage && firstRun && !going && !waiting ? <div className="pose-start">{poseHint}{quickPoses}</div> : picture}</div>

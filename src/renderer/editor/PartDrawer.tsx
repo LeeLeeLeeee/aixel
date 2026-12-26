@@ -3,6 +3,7 @@ import type { Point } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorTarget, EditorView } from '../../shared/editor'
 import { nearestPaletteColor } from '../../shared/layered/color'
 import { partPicture, type Part } from '../../shared/partDrawer'
+import type { HandleTag } from '../workspace/effects/HandleTags'
 
 interface Placing {
   part: Part
@@ -76,6 +77,12 @@ export function usePartDrawer({ target, view, ground, checked, act, setNote }: {
 
   return {
     isOpen: parts !== null, placing: placing !== null, preview, load, close,
+    frame: placing ? { x: placing.x, y: placing.y, width: placing.part.width, height: placing.part.height } : null,
+    tags: !view || !placing ? [] : [{ key: 'part', label: '부품', numbers: [
+      { name: '가로', value: placing.x, min: -placing.part.width, max: view.width, save: (x) => change({ x: Math.round(x) }) },
+      { name: '세로', value: placing.y, min: -placing.part.height, max: view.height, save: (y) => change({ y: Math.round(y) }) }
+    ] }] satisfies HandleTag[],
+    moveTo: (x: number, y: number) => change({ x, y }),
     back: () => placing ? setPlacing(null) : close(),
     nudge: (dx: number, dy: number) => setPlacing((now) => now && { ...now, x: now.x + dx, y: now.y + dy }),
     drag: (kind: 'down' | 'move' | 'up', cell: Point): void => {
@@ -96,20 +103,16 @@ export function usePartDrawer({ target, view, ground, checked, act, setNote }: {
         </button>
         <button type="button" className="ws-btn ws-btn-quiet" aria-label={`${part.name} 지우기`} onClick={() => void remove(part)}>지우기</button>
       </li>)}</ul> : <p>레이어나 묶음 메뉴의 「부품으로 저장」으로 넣어 두면 다른 에셋에서도 꺼내 씁니다.</p> : <>
-        {count > 1 ? <label>그림
-          <select className="ws-input" value={placing.picture} onChange={(e) => change({ picture: e.target.value === 'each' ? 'each' : Number(e.target.value) })}>
-            <option value="each">컷마다 차례로</option>
-            {placing.part.layers[0].cuts.map((_, i) => <option key={i} value={i}>{i + 1}번 그림</option>)}
-          </select></label> : null}
+        {count > 1 ? <div className="ed-parts-pictures" role="group" aria-label="그림">
+          <button type="button" className="ws-btn" aria-pressed={placing.picture === 'each'} onClick={() => change({ picture: 'each' })}>컷마다 차례로</button>
+          {placing.part.layers[0].cuts.map((_, i) => <button key={i} type="button" className="ws-btn" aria-label={`${i + 1}번 그림`} title={`${i + 1}번 그림`}
+            aria-pressed={placing.picture === i} onClick={() => change({ picture: i })}><PartThumb part={placing.part} cut={i} /></button>)}
+        </div> : null}
         {view.frames.length > 1 ? <div className="wa-seg ed-cut-scope" role="group" aria-label="넣을 컷">
           <button type="button" aria-pressed={!placing.wide || !checked.length} onClick={() => change({ wide: false })}>이 컷만</button>
           <button type="button" aria-pressed={placing.wide && checked.length > 0} disabled={!checked.length} title={checked.length ? undefined : '시간표에서 컷에 표시하기 먼저'}
             onClick={() => change({ wide: true })}>고른 컷{checked.length ? ` ${checked.length}` : ''}</button>
         </div> : null}
-        <div className="ed-parts-row">
-          <label>가로 <input className="ws-input" type="number" step={1} value={placing.x} onChange={(e) => change({ x: Math.round(Number(e.target.value)) })} /></label>
-          <label>세로 <input className="ws-input" type="number" step={1} value={placing.y} onChange={(e) => change({ y: Math.round(Number(e.target.value)) })} /></label>
-        </div>
         <p>그림에서 끌거나 화살표로 옮기기</p>
         {missing.length ? <div className="ed-parts-colors">
           <span>팔레트에 없는 색 {missing.length} {missing.slice(0, 10).map((color) => <i key={color} style={{ background: color }} />)}</span>

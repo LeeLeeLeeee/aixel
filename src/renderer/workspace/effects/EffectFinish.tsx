@@ -3,9 +3,9 @@ import type { StageMotion } from '../../../shared/effectStage'
 import type { KindFinish } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
 import { loadImage, pixels } from '../../common/images'
-import { ValueNumber } from '../../effects/ValueFields'
 import { clamp, DragHandle } from '../../scene/DragHandle'
 import { EffectPreviewCanvas } from './EffectWorkspaceCanvas'
+import { HandleTags } from './HandleTags'
 import '../assets/stageWorkspace.css'
 import '../assets/finishDirect.css'
 import './effectFinish.css'
@@ -37,23 +37,28 @@ export function EffectFinishCanvas({ preview, finish, locked, character, charact
   const position: CSSProperties = { left: (flip ? width - at.x : at.x) * zoom, top: at.y * zoom }
   // The click surface is beside the handle, not around it: letting go after Esc is not a click on the picture.
   const mark = <>
-    <div className="fxf-mark" style={locked ? undefined : { cursor: 'crosshair' }} onClick={(event) => {
+    <div data-picture className="fxf-mark" style={locked ? undefined : { cursor: 'crosshair' }} onClick={(event) => {
       if (locked) return
       const bounds = event.currentTarget.getBoundingClientRect()
       const x = (event.clientX - bounds.left) / zoom
       place(move(flip ? width - x : x, (event.clientY - bounds.top) / zoom))
     }} />
     {drag ? <><i className="fxf-guide fxf-guide-x" style={{ top: position.top }} /><i className="fxf-guide fxf-guide-y" style={{ left: position.left }} /></> : null}
-    <DragHandle className="f3-handle f3-mark-anchor fxf-anchor" aria-label="기준점 끌기" title="기준점" style={position} aria-disabled={locked}
+    <DragHandle data-handle="anchor" className="f3-handle f3-mark-anchor fxf-anchor" aria-label="기준점 끌기" title="기준점" style={position} aria-disabled={locked}
       start={() => locked ? null : (dx, dy, commit, keyboard) => {
         const scale = keyboard ? 1 : 1 / zoom
         const next = move(finish.anchor.x + (flip ? -dx : dx) * scale, finish.anchor.y + dy * scale)
         if (commit) place(next, keyboard)
         else setDrag({ base: finish, at: next })
-      }} cancel={() => setDrag(null)}>+<span className="fd-tag">기준점 {at.x}, {at.y}</span></DragHandle>
+      }} cancel={() => setDrag(null)}>+</DragHandle>
   </>
-  return <EffectPreviewCanvas {...preview} mark={mark} beside={character
-    ? <HitPreview character={character} name={characterName} src={current.preview} width={width} height={height} anchor={at} flip={flip} /> : null} />
+  return <EffectPreviewCanvas {...preview} mark={mark} beside={<>
+    {character ? <HitPreview character={character} name={characterName} src={current.preview} width={width} height={height} anchor={at} flip={flip} /> : null}
+    <HandleTags of="anchor" first={['anchor']} held={drag ? 'anchor' : null} disabled={locked} tags={[{ key: 'anchor', label: '기준점', numbers: [
+      { name: 'X', value: at.x, min: 0, max: width, save: (x) => place({ ...at, x: Math.round(x) }) },
+      { name: 'Y', value: at.y, min: 0, max: height, save: (y) => place({ ...at, y: Math.round(y) }) }
+    ] }]} />
+  </>} />
 }
 
 function HitPreview({ character, name, src, width, height, anchor, flip }: {
@@ -81,7 +86,7 @@ function HitPreview({ character, name, src, width, height, anchor, flip }: {
   const tall = Math.max(character.height, hit.y - anchor.y + height) - above
   const zoom = Math.max(1, Math.floor(Math.min(HIT_BOX / wide, HIT_BOX / tall)))
   const percent = (value: number, of: number): string => `${100 * value / of}%`
-  return <figure className="fxf-hit" aria-label="맞은 자리에서 보기">
+  return <figure data-avoid className="fxf-hit" aria-label="맞은 자리에서 보기">
     <div className="fxf-hit-box" style={{ width: HIT_BOX, height: HIT_BOX, transform: flip ? 'scaleX(-1)' : undefined }}>
     <div className="fxf-person" style={{ width: character.width * zoom, height: character.height * zoom,
       left: (HIT_BOX - wide * zoom) / 2 - left * zoom, top: (HIT_BOX - tall * zoom) / 2 - above * zoom }}>
@@ -97,18 +102,9 @@ function HitPreview({ character, name, src, width, height, anchor, flip }: {
   </figure>
 }
 
-export function EffectFinishFields({ width, height, finish, locked, onFinish }: {
-  width: number; height: number; finish: EffectFinishValue; locked: boolean; onFinish: (next: EffectFinishValue) => void
-}): React.JSX.Element {
-  const { anchor, loop } = finish
+export function EffectFinishFields({ width, height, loop }: { width: number; height: number; loop: boolean }): React.JSX.Element {
   return <section className="f3-kind-properties" aria-label="이펙트 속성">
-    <h2>기준점</h2>
-    <fieldset className="fd-fields" aria-label="기준점" disabled={locked}>
-      <ValueNumber label="x" value={anchor.x} min={0} max={width} step={1} slider={false}
-        onValue={(x) => onFinish({ ...finish, anchor: { ...anchor, x: Math.round(x) } })} />
-      <ValueNumber label="y" value={anchor.y} min={0} max={height} step={1} slider={false}
-        onValue={(y) => onFinish({ ...finish, anchor: { ...anchor, y: Math.round(y) } })} />
-    </fieldset>
+    <h2>이펙트 속성</h2>
     <dl className="f3-properties-values">
       <div><dt>그림판 크기</dt><dd>{width}×{height}px</dd></div>
       <div><dt>반복</dt><dd>{loop ? '반복' : '한 번'}</dd></div>

@@ -11,11 +11,11 @@ export async function openNewAsset(page: Page): Promise<void> {
   await expect(screen).toBeVisible()
 }
 
-/** W112: 그림에서 부품을 골라 오른쪽 칸을 엽니다. 마우스로 누르는 것과 같은 일을 키보드로 합니다. */
+/** W112: 그림에서 부품을 골라 그 값을 적는 칸(오른쪽 칸이나 손잡이 곁)을 엽니다. 마우스로 누르는 것과 같은 일을 키보드로 합니다. */
 export async function openPart(page: Page, part: string): Promise<void> {
   await page.locator(`.new-stage [data-s="${part}"][tabindex="0"]`).first().focus()
   await page.keyboard.press('Enter')
-  await expect(page.locator('.new-stage-panel')).toBeVisible()
+  await expect(page.locator('.new-stage-panel, .new-beside').first()).toBeVisible()
 }
 
 /** 왼쪽 위 「픽셀 ▾」에서 그림 방식을, 「만드는 법 ▾」에서 이펙트를 만드는 법을 고릅니다. */

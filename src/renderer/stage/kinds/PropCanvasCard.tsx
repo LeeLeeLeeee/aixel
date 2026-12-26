@@ -84,7 +84,8 @@ export function PropCanvasCard(props: Props) {
   return <PropCanvasForm work={usePropCanvasSize(props)} />
 }
 
-export function PropCanvasForm({ work }: { work: PropCanvasWork }) {
+/** `numbers`: 칸 수를 적는 칸. 새 작업 화면은 그림판의 변에 바로 적습니다. */
+export function PropCanvasForm({ work, numbers = true }: { work: PropCanvasWork; numbers?: boolean }) {
   const { view, open, setOpen, form, set, side, setSide, busy, cut, error, plan, same, unavailable, stop, close, resize } = work
   const change = typeof plan === 'string' ? null : plan
   const rows = change ? change.to.height - change.from.height : 0
@@ -101,7 +102,7 @@ export function PropCanvasForm({ work }: { work: PropCanvasWork }) {
           <p className="hint why-slot">{unavailable ?? ''}</p>
         </>
       ) : <>
-        <div className="kind-field-row">
+        {numbers ? <div className="kind-field-row">
           <label className="kind-field"><span className="hint">가로 칸</span>
             <input className="input input-sm" type="number" min={1} max={8} value={form.cols} disabled={view.exitFrame || busy}
               onChange={(e) => set({ cols: e.target.value })} /></label>
@@ -111,7 +112,7 @@ export function PropCanvasForm({ work }: { work: PropCanvasWork }) {
           <label className="kind-field"><span className="hint">위쪽 여유</span>
             <input className="input input-sm" type="number" min={0} max={8} value={form.heightAllowance} disabled={busy}
               onChange={(e) => set({ heightAllowance: e.target.value })} /></label>
-        </div>
+        </div> : null}
         {view.exitFrame ? <p className="hint">문틀 바닥 1×1칸 고정</p> : null}
         {wider !== 0 ? (
           <label className="kind-field"><span className="hint">{wider > 0 ? '옆 칸을 늘릴 곳' : '옆 칸을 줄일 곳'}</span>

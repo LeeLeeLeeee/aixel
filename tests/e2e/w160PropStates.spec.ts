@@ -136,7 +136,8 @@ test('소품의 상태를 빈 자리에서 만들고 AI와 PNG로 그려 게임�
       await expect(page.getByRole('region', { name: '소품 속성' })).toBeVisible()
 
       // 05 confirmed again: 06 says so, and waits for the choice.
-      await page.getByRole('group', { name: '기준점' }).getByLabel('x').fill('15')
+      await page.getByRole('button', { name: '기준점 X 직접 적기' }).click()
+      await page.getByRole('spinbutton', { name: '기준점 X' }).fill('15')
       await page.keyboard.press('Enter')
       await button('2판으로 확정').click()
       await expect(page.locator('.ws-state')).toHaveText('2판 확정')
@@ -149,7 +150,7 @@ test('소품의 상태를 빈 자리에서 만들고 AI와 PNG로 그려 게임�
       })).toBeGreaterThan(0)
       await page.waitForTimeout(1000)
       await expect(page.locator('.ws-state')).toHaveText('2판 확정')
-      await expect(page.getByRole('group', { name: '기준점' }).getByLabel('x')).toHaveValue('15')
+      await expect(page.locator('.ws-info')).toContainText('기준점 15,')
       await looks.getByRole('button', { name: '열림' }).click()
       await expect(button('그대로 쓰기')).toBeVisible()
       await expect(button('새 판에서 다시')).toBeVisible()

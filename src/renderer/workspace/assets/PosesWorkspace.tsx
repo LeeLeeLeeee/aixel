@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } fr
 import { WEAPON_POSES, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, type KindFinish, type KindPanelView, type PoseCell, type WeaponPose } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
 import { loadImage, pixels } from '../../common/images'
-import { ValueNumber } from '../../effects/ValueFields'
+import { HandleTags, type HandleTag } from '../effects/HandleTags'
 import { clamp, DragHandle } from '../../scene/DragHandle'
 import type { FinishEditing } from '../../stage/kinds/KindCard'
 import { measurePose, tipZone, toPainted, type Painted } from './poseMeasure'
@@ -26,6 +26,15 @@ export function PosesWorkspace({ finish: saved, view, size, edit, ...frame }: Om
   const { value: finish, locked, undoWhy, change, undo } = useFinishQueue(saved, edit?.writes ?? null)
   const move = (pose: WeaponPose, which: Which, at: CellPoint | null, byKey = false): void =>
     change({ kind: 'poses', poses: { ...finish.poses, [pose]: { ...finish.poses[pose], [which]: at } } }, byKey)
+  const [drag, setDrag] = useState<{ key: string; at: CellPoint | null } | null>(null)
+  const tags = WEAPON_POSES.flatMap((pose) => POINTS.flatMap(([which, label]): HandleTag[] => {
+    const key = `${pose}.${which}`
+    const at = drag?.key === key ? drag.at : finish.poses[pose][which]
+    return at ? [{ key, label: `${WEAPON_POSE_LABELS[pose]} ${label}`, bare: true, numbers: [
+      { name: 'X', value: at.x, min: 0, max: size.width - 1, save: (x) => move(pose, which, { ...at, x: Math.round(x) }) },
+      { name: 'Y', value: at.y, min: 0, max: size.height - 1, save: (y) => move(pose, which, { ...at, y: Math.round(y) }) }
+    ] }] : []
+  }))
   const point = selected && finish.poses[selected.pose][selected.which]
   const placed = WEAPON_POSES.reduce((count, pose) => count + (finish.poses[pose].grip ? 1 : 0) + (finish.poses[pose].tip ? 1 : 0), 0)
   return <StageWorkspace {...frame} showCanvasBackground right="wide"
@@ -36,13 +45,7 @@ export function PosesWorkspace({ finish: saved, view, size, edit, ...frame }: Om
       {selected ? <fieldset key={`${selected.pose}.${selected.which}`} className="fd-fields" disabled={locked}
         aria-label={`${WEAPON_POSE_LABELS[selected.pose]} ${selected.which === 'grip' ? '잡는 점' : '끝점'}`}>
         <p>{WEAPON_POSE_LABELS[selected.pose]}<br /><strong>{selected.which === 'grip' ? '잡는 점' : '끝점'}</strong></p>
-        {point ? <>
-          <ValueNumber label="x" value={point.x} min={0} max={size.width - 1} step={1} slider={false}
-            onValue={(x) => move(selected.pose, selected.which, { ...point, x: Math.round(x) })} />
-          <ValueNumber label="y" value={point.y} min={0} max={size.height - 1} step={1} slider={false}
-            onValue={(y) => move(selected.pose, selected.which, { ...point, y: Math.round(y) })} />
-          <button type="button" className="ws-btn" onClick={() => move(selected.pose, selected.which, null)}>점 빼기</button>
-        </> : <p>점을 그림 위로 끌어 놓으세요.</p>}
+        {point ? <button type="button" className="ws-btn" onClick={() => move(selected.pose, selected.which, null)}>점 빼기</button> : <p>점을 그림 위로 끌어 놓으세요.</p>}
       </fieldset> : <dl className="f3-properties-values">
         <div><dt>그림판 크기</dt><dd>{size.width}×{size.height}px</dd></div>
         <div><dt>찍은 점</dt><dd>{placed}/{WEAPON_POSES.length * 2}</dd></div>
@@ -54,8 +57,10 @@ export function PosesWorkspace({ finish: saved, view, size, edit, ...frame }: Om
         const cell = finish.poses[pose]
         return <PoseCut key={pose} pose={pose} cell={cell} size={size} src={view.poseCuts?.find(({ id }) => id === cell.frameId)?.preview ?? null}
           iconLength={view.iconLength ?? null} selected={selected?.pose === pose ? selected.which : null} locked={locked}
-          onSelect={(which) => setSelected({ pose, which })} onMove={(which, at, byKey) => move(pose, which, at, byKey)} />
+          onSelect={(which) => setSelected({ pose, which })} onMove={(which, at, byKey) => move(pose, which, at, byKey)}
+          onDrag={(which, at) => setDrag(which ? { key: `${pose}.${which}`, at } : null)} />
       })}
+      <HandleTags of="poses" tags={tags} held={drag?.key} disabled={locked} />
     </div>} />
 }
 
@@ -71,7 +76,7 @@ function usePainted(src: string | null): Painted {
   return ({ x, y }) => !data || (x >= 0 && y >= 0 && x < data.width && y < data.height && data.data[(y * data.width + x) * 4 + 3] === 255)
 }
 
-function PoseCut({ pose, cell, size: { width, height }, src, iconLength, selected, locked, onSelect, onMove }: {
+function PoseCut({ pose, cell, size: { width, height }, src, iconLength, selected, locked, onSelect, onMove, onDrag }: {
   pose: WeaponPose
   cell: PoseCell
   size: { width: number; height: number }
@@ -81,11 +86,13 @@ function PoseCut({ pose, cell, size: { width, height }, src, iconLength, selecte
   locked: boolean
   onSelect: (which: Which) => void
   onMove: (which: Which, at: CellPoint, byKey?: boolean) => void
+  onDrag: (which: Which | null, at: CellPoint | null) => void
 }): React.JSX.Element {
   const picture = useRef<HTMLDivElement>(null)
   const alt = useRef(false)
   const painted = usePainted(src)
-  const [drag, setDrag] = useState<{ base: PoseCell; which: Which; at: CellPoint | null } | null>(null)
+  const [drag, put] = useState<{ base: PoseCell; which: Which; at: CellPoint | null } | null>(null)
+  const setDrag = (next: typeof drag): void => { put(next); onDrag(next?.which ?? null, next?.at ?? null) }
   const shown = drag?.base === cell ? { ...cell, [drag.which]: drag.at } : cell
   const angle = WEAPON_POSE_ANGLES[pose]
   const measured = measurePose(shown, angle, iconLength, painted)
@@ -117,7 +124,7 @@ function PoseCut({ pose, cell, size: { width, height }, src, iconLength, selecte
   const zone = selected && shown.grip && iconLength ? tipZone(shown.grip, angle, iconLength) : null
   return <figure className="fd-pose" aria-label={name} onPointerDownCapture={track} onPointerMoveCapture={track} onPointerUpCapture={track}>
     <figcaption>{name}</figcaption>
-    <div ref={picture} className="f3-picture fd-pose-picture" style={{ '--f3-w': width, '--f3-h': height } as CSSProperties}>
+    <div ref={picture} data-picture className="f3-picture fd-pose-picture" style={{ '--f3-w': width, '--f3-h': height } as CSSProperties}>
       {src ? <img src={src} alt={`${name} 자세`} draggable={false} style={selected && !locked ? { cursor: 'crosshair' } : undefined}
         onClick={(event) => {
           if (!selected || locked) return
@@ -132,12 +139,12 @@ function PoseCut({ pose, cell, size: { width, height }, src, iconLength, selecte
         const at = shown[which]
         const other = shown[which === 'grip' ? 'tip' : 'grip']
         const above = !!at && (other ? at.y < other.y || (at.y === other.y && which === 'tip') : at.y > height / 2)
-        return <DragHandle key={which} className={`f3-handle fd-point fd-${which}`} data-off={!at || undefined} data-on={selected === which || undefined} data-above={above || undefined}
+        return <DragHandle key={which} data-handle={`${pose}.${which}`} className={`f3-handle fd-point fd-${which}`} data-off={!at || undefined} data-on={selected === which || undefined} data-above={above || undefined}
           aria-label={`${name} · ${label} 끌기`} title={`${label} ${pointText(at)}`} aria-disabled={locked}
           style={at ? { left: `${100 * (at.x + 0.5) / width}%`, top: `${100 * (at.y + 0.5) / height}%` } : { left: `${index ? 75 : 25}%`, top: 'calc(100% + 100px)' }}
-          onFocus={() => onSelect(which)} start={start(which)} cancel={() => setDrag(null)}><span className="fd-tag">{label}</span></DragHandle>
+          onFocus={() => onSelect(which)} start={start(which)} cancel={() => setDrag(null)}><span data-avoid className="fd-tag">{label}</span></DragHandle>
       })}
-      <p className="fd-pose-state" data-bad={measured.problem ? '' : undefined}>
+      <p data-avoid className="fd-pose-state" data-bad={measured.problem ? '' : undefined}>
         <strong>{measured.problem ?? '맞음'}</strong><span>{measured.angle}</span><span>{measured.length}</span>
       </p>
     </div>

@@ -8,6 +8,7 @@ import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
+import { LAYERED_LIMITS } from '../../src/shared/layered/validate'
 import { newEffectLayer, TEMPLATES } from '../../src/shared/effects/params'
 import type { LayerBlob, LayeredDoc, LoopLayer } from '../../src/shared/layered/types'
 import type { Rgba } from '../../src/shared/layered/sample'
@@ -67,7 +68,7 @@ async function withLayers(run: (screen: Screen) => Promise<void>): Promise<void>
         if (release) await page.mouse.up()
       }
       /** 저장이 끝나 오른쪽 칸을 다시 쓸 수 있다. */
-      const settled = (): Promise<void> => expect(page.locator('.d4-details fieldset').first()).toBeEnabled()
+      const settled = (): Promise<void> => expect(page.getByRole('group', { name: '혼합' }).getByRole('button', { name: '보통' }).or(page.locator('.d4-details fieldset')).first()).toBeEnabled()
       const undo = async (): Promise<void> => { await expect(button('되돌리기')).toBeEnabled(); await button('되돌리기').click() }
       await run({ page, button, doc, drag, undo,
         layer: async (id) => (await doc()).layers.find((item) => item.id === id)!,
@@ -113,7 +114,7 @@ test('그림 위: 위치, 배율, 너비와 높이, 기준점, 흐름, 무늬 �
       const cell = (await canvas.boundingBox())!.width / 640 * 2
       // 가운데 36을 기준점 48로: 12칸, 1칸 모자라게 끌어도 붙는다.
       await drag(button('섬광 옮기기'), 11 * cell, 0, false)
-      await expect(page.locator('.d4-drag-tag')).toHaveText('위치 32, 20')
+      await expect(page.locator('.handle-tag')).toHaveText('위치X32Y20')
       await expect(page.locator('.d4-snap')).toHaveCount(1)
       expect(await picture()).not.toBe(before)
       if (shots) await page.screenshot({ path: join(shots, 'layer-drag-position.png') })
@@ -140,20 +141,54 @@ test('그림 위: 위치, 배율, 너비와 높이, 기준점, 흐름, 무늬 �
     const [, tall] = await changes(button('높이 손잡이'), [0, 28], size)
     expect([tall.width, tall.height > 24]).toEqual([32, true])
     await drag(button('너비 손잡이'), 28, 0, false)
-    await expect(page.getByRole('spinbutton', { name: '너비 px' })).not.toHaveValue('32')
+    await expect(button('너비 직접 적기')).not.toHaveText('32px')
     await page.keyboard.press('Escape')
     await page.mouse.up()
-    await expect(page.getByRole('spinbutton', { name: '너비 px' })).toHaveValue('32')
+    await expect(button('너비 직접 적기')).toHaveText('32px')
     expect(size(await doc())).toEqual({ width: 32, height: 24 })
 
     const [, anchor] = await changes(button('기준점 손잡이'), [35, -21], (doc) => doc.anchor!)
     expect([anchor.x > 48, anchor.y < 62]).toEqual([true, true])
-    const anchorX = page.getByRole('spinbutton', { name: '기준점 X' })
-    await anchorX.fill('50')
-    await anchorX.press('Enter')
-    await expect.poll(async () => (await doc()).anchor).toEqual({ x: 50, y: 62 })
-    await undo()
-    await expect.poll(async () => (await doc()).anchor).toEqual({ x: 48, y: 62 })
+    const number = (name: string) => page.getByRole('spinbutton', { name, exact: true })
+    await test.step('손잡이에서 Enter, 또는 숫자를 눌러 그 자리에서 적는다', async () => {
+      await button('기준점 손잡이').focus()
+      await page.keyboard.press('Enter')
+      await expect(number('기준점 X')).toBeFocused()
+      await number('기준점 X').fill('50')
+      await page.keyboard.press('Enter')
+      await expect.poll(async () => (await doc()).anchor).toEqual({ x: 50, y: 62 })
+      await expect(button('기준점 손잡이')).toBeFocused()
+      await undo()
+      await expect.poll(async () => (await doc()).anchor).toEqual({ x: 48, y: 62 })
+      await button('레이어 배율 손잡이').hover()
+      await button('레이어 배율 직접 적기').click()
+      await number('레이어 배율 %').fill('99999')
+      await page.keyboard.press('Escape')
+      expect((await layer('burst')).scale ?? 1).toBe(1)
+      await button('레이어 배율 직접 적기').click()
+      await number('레이어 배율 %').fill('99999')
+      await page.keyboard.press('Enter')
+      await expect.poll(async () => (await layer('burst')).scale).toBe(LAYERED_LIMITS.scale.max)
+      await undo()
+      await button('너비 손잡이').hover()
+      await button('너비 직접 적기').click()
+      await number('너비 px').fill('40')
+      await page.keyboard.press('Enter')
+      await expect.poll(async () => size(await doc())).toEqual({ width: 40, height: 24 })
+      await undo()
+      await expect.poll(async () => size(await doc())).toEqual({ width: 32, height: 24 })
+    })
+    await test.step('「끌 수 있는 곳」을 켜면 이름표가 모두 보이고, 서로와 그림을 덮지 않는다', async () => {
+      await expect(page.locator('.d4-handles .handle-tag')).toHaveCount(1)
+      await button('끌 수 있는 곳').click()
+      await expect(page.locator('.d4-handles .handle-tag')).toHaveCount(5)
+      const crossed = await page.evaluate(() => {
+        const boxes = Array.from(document.querySelectorAll('.d4-handles .handle-tag, .d4-handles [data-picture]')).map((node) => node.getBoundingClientRect())
+        return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)).length
+      })
+      expect(crossed).toBe(0)
+      await button('끌 수 있는 곳').click()
+    })
 
     await pick('기운 기둥')
     const flow = (doc: LayeredDoc) => { const { direction, pxPerSec } = bodyOf(at('pillar')(doc), 'scroll'); return { direction, pxPerSec } }
@@ -164,7 +199,16 @@ test('그림 위: 위치, 배율, 너비와 높이, 기준점, 흐름, 무늬 �
     const [, tile] = await changes(button('무늬 한 장 손잡이'), [21, 28], (doc) => { const { patternWidth, patternHeight } = bodyOf(at('pillar')(doc), 'scroll'); return [patternWidth, patternHeight] })
     expect([tile[0] > 16, tile[1] > 16]).toEqual([true, true])
     if (shots) await page.screenshot({ path: join(shots, 'layer-scroll.png') })
-    await page.getByRole('group', { name: '흐름 방향' }).getByRole('button', { name: '↓' }).click()
+    await button('흐름 방향과 속도 손잡이').hover()
+    await button('흐름 방향과 속도 직접 적기').click()
+    await number('흐름 방향과 속도 픽셀/초').fill('33')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => flow(await doc())).toEqual({ direction: 'up', pxPerSec: 33 })
+    // 흐르는 쪽의 옆을 거쳐 아래로.
+    await button('흐름 방향과 속도 손잡이').focus()
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(async () => flow(await doc()).direction).toBe('right')
+    await page.keyboard.press('ArrowDown')
     await expect.poll(async () => flow(await doc()).direction).toBe('down')
     await page.getByRole('group', { name: '혼합' }).getByRole('button', { name: '더하기' }).click()
     await expect.poll(async () => (await layer('pillar')).blend).toBe('add')
@@ -192,6 +236,8 @@ test('시간줄: 끝을 붙이면 반복이 바뀌고, 한 바퀴에서 컷 시�
     await expect.poll(lasts).toEqual({ ms: 960 })
     // 정한 시간이 한 바퀴와 같은 길이(320ms)여도, 끌어서 그 끝에 놓으면 한 번. 누르기만 하면 그대로.
     const length = page.getByRole('spinbutton', { name: '길이 ms' })
+    await slider('섬광 · 끝 끌기').focus()
+    await page.keyboard.press('Enter')
     await length.fill('320')
     await length.press('Enter')
     await expect.poll(lasts).toEqual({ ms: 320 })
@@ -229,6 +275,11 @@ test('시간줄: 끝을 붙이면 반복이 바뀌고, 한 바퀴에서 컷 시�
     await page.keyboard.press('ArrowRight')
     await expect.poll(async () => cuts(await doc())).toEqual([100, 80, 80, 80])
     if (shots) await page.screenshot({ path: join(shots, 'layer-loop.png') })
+    await page.keyboard.press('Enter')
+    await page.getByRole('spinbutton', { name: '컷 1 시간 ms' }).fill('85')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => cuts(await doc())).toEqual([85, 80, 80, 80])
+    await undo()
     await undo()
     await undo()
     await expect.poll(async () => cuts(await doc())).toEqual([80, 80, 80, 80])

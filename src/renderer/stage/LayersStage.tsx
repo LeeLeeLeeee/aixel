@@ -20,6 +20,8 @@ export interface LayersStageProps {
   onEditBase?: () => void
   /** Opens the 2D editor on a scratch stage holding one layer picture (M37f 직접 그리기). */
   onEditPaint?: (stageId: string) => void
+  /** W232: the prop's layers are changed on the picture. */
+  direct?: boolean
 }
 
 /** 「템플릿으로 저장」: this prop's layers, pictures left out, as my own template (`aixelPropTemplates.saveFrom`). */
@@ -54,7 +56,7 @@ function SaveTemplate({ target, effect }: { target: StageTarget; effect: boolean
 }
 
 /** M37 레이어 편집 단계: the layer editor (A3) saving each edit with `setLayered`. */
-export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEditBase, onEditPaint }: LayersStageProps): React.JSX.Element {
+export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEditBase, onEditPaint, direct }: LayersStageProps): React.JSX.Element {
   const [saving, setSaving] = useState(false)
   const why = !seenHash ? '작업본 없음' : saving || busy ? '저장 중' : null
   const save = (next: LayeredDoc, reason: string): void => {
@@ -86,7 +88,7 @@ export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEd
   }
   const undoButton = <button className="btn btn-sm" type="button" disabled={why !== null || !last} onClick={undo}
     title={why ?? (!last ? '되돌릴 편집 없음' : undefined)}>{last ? `되돌리기 · ${last}` : '되돌리기'}</button>
-  return <LayerEditor view={view} host={target} busy={why !== null} why={why ?? paintError} onChange={save} onEditBase={onEditBase}
+  return <LayerEditor direct={direct} view={view} host={target} busy={why !== null} why={why ?? paintError} onChange={save} onEditBase={onEditBase}
     onResize={resize} onPaint={onEditPaint ? paint : undefined} pickKey={target.assetId} actions={<>{undoButton}<SaveTemplate target={target} effect={view.kind === 'effect'} /></>}
     renderRequest={seenHash ? (layerId, close) => <LayerPictureRequests target={target} seenHash={seenHash} view={view} layerId={layerId} onClose={close}
       onApplied={(stage) => { onApply({ ok: true, stage, message: null }); close() }} /> : undefined} />

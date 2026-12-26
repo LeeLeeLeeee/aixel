@@ -53,7 +53,7 @@ const shot = async (page: Page, name: string): Promise<void> => {
   await page.waitForTimeout(400)
   await page.screenshot({ path: join(process.env.W154_SHOTS, `${name}.png`) })
 }
-const angles = (page: Page) => page.locator('.new-stage-panel input[type="number"], .new-stage-panel .new-numbers input').evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value))
+const angles = (page: Page) => page.locator('.new-beside input[type="number"]').evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value))
 
 test('캐릭터의 손을 끌면 팔 각도가 바뀌고, Esc는 끌기를 버리고, 되돌리기 한 번에 돌아온다', async () => {
   await screen(async (page) => {

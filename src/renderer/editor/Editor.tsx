@@ -50,6 +50,8 @@ import { drawnCanvas, hasChangedDrawnPose, MODEL_LAYER_ID } from './drawnCuts'
 import { partRangeView, partsAt, pointedOutline, RANGE_STRENGTH, strokeOwner } from './partRange'
 import type { CutEdit } from '../../core/methods/pixel/cutEdits'
 import { usePartDrawer } from './PartDrawer'
+import { MoveFrame } from './MoveFrame'
+import { HandleTags, type HandleTag } from '../workspace/effects/HandleTags'
 import { useCutSplit, type Split } from './CutSplit'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, numbered, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
@@ -319,7 +321,8 @@ export function Editor({
   const [partPopup, setPartPopup] = useState<'range' | 'shapes' | 'palette' | 'turn' | null>(null)
   const [hoverPart, setHoverPart] = useState<string | null>(null)
   const [focusPart, setFocusPart] = useState<string | null>(null)
-  const [frameMove, setFrameMove] = useState<{ frameId: string; hash: string } | null>(null)
+  const [frameMove, setFrameMove] = useState<{ frameId: string; hash: string; x: number; y: number } | null>(null)
+  const frameGrab = useRef<Point | null>(null)
   /** W81: a layer dialog of the edit menu (rename, view opacity). */
   const [wsLayerDialog, setWsLayerDialog] = useState<{ kind: 'rename' | 'opacity' | 'group' | 'part'; layerId: string; name: string } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
@@ -1318,10 +1321,12 @@ export function Editor({
         return
       }
       if (frameMove) {
-        if (e.key === 'Escape') {
-          setFrameMove(null)
-          e.preventDefault()
-        }
+        if (e.defaultPrevented) return
+        const by = typesText(e.target) || e.metaKey || e.ctrlKey ? undefined : JOINT_ARROWS[e.key]
+        if (by) setFrameMove({ ...frameMove, x: frameMove.x + (flip ? -by.x : by.x), y: frameMove.y + by.y })
+        else if (e.key === 'Escape') setFrameMove(null)
+        else return
+        e.preventDefault()
         return
       }
       if (e.defaultPrevented || e.altKey || layerExit || paintHold || putting || shortcutsOpen || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
@@ -1704,6 +1709,13 @@ export function Editor({
       if (kind === 'up') ignorePress.current = false
       return
     }
+    if (frameMove) {
+      if (kind === 'down') frameGrab.current = { x: cell.x - frameMove.x, y: cell.y - frameMove.y }
+      const from = frameGrab.current
+      if (from) setFrameMove({ ...frameMove, x: cell.x - from.x, y: cell.y - from.y })
+      if (kind === 'up') frameGrab.current = null
+      return
+    }
     if (drawer.placing) return drawer.drag(kind, cell)
     if (finishOpen || dither) {
       if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'} 닫기 먼저`, refused: true, scope: finishOpen ? 'finish' : 'dither' })
@@ -1816,8 +1828,34 @@ export function Editor({
     />
   ) : null
   // The split and the drawer lie where the small preview is, so it is put away while they are open.
-  const coversPreview = !fxPanel && (split !== null || drawer.isOpen)
-  const sidePanel = fxPanel ?? cutSplit.panel ?? drawer.panel
+  const coversPreview = !!frameMove || !fxPanel && (split !== null || drawer.isOpen)
+  // 「컷 전체 옮기기」: the cut's painted box, and the whole picture drawn where it would land.
+  const cutCells = !frameMove ? [] : composite.flatMap((color, i) => color ? [{ x: i % view.width, y: Math.floor(i / view.width), color }] : [])
+  const cutBox = !frameMove || !cutCells.length ? null : ((left: number, top: number) => ({
+    left, top, x: left + frameMove.x, y: top + frameMove.y,
+    width: Math.max(...cutCells.map(({ x }) => x)) + 1 - left, height: Math.max(...cutCells.map(({ y }) => y)) + 1 - top
+  }))(Math.min(...cutCells.map(({ x }) => x)), Math.min(...cutCells.map(({ y }) => y)))
+  const cutPreview: CanvasPreview | null = !frameMove ? null : { bright: true, cells: [
+    ...cutCells.map(({ x, y }) => ({ x, y, color: null })),
+    ...cutCells.map(({ x, y, color }) => ({ x: x + frameMove.x, y: y + frameMove.y, color })).filter(({ x, y }) => x >= 0 && y >= 0 && x < view.width && y < view.height)
+  ] }
+  const facing = flip ? -1 : 1
+  const moveTags: HandleTag[] = !frameMove ? drawer.tags : [{ key: 'cut', label: '컷 전체', numbers: [
+    { name: '가로', unit: 'px', value: frameMove.x * facing || 0, min: -view.width, max: view.width, save: (x) => setFrameMove({ ...frameMove, x: Math.round(x) * facing }) },
+    { name: '세로', unit: 'px', value: frameMove.y, min: -view.height, max: view.height, save: (y) => setFrameMove({ ...frameMove, y: Math.round(y) }) }
+  ] }]
+  const movePanel = !frameMove ? null : <section className="ed-parts" role="region" aria-label="컷 전체 옮기기">
+    <header><strong>컷 전체 옮기기</strong></header>
+    <p>그림에서 끌거나 화살표로 옮기기</p>
+    <div className="ed-parts-row">
+      <button type="button" className="ws-btn ws-btn-primary" disabled={!frameMove.x && !frameMove.y} onClick={() => {
+        act({ type: 'translateFrame', frameId: frameMove.frameId, dx: frameMove.x, dy: frameMove.y, expectedHash: frameMove.hash })
+        setFrameMove(null)
+      }}>옮기기</button>
+      <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setFrameMove(null)}>닫기</button>
+    </div>
+  </section>
+  const sidePanel = movePanel ?? fxPanel ?? cutSplit.panel ?? drawer.panel
   const selectedTool = fxPanel ? null : tool
   const swapPreview: CanvasPreview | null = swapView ? { cells: swapView.edits.map((c) => ({ x: c.x, y: c.y, color: c.after })) } : null
   const cutAt = cutIndexOf(view)
@@ -1898,7 +1936,7 @@ export function Editor({
                 paintSource={useUnderlay ? underlaySource : null}
                 onion={onionShown.length && !showUnderlay && !compare ? onionShown : null}
                 onionOpacity={onionShown.length && !showUnderlay && !compare ? onionOpacity : undefined}
-                preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? drawer.preview ?? swapPreview}
+                preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? cutPreview ?? drawer.preview ?? swapPreview}
                 inset={strideOn ? STRIDE_ROOM : undefined}
                 overlay={played || comparing ? strideOn && <span ref={pictureCorner} className="st-corner" /> : <>
                   {strideOn ? <span ref={pictureCorner} className="st-corner" /> : null}
@@ -1922,7 +1960,10 @@ export function Editor({
                     rig={rig} part={part} joined={joined(part)} bone={boneId} frameId={view.frameId} width={view.width} height={view.height}
                     zoom={zoom} flip={flip} act={act} drawnTurnOpacity={drawnPosePreview ? poseChangeOpacity : undefined}
                     onNote={(text) => setNote({ text, refused: false })} /> : null}
-                  {!guideTool && selection && !draggingArea && !selecting && !finishOpen && !dither && !filter && !split && !drawer.isOpen ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
+                  {frameMove && cutBox ? <MoveFrame name="cut" label="컷 전체 끌기" box={cutBox} zoom={zoom} flip={flip} width={view.width}
+                    onMove={(x, y) => setFrameMove({ ...frameMove, x: x - cutBox.left, y: y - cutBox.top })} /> : null}
+                  {!frameMove && drawer.frame ? <MoveFrame name="part" label="부품 끌기" box={drawer.frame} zoom={zoom} flip={flip} width={view.width} onMove={drawer.moveTo} /> : null}
+                  {!guideTool && selection && !draggingArea && !selecting && !finishOpen && !dither && !filter && !split && !drawer.isOpen && !frameMove ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
                   {!guideTool && rig && rigLayers ? <RigLayers parts={shownRig?.parts ?? rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
                     blocked={draggingArea || selecting || !!pop || finishOpen || shortcutsOpen} pinned={wsSpread}
                     onSelect={(id) => { setPartId(id); setActiveId(rig.layerId) }}
@@ -2139,8 +2180,8 @@ export function Editor({
     { id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' },
     ...(isMotionStage(target.stageId ?? '') ? [{
       id: 'translate-frame', label: '컷 전체 옮기기',
-      disabledWhy: playing ? '재생을 멈춰 주세요' : confirmingDraft || editingLocked.current ? '진행 중인 편집을 마쳐 주세요' : null,
-      run: () => setFrameMove({ frameId: view.frameId, hash: view.docHash })
+      disabledWhy: comparing ? '비교 끄기 먼저' : playing ? '재생을 멈춰 주세요' : confirmingDraft || editingLocked.current ? '진행 중인 편집을 마쳐 주세요' : null,
+      run: () => setFrameMove({ frameId: view.frameId, hash: view.docHash, x: 0, y: 0 })
     }] : []),
     ...rigCommands,
     ...(partStage ? [] : layerPaint ? layerCommands.filter(({ id }) => id === 'layer-fx') : group ? groupCommands : layerCommands),
@@ -2650,7 +2691,8 @@ export function Editor({
             onHover={setHoverPart}
             setMessage={(text) => setNote(text ? { text, refused: false } : null)} />
         </section> : null}
-        {sidePanel ? <div className="ws-side-pop">{sidePanel}</div> : null}
+        {sidePanel ? <div data-avoid className="ws-side-pop">{sidePanel}</div> : null}
+        {moveTags.length && !comparing ? <HandleTags key={moveTags[0].key} of={moveTags[0].numbers.map(({ value }) => value).join()} tags={moveTags} first={[moveTags[0].key]} disabled={false} /> : null}
         {guideTool && !fence.kind && (!character || bodyWork) && !comparing ? <div className="ed-ws-guide ws-pop">
           {guideProblemCells?.length ? <span role="status">받을 부위 없는 픽셀 {guideProblemCells.length}</span> : null}
           <GuidePanel guides={guides} locked={!guideEnabled || !guides.available || guides.saving} />
@@ -2783,21 +2825,6 @@ export function Editor({
           setWsTagEdit(null)
         }} /> : null}
       {shortcutsOpen ? <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')} onClose={() => setShortcutsOpen(false)} /> : null}
-      {frameMove && <div className="ws-dialog" role="dialog" aria-modal="true" aria-label="컷 전체 옮기기">
-        <form className="ws-dialog-row" onSubmit={e => {
-          e.preventDefault()
-          const data = new FormData(e.currentTarget)
-          const dx = Number(data.get('x')) * (flip ? -1 : 1)
-          const dy = Number(data.get('y'))
-          act({ type: 'translateFrame', frameId: frameMove.frameId, dx, dy, expectedHash: frameMove.hash })
-          setFrameMove(null)
-        }}>
-          <label>가로 이동 (px) <input className="ws-input" name="x" type="number" step={1} defaultValue={0} required /></label>
-          <label>세로 이동 (px) <input className="ws-input" name="y" type="number" step={1} defaultValue={0} required autoFocus /></label>
-          <button type="submit" className="ws-btn">옮기기</button>
-          <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setFrameMove(null)}>닫기</button>
-        </form>
-      </div>}
       {layerMenu ? <LayerMenu at={layerMenu} items={group ? groupCommands : layerCommands.filter(({ id }) => id.startsWith('layer-') && id !== 'layer-fx')} close={() => setLayerMenu(null)} /> : null}
       {wsLayerDialog && dialogGroup ? <div className="ws-dialog" role="dialog" aria-label="묶음 이름 바꾸기">
         <form onSubmit={(e) => {

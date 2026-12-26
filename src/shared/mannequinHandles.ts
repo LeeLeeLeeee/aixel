@@ -3,7 +3,8 @@
  * template's ranges, so a drag stops at the end), and a changed fit becomes the value edits the core checks again.
  */
 import { bodyPlanFor } from './bodyPlan'
-import { fitToBox, posedModel, screenBounds } from './mannequinModel'
+import { Vector3 } from 'three'
+import { angleFrame, cameraFor, fitToBox, posedModel, screenBounds, type PosedModel } from './mannequinModel'
 import {
   JOINT_SHIFT, ROOT_LABEL, ROOT_MOVE, numberText, partDef, poseKeys, poseValueProblem, rootAngles,
   type BodyValueDef, type MannequinEdit, type MannequinFit, type MannequinPose, type PartDef, type Vec3
@@ -96,6 +97,59 @@ export function ringValue(fit: MannequinFit, part: string | null, name: string, 
   const stepped = snap ? Math.round(raw / 5) * 5 : Math.round(raw)
   const value = Math.min(angle.max, Math.max(angle.min, stepped))
   return { rest: { ...fit.rest, [key]: value }, stopped: value !== stepped ? poseValueProblem(template, key, stepped) : null }
+}
+
+/** How squarely an axis must face the viewer (cosine) for its turn to read as one on the screen. */
+const FACING = 0.3
+
+export interface ScreenTurn {
+  /** Where the limb points on the screen once the value has changed by `by`: degrees clockwise from up. */
+  at: (by: number) => number
+  /** Which way it turns as the value grows: 1 clockwise. */
+  way: 1 | -1
+}
+
+/**
+ * W232: how one angle shows on the screen, or null when its turn does not read as one from this view: the axis lies
+ * across the view, or the limb runs along the axis so its end does not go round. Neither depends on the angle's own
+ * value, so a ring keeps its kind while it is dragged. `flip`: the picture is shown mirrored.
+ */
+export function screenTurn(fit: MannequinFit, model: PosedModel, pose: MannequinPose, part: string | null, name: string, flip = false): ScreenTurn | null {
+  const def = part ? partDef(model.template, part) : null
+  const angle = (def ? def.angles : rootAngles()).find((a) => a.name === name)
+  const id = part ?? model.template.parts.find((p) => !p.parent)?.id
+  const world = id ? model.world.get(id) : undefined
+  const tip = part ? model.parts.find((p) => p.id === part)?.tip : new Vector3(0, 1, 0)
+  if (!angle || !world || !tip) return null
+  const camera = cameraFor(fit.view)
+  const mirror = def?.side === 'r' && angle.axis !== 'x' ? -1 : 1
+  const axis = new Vector3().setFromMatrixColumn(angleFrame(fit, model, pose, part, name), 'xyz'.indexOf(angle.axis)).normalize().multiplyScalar(angle.sign * mirror)
+  const limb = tip.clone().applyMatrix4(world).sub(new Vector3().setFromMatrixPosition(world)).normalize()
+  const facing = axis.dot(camera.d)
+  // The limb's end goes round the view line only when the axis is nearer to that line than the limb is to the axis.
+  if (Math.abs(facing) < Math.max(FACING, Math.abs(axis.dot(limb)) + 0.1)) return null
+  const side = flip ? -1 : 1
+  return {
+    at: (by) => {
+      const turned = limb.clone().applyAxisAngle(axis, by * Math.PI / 180)
+      return Math.atan2(turned.dot(camera.r) * side, turned.dot(camera.u)) * 180 / Math.PI
+    },
+    way: facing * side > 0 ? -1 : 1
+  }
+}
+
+/** The change of value that turns the limb by `turned` screen degrees (clockwise +), within `min`–`max`. */
+export function turnedBy({ at, way }: ScreenTurn, turned: number, min: number, max: number): number {
+  const start = at(0)
+  // A tilted axis turns unevenly on the screen, but always the same way and once round for once round.
+  const shown = (by: number): number => by + (((way * (at(by) - start) - by) % 360 + 540) % 360 - 180)
+  let [low, high] = [min, max]
+  for (let i = 0; i < 24; i++) {
+    const middle = (low + high) / 2
+    if (shown(middle) < turned * way) low = middle
+    else high = middle
+  }
+  return (low + high) / 2
 }
 
 const round3 = (n: number): number => Math.round(n * 1000) / 1000

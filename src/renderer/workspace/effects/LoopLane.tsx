@@ -3,6 +3,7 @@ import { baseLoopMs } from '../../../shared/layered/sample'
 import type { LayeredDoc, LoopLayer } from '../../../shared/layered/types'
 import { DragHandle } from './DragHandle'
 import { useShown, type Draft } from './draft'
+import { HandleTags } from './HandleTags'
 import { loopMarks, patchLayer } from './layerHandleModel'
 
 /** 「한 바퀴」 줄: 고른 레이어가 한 번 도는 동안. 컷 경계, 뿜는 간격, 끝(배속)과 시작 어긋남을 끕니다. */
@@ -31,7 +32,7 @@ export function LoopLane({ draft, doc, layerId, cut, pxPerMs, disabled, onCut }:
       title={`컷 ${i + 1} · ${durationMs}ms`} aria-pressed={i === cut} style={{ left: x(starts[i]), width: width(durationMs) }} onClick={() => onCut(i)}>{i + 1}</button>) : null}
     {body.kind === 'values' ? Array.from({ length: body.variants - 1 }, (_, i) =>
       <span key={i} className="d4-lap" aria-hidden="true" style={{ left: x((i + 1) * body.everyMs) }} />) : null}
-    {marks.map(({ key, label, ms, text }) => <DragHandle key={key} name={key.startsWith('cut-') ? 'cut' : key} className="d4-loop-mark" label={`${label} 끌기`} value={text}
+    {marks.map(({ key, label, ms, text }) => <DragHandle key={key} name={key} className="d4-loop-mark" label={`${label} 끌기`} value={text}
       disabled={disabled} style={{ left: ((layer.play?.delayMs ?? 0) + ms) * pxPerMs }}
       start={() => {
         const from = draft.from(doc)
@@ -49,6 +50,13 @@ export function LoopLane({ draft, doc, layerId, cut, pxPerMs, disabled, onCut }:
         const mark = start && loopMarks(start).find((item) => item.key === key)
         if (from && mark) draft.show(patchLayer(from, layerId, () => mark.nudge((dx || -dy) * (big ? 8 : 1))))
       }}
-      settle={() => draft.drop(`${layer.name} ${label} 바꾸기`)}><span>{label} {text}</span></DragHandle>)}
+      settle={() => draft.drop(`${layer.name} ${label} 바꾸기`)} />)}
+    <HandleTags track of={layerId} disabled={disabled} tags={marks.map(({ key, label, number: { set, ...number } }) => ({ key, label, numbers: [{ ...number,
+      save: (value) => {
+        const from = draft.from(doc)
+        if (!from) return
+        draft.show(patchLayer(from, layerId, () => set(value)))
+        draft.drop(`${layer.name} ${label} 바꾸기`)
+      } }] }))} />
   </>
 }

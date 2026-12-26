@@ -175,7 +175,7 @@ const CASES: Record<string, (page: Page) => Promise<void>> = {
     await openPart(page, 'film')
     await page.getByLabel('컷 수', { exact: true }).fill('8')
     await page.getByLabel('한 컷 (ms)').fill('80')
-    await inPanel(page, '한 번').click()
+    await page.getByRole('group', { name: '재생 고르기' }).getByRole('button', { name: '한 번' }).click()
     await request(page, '불꽃')
   },
   '이펙트 값 템플릿': async (page) => {

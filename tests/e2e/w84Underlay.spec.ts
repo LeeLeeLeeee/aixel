@@ -280,6 +280,8 @@ test('W84: 경계 모양 밀어 보기 · 비교선 왼쪽은 직선 경계만, 
     await page.getByRole('button', { name: '밀어 보기 · 직선 경계와' }).click()
     const straight = page.getByRole('img', { name: '직선 경계', exact: true })
     await expect(straight).toBeVisible()
+    // One screen pixel a map pixel, so a sample cannot fall on the row beside it.
+    await page.getByRole('combobox', { name: '배율' }).selectOption('1')
     const picker = page.getByRole('combobox', { name: '빈 곳 바탕' })
     for (const under of ['checker', 'color', 'material'] as const) {
       if (under === 'material') await picker.selectOption({ label: '바탕 · 모래 무늬 재질 1판' })

@@ -164,23 +164,29 @@ test('W231: 레이어를 부품 서랍에 저장하고, 끌어 놓을 자리와 
       const drawer = page.getByRole('region', { name: '부품 서랍' })
       await expect(page.locator('.ed-ws-preview')).toHaveCount(0)
       await drawer.getByRole('button', { name: /^겉모습 / }).first().click()
-      // It starts where it was; dragging, the arrows and the boxes move it, and off the canvas it cannot go in.
-      const across = drawer.getByRole('spinbutton', { name: '가로' })
-      const x = Number(await across.inputValue())
+      // It starts where it was; dragging, the arrows and the number beside it move it, and off the canvas it cannot go in.
+      const across = page.getByRole('button', { name: '부품 가로 직접 적기' })
+      const write = async (value: number) => {
+        await page.getByRole('button', { name: '부품 끌기' }).focus()
+        await across.click()
+        await page.getByRole('spinbutton', { name: '부품 가로' }).fill(String(value))
+        await page.keyboard.press('Enter')
+      }
+      const x = Number((await across.textContent())!.replace('가로', ''))
       const box = (await page.locator('.ed-hit').boundingBox())!
       const cell = box.width / start.width
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
       await page.mouse.down()
       await page.mouse.move(box.x + box.width / 2 + cell * 2, box.y + box.height / 2, { steps: 3 })
       await page.mouse.up()
-      await expect(across).toHaveValue(String(x + 2))
+      await expect(across).toHaveText(`가로${x + 2}`)
       await drawer.getByRole('button', { name: '고른 컷 2' }).focus()
       await page.keyboard.press('ArrowLeft')
-      await expect(across).toHaveValue(String(x + 1))
-      await across.fill('-60')
+      await expect(across).toHaveText(`가로${x + 1}`)
+      await write(-60)
       await expect(drawer.getByRole('button', { name: '2컷에 넣기' })).toBeDisabled()
       await expect(drawer.getByRole('alert')).toContainText('캔버스 밖')
-      await across.fill(String(x + 1))
+      await write(x + 1)
       expect(documentHash(await doc())).toBe(documentHash(start))
       const put = drawer.getByRole('button', { name: '2컷에 넣기' })
       const pane = (await page.locator('.ws-canvas').boundingBox())!

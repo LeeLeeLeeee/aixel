@@ -202,7 +202,6 @@
   pointer-events: auto;
 }
 .d4-handle[data-handle='position'] { border-radius: 0; background: #a3d7ff; outline-color: #a3d7ff; cursor: move; }
-.d4-handle[data-handle='speed'] { transform: translate(-50%, calc(-50% - 22px)); }
 .d4-handle:active { cursor: grabbing; background: #fff; }
 .d4-handle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .d4-center { position: absolute; inset: 0; display: grid; place-items: center; }
@@ -247,8 +246,7 @@
 .d4-guides :is(rect, ellipse, polyline, line) { fill: none; stroke: #a3d7ff; stroke-dasharray: 4 4; opacity: .55; vector-effect: non-scaling-stroke; }
 .d4-handle[data-handle='scale'] { border-radius: 2px; background: #d9e8f4; outline-color: #a3d7ff; }
 .d4-handle:is([data-handle='squash'], [data-handle='spread'], [data-handle='rise'], [data-handle='size'], [data-handle='gravity'], [data-handle='inner'], [data-handle='length']) { background: #ffe15e; outline-color: #ffe99a; }
-.d4-handle[data-handle='spread'] { transform: translate(-50%, calc(-50% + 22px)); }
-.d4-drag-tag, .d4-time-mark > span, .d4-point > span, .d4-stop > span {
+.d4-point > span, .d4-stop > span {
   position: absolute;
   z-index: 3;
   padding: 1px 6px;
@@ -260,7 +258,6 @@
   white-space: nowrap;
   pointer-events: none;
 }
-.d4-drag-tag { transform: translate(-50%, 14px); }
 .d4-row-order { position: relative; height: 100%; min-height: 0; }
 .d4-row-order .ws-row:not([data-row-id='character'], [data-row-id='character-cast'], [data-row-id^='touch/'], [data-row-id^='lane/']) .wt-row-name { cursor: grab; touch-action: none; }
 .d4-row-order[data-dragging] .wt-row-name { cursor: grabbing !important; }
@@ -293,9 +290,8 @@
   touch-action: none;
 }
 .d4-time-mark { top: 15px; z-index: 1; cursor: ew-resize; }
-.d4-time-mark > span { left: 16px; top: -4px; }
-:is(.d4-time-mark, .d4-point, .d4-stop) > span { display: none; }
-:is(.d4-time-mark, .d4-point, .d4-stop):is(:active, :focus-visible) > span { display: block; }
+:is(.d4-point, .d4-stop) > span { display: none; }
+:is(.d4-point, .d4-stop):is(:active, :focus-visible) > span { display: block; }
 :is(.d4-time-mark, .d4-point, .d4-stop):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .d4-curves .d4-actions { gap: 4px; }
 .d4-curves .ws-btn { padding: 0 8px; }
@@ -335,6 +331,7 @@ button.d4-stop { cursor: ew-resize; }
 .d4-layer-area:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .d4-guides .d4-tile { stroke: #ffe15e; }
 .d4-guides .d4-flow { stroke: #ffb078; stroke-width: 2; stroke-dasharray: none; opacity: 1; }
+.d4-guides .d4-far { stroke: #ffb078; }
 .d4-guides .d4-snap { stroke: #fff; opacity: .8; }
 .d4-handle:is([data-handle='width'], [data-handle='height']) { border-radius: 2px; background: #d9e8f4; outline-color: #a3d7ff; }
 .d4-handle[data-handle='pattern'] { border-radius: 2px; background: #ffe15e; outline-color: #ffe99a; }
@@ -373,8 +370,5 @@ button.d4-stop { cursor: ew-resize; }
 }
 .d4-loop-mark[data-handle='speed'] { width: 14px; height: 14px; border-width: 2px; background: #d9e8f4; outline: 1px solid #a3d7ff; margin-left: 18px; }
 .d4-loop-mark[data-handle='phase'] { top: 37px; width: 12px; height: 12px; border-width: 2px; border-radius: 50%; background: #ffb078; outline: 1px solid #ffbd92; }
-.d4-loop-mark > span { display: none; position: absolute; left: 0; top: 24px; z-index: 3; padding: 0 6px; border-radius: 4px; background: #fff; color: #111; font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; }
-.d4-loop-mark:is([data-handle='speed'], [data-handle='phase']) > span { left: 14px; top: -4px; }
 .d4-loop-mark:is(:active, :focus-visible) { z-index: 3; }
-.d4-loop-mark:is(:active, :focus-visible) > span { display: block; }
 .d4-loop-mark:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }

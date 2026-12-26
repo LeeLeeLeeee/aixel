@@ -8,7 +8,7 @@ import type { FinishEditing } from '../../stage/kinds/KindCard'
 import { Icon } from '../../common/IconButton'
 import { ToolGroup } from '../WorkspaceTools'
 import { placeOf, rememberPlace } from '../place'
-import { ValueNumber } from '../../effects/ValueFields'
+import { HandleTags, type HandleTag } from '../effects/HandleTags'
 import { HeldItem } from './HeldItem'
 import { LightRing, ringFit } from './LightRing'
 import { useFinishQueue } from './useFinishQueue'
@@ -68,7 +68,8 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
     setFacing(itemFacing)
   }
   const [grid, setGrid] = useState(false)
-  const [drag, setDrag] = useState<{ base: Finish; value: Finish } | null>(null)
+  const [drag, setDrag] = useState<{ base: Finish; value: Finish; key: string } | null>(null)
+  const [ringDrag, setRingDrag] = useState<number | null>(null)
   const shown = drag?.base === finish ? drag.value : finish
   const disabled = queue.locked
   const position = (at: CellPoint, offset = 0): CSSProperties => ({
@@ -84,9 +85,9 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
     setDrag(null)
     queue.change(value, byKey)
   }
-  const handle = (label: string, at: CellPoint, update: (x: number, y: number, commit: boolean, byKey: boolean) => void,
+  const handle = (key: string, label: string, at: CellPoint, update: (x: number, y: number, commit: boolean, byKey: boolean) => void,
     symbol: string, offset = 0) =>
-    <DragHandle className={`f3-handle f3-mark-${tool}`} aria-label={label} title={label} style={position(at, offset)} aria-disabled={disabled}
+    <DragHandle data-handle={key} className={`f3-handle f3-mark-${tool}`} aria-label={label} title={label} style={position(at, offset)} aria-disabled={disabled}
       start={() => {
         if (disabled) return null
         const bounds = picture.current?.getBoundingClientRect()
@@ -95,12 +96,12 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
           update(keyboard ? dx : dx * width / bounds.width, keyboard ? dy : dy * height / bounds.height, commit, keyboard)
         }
       }} cancel={() => setDrag(null)}>{symbol}</DragHandle>
-  const finishHandle = (label: string, at: CellPoint, update: (x: number, y: number) => Finish, symbol: string, offset = 0, saveOnClick = false) =>
-    handle(label, at, (x, y, commit, byKey) => {
+  const finishHandle = (key: string, label: string, at: CellPoint, update: (x: number, y: number) => Finish, symbol: string, offset = 0, saveOnClick = false) =>
+    handle(key, label, at, (x, y, commit, byKey) => {
       if (commit && !x && !y && !saveOnClick) { setDrag(null); return }
       const value = update(x, y)
       if (commit) save(value, byKey)
-      else setDrag({ base: finish, value })
+      else setDrag({ base: finish, value, key })
     }, symbol, offset)
 
   const holder = view.holder
@@ -141,22 +142,34 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
   const saveLight = (change: Partial<NonNullable<typeof light>>, byKey = false) => {
     if (finish.kind === 'prop' && finish.light) save({ ...finish, light: { ...finish.light, ...change } }, byKey)
   }
-  const number = (label: string, value: number, min: number, max: number, onValue: (value: number) => void) =>
-    <ValueNumber key={label} label={label} value={value} min={min} max={max} step={1} slider={false} onValue={(next) => onValue(Math.round(next))} />
   /** `inset` 1: the point is a cell, 0: a corner between cells. */
-  const pointFields = (at: CellPoint, onPoint: (at: CellPoint) => void, inset = 0) => <>
-    {number('x', at.x, 0, width - inset, (x) => onPoint({ ...at, x }))}
-    {number('y', at.y, 0, height - inset, (y) => onPoint({ ...at, y }))}
-  </>
-  const boxFields = (box: EdgeBox, onBox: (box: EdgeBox) => void) => <>
-    {number('x', box.x, 0, width - box.width, (x) => onBox({ ...box, x }))}
-    {number('y', box.y, 0, height - box.height, (y) => onBox({ ...box, y }))}
-    {number('너비', box.width, 1, width - box.x, (next) => onBox({ ...box, width: next }))}
-    {number('높이', box.height, 1, height - box.y, (next) => onBox({ ...box, height: next }))}
-  </>
+  const pointTag = (key: string, label: string, at: CellPoint, onPoint: (at: CellPoint) => void, inset = 0, note?: string): HandleTag => ({ key, label, note, numbers: [
+    { name: 'X', value: at.x, min: 0, max: width - inset, save: (x) => onPoint({ ...at, x: Math.round(x) }) },
+    { name: 'Y', value: at.y, min: 0, max: height - inset, save: (y) => onPoint({ ...at, y: Math.round(y) }) }
+  ] })
+  const boxTags = (box: EdgeBox, onBox: (change: Partial<EdgeBox>) => void): HandleTag[] => [
+    { key: 'size', label: '충돌 모양', numbers: [
+      { name: '너비', unit: 'px', value: box.width, min: 1, max: width - box.x, save: (value) => onBox({ width: Math.round(value) }) },
+      { name: '높이', unit: 'px', value: box.height, min: 1, max: height - box.y, save: (value) => onBox({ height: Math.round(value) }) }
+    ] },
+    { key: 'box', label: '충돌 모양', numbers: [
+      { name: 'X', value: box.x, min: 0, max: width - box.width, save: (x) => onBox({ x: Math.round(x) }) },
+      { name: 'Y', value: box.y, min: 0, max: height - box.height, save: (y) => onBox({ y: Math.round(y) }) }
+    ] }
+  ]
   const toolList: Tool[] = shown.kind === 'prop' ? ['anchor', 'collision', 'light', 'radius'] : held ? ['anchor', 'grip'] : ['anchor']
   const selectTool = (key: Tool) => { setTool(key); setReference(false) }
   const title = shown.kind === 'prop' ? '소품 속성' : '아이템 속성'
+  // 끄는 동안의 값은 `shown`에, 저장할 때는 저장을 기다리는 값(`finish`)에 적습니다.
+  const tags: HandleTag[] = shown.kind === 'prop' && finish.kind === 'prop'
+    ? tool === 'collision' ? boxTags(shown.collision, (change) => save({ ...finish, collision: { ...finish.collision, ...change } }))
+      : tool === 'light' && light ? [pointTag('light', TOOLS.light, light.at, (at) => saveLight({ at }))]
+      : tool === 'radius' && light ? [{ key: 'radius', label: TOOLS.radius, numbers: [{ unit: 'px', value: +(ringDrag ?? light.radius).toFixed(1), min: 1, max: Math.max(4096, light.radius),
+        save: (radius) => saveLight({ radius }) }] }]
+      : [pointTag('anchor', TOOLS.anchor, shown.anchor, (anchor) => save({ ...finish, anchor }))]
+    : finish.kind !== 'item' ? []
+      : tool === 'grip' ? grip ? [pointTag('grip', TOOLS.grip, grip, (grip) => save({ ...finish, grip }), 1)] : []
+      : [pointTag('anchor', TOOLS.anchor, itemAnchor, (anchor) => save({ ...finish, anchor }), 0, anchorNote.trim() || undefined)]
   const pointText = ({ x, y }: CellPoint) => `${x}, ${y}`
   const radius = light ? sizeStyle({
     x: light.at.x - light.radius, y: light.at.y - light.radius, width: 2 * light.radius, height: 2 * light.radius
@@ -196,21 +209,12 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
             <div><dt>바닥 칸</dt><dd>{propSize.cols}×{propSize.rows}칸</dd></div>
             <div><dt>위쪽 여유</dt><dd>{propSize.heightAllowance}칸</dd></div>
           </>}
-          <div><dt>충돌 모양</dt><dd>사각형</dd></div>
-          <div><dt>충돌 크기</dt><dd>{shown.collision.width}×{shown.collision.height}px</dd></div>
-          <div><dt>빛 위치</dt><dd>{light ? pointText(light.at) : '빛 없음'}</dd></div>
-          <div><dt>빛 반지름</dt><dd>{light ? `${light.radius}px` : '—'}</dd></div>
-          <div><dt>빛 색</dt><dd>{light ? <><span className="f3-light-color" style={{ background: light.color }} /> {light.color}</> : '—'}</dd></div>
         </>}
-        <div><dt>기준점</dt><dd>{pointText(displayAnchor)}{anchorNote}</dd></div>
         {view.copiedFrom && <>
           <div><dt>원본 아이템</dt><dd>{view.copiedFrom.name} {view.copiedFrom.version}판</dd></div>
           <div><dt>원본 기준점</dt><dd>{pointText(view.copiedFrom.anchor)}</dd></div>
         </>}
-        {held && <>
-          <div><dt>잡는 점</dt><dd>{grip ? pointText(grip) : '없음'}</dd></div>
-          {holder && <div><dt>들 캐릭터</dt><dd>{holder.name}</dd></div>}
-        </>}
+        {held && holder && <div><dt>들 캐릭터</dt><dd>{holder.name}</dd></div>}
       </dl>
       {reference && held && <>
         <label>쥐는 손
@@ -232,29 +236,14 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
         </label>
       </>}
       {shown.kind === 'prop' && <div className="f3-side-actions">
-        <button className="ws-btn" type="button" aria-pressed={tool === 'collision'} onClick={() => selectTool('collision')}>충돌 편집</button>
         <button className="ws-btn" type="button" disabled={disabled} onClick={() => {
           setTool('light')
           save({ ...shown, light: light ? null : { at: shown.anchor, radius: 96, color: PROP_LIGHT_COLORS.warm } })
         }}>{light ? '빛 끄기' : '빛 켜기'}</button>
-        <button className="ws-btn" type="button" disabled={!light} aria-pressed={!!light && tool === 'light'}
-          onClick={() => selectTool('light')}>빛 위치 편집</button>
       </div>}
-      {finish.kind === 'item' && !reference && <fieldset className="fd-fields" aria-label={TOOLS[tool]} disabled={disabled}>
-        {tool === 'grip' && finish.grip && <>
-          {pointFields(finish.grip, (grip) => save({ ...finish, grip }), 1)}
-          <button type="button" className="ws-btn" onClick={() => save({ ...finish, grip: null })}>점 빼기</button>
-        </>}
-        {tool === 'anchor' && <>
-          {pointFields(itemAnchor, (anchor) => save({ ...finish, anchor }))}
-          {savedAnchor && <button type="button" className="ws-btn" onClick={() => save({ ...finish, anchor: null })}>점 빼기</button>}
-        </>}
-      </fieldset>}
-      {finish.kind === 'prop' && tool === 'anchor' && <fieldset className="fd-fields" aria-label="기준점" disabled={disabled}>
-        {pointFields(finish.anchor, (anchor) => save({ ...finish, anchor }))}
-      </fieldset>}
+      {finish.kind === 'item' && !reference && (tool === 'grip' ? finish.grip : savedAnchor) && <button type="button" className="ws-btn" disabled={disabled}
+        onClick={() => save({ ...finish, [tool]: null })}>점 빼기</button>}
       {finish.kind === 'prop' && tool === 'collision' && <fieldset className="fd-fields" aria-label="충돌 모양" disabled={disabled}>
-        {boxFields(finish.collision, (collision) => save({ ...finish, collision }))}
         {view.suggestedCollision && <button type="button" className="ws-btn" disabled={sameBox(view.suggestedCollision, finish.collision)}
           onClick={() => save({ ...finish, collision: view.suggestedCollision! })}>제안 영역 쓰기</button>}
         {view.defaultCollision && <button type="button" className="ws-btn" disabled={sameBox(view.defaultCollision, finish.collision)}
@@ -262,9 +251,6 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
           {view.defaultCollision.height === view.tileSize ? '기본 영역(맨 아래 한 칸)으로' : '기본 영역(바닥 칸)으로'}</button>}
       </fieldset>}
       {light && (tool === 'light' || tool === 'radius') && <fieldset className="fd-fields" aria-label="빛" disabled={disabled}>
-        {tool === 'light' && pointFields(light.at, (at) => saveLight({ at }))}
-        <ValueNumber label="반지름" unit="px" value={light.radius} min={1} max={Math.max(4096, light.radius)} step={1} slider={false}
-          onValue={radius => saveLight({ radius })} />
         <div className="fd-choice" role="group" aria-label="빛 색">
           {[...new Set([...Object.values(PROP_LIGHT_COLORS), light.color])].map(color => <button key={color} type="button" className="ws-btn"
             aria-pressed={light.color === color} onClick={() => { if (color !== light.color) saveLight({ color }) }}>
@@ -285,7 +271,7 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
         {!(hand && grip) && <p className="f3-caption">{grip ? '확정한 손 위치 없음' : '아이템의 잡는 점을 먼저 정해 주세요'}</p>}
       </div> : <p>{holder ? `${holder.name} · 확정 그림 없음` : '들 캐릭터를 지정하지 않았습니다'}</p>}
     </div> : <div className="f3-center">
-      <div ref={picture} className="f3-picture" style={{ '--f3-w': width, '--f3-h': height,
+      <div ref={picture} data-picture className="f3-picture" style={{ '--f3-w': width, '--f3-h': height,
         ...(tool === 'radius' && light && { width: ringFit(light, width, height) }) } as CSSProperties}>
         <img src={src} alt={shown.kind === 'item' ? '아이템 작업본' : '소품 작업본'} draggable={false}
           style={finish.kind === 'item' && !disabled ? { cursor: 'crosshair' } : undefined}
@@ -301,10 +287,10 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
           }} />
         {shown.kind === 'item' && <>
           {tool === 'anchor'
-            ? finishHandle('기준점 끌기', itemAnchor, (x, y) => ({ ...shown, anchor: move(itemAnchor, x, y) }), '+', 0, unsavedAnchor)
+            ? finishHandle('anchor', '기준점 끌기', itemAnchor, (x, y) => ({ ...shown, anchor: move(itemAnchor, x, y) }), '+', 0, unsavedAnchor)
             : <span className="f3-mark f3-mark-anchor" title="기준점" style={position(itemAnchor)} />}
           {held && grip && (tool === 'grip'
-            ? finishHandle('잡는 점 끌기', grip, (x, y) => ({ ...shown, grip: move(grip, x, y, width - 1, height - 1) }), '+', 0.5)
+            ? finishHandle('grip', '잡는 점 끌기', grip, (x, y) => ({ ...shown, grip: move(grip, x, y, width - 1, height - 1) }), '+', 0.5)
             : <span className="f3-mark" title="잡는 점" style={position(grip, 0.5)} />)}
         </>}
         {shown.kind === 'prop' && <>
@@ -315,23 +301,24 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
             <div className="f3-collision" style={sizeStyle(shown.collision)} />
             {light && tool !== 'radius' && <div className="f3-light-radius" style={radius} />}
           </div>
-          {tool === 'anchor' && finishHandle('기준점 끌기', shown.anchor, (x, y) => ({ ...shown, anchor: move(shown.anchor, x, y) }), '+')}
+          {tool === 'anchor' && finishHandle('anchor', '기준점 끌기', shown.anchor, (x, y) => ({ ...shown, anchor: move(shown.anchor, x, y) }), '+')}
           {tool !== 'anchor' && <span className="f3-mark f3-mark-anchor" title="기준점" style={position(shown.anchor)} />}
           {tool !== 'light' && light && <span className="f3-mark f3-mark-light" title="빛 위치" style={position(light.at)} />}
           {tool === 'collision' && <>
-            {finishHandle('충돌 모양 옮기기', { x: shown.collision.x + shown.collision.width / 2, y: shown.collision.y + shown.collision.height / 2 },
+            {finishHandle('box', '충돌 모양 옮기기', { x: shown.collision.x + shown.collision.width / 2, y: shown.collision.y + shown.collision.height / 2 },
               (x, y) => ({ ...shown, collision: { ...shown.collision, ...move(shown.collision, x, y, width - shown.collision.width, height - shown.collision.height) } }), '↔')}
-            {finishHandle('충돌 모양 크기', { x: shown.collision.x + shown.collision.width, y: shown.collision.y + shown.collision.height },
+            {finishHandle('size', '충돌 모양 크기', { x: shown.collision.x + shown.collision.width, y: shown.collision.y + shown.collision.height },
               (x, y) => ({ ...shown, collision: { ...shown.collision,
                 width: clamp(Math.round(shown.collision.width + x), 1, width - shown.collision.x),
                 height: clamp(Math.round(shown.collision.height + y), 1, height - shown.collision.y) } }), '↘')}
           </>}
-          {tool === 'light' && light && finishHandle('빛 위치 끌기', light.at, (x, y) => ({
+          {tool === 'light' && light && finishHandle('light', '빛 위치 끌기', light.at, (x, y) => ({
             ...shown, light: { ...light, at: move(light.at, x, y) }
           }), '☀')}
           {tool === 'radius' && light && <LightRing light={light} width={width} height={height} tileSize={view.tileSize}
-            disabled={disabled} onRadius={(radius, byKey) => saveLight({ radius }, byKey)} />}
+            disabled={disabled} onRadius={(radius, byKey) => saveLight({ radius }, byKey)} onDrag={setRingDrag} />}
         </>}
       </div>
+      <HandleTags of={tool} tags={tags} first={tags.map(({ key }) => key)} held={ringDrag !== null ? 'radius' : drag?.base === finish ? drag.key : null} disabled={disabled} />
     </div>} />
 }

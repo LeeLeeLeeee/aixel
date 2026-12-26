@@ -189,13 +189,16 @@ interface WorkspaceStage {
   overlay?: (place: { x: number; y: number; scale: number; facing: 'left' | 'right' }) => React.ReactNode
 }
 
+/** 무대 그림 위에 얹는 것. `x`, `y`는 붙는 곳(무대 px, 뒤집은 뒤), `centred`는 공격자와 대상이 무대 가운데를 사이에 두고 벌어지는지. */
+type StageMark = (place: { x: number; y: number; scale: number; facing: 'left' | 'right'; centred: boolean }) => React.ReactNode
+
 /** W231 이펙트 얹어 보기: 무대와 재생만. 캐릭터, 시작 컷, 붙는 자리는 부르는 쪽이 정합니다. */
 interface OverlayStage {
   /** 이펙트가 동작보다 길면 동작도 되풀이합니다. */
   motionLoop: boolean
 }
 
-export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceStage; fixedAttachment?: boolean; overlay?: OverlayStage }): React.JSX.Element {
+export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceStage; fixedAttachment?: boolean; overlay?: OverlayStage; mark?: StageMark }): React.JSX.Element {
   const background = useCanvasBackground()
   const { effect, preview, onPreview, characters, loadMotion, tilesets, tileSize, compare, caption, workspace } = props
   const distance = props.targetDistance ?? DISTANCE
@@ -393,12 +396,12 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
           {attacker ? attacker.motions.map((m) => <option key={m.stageId} value={m.stageId}>{m.name}</option>) : <option value="">없음</option>}
         </select>
       </label>
-      <label className="fxs-field"><span className="hint">시작 컷</span>
+      {workspace ? null : <label className="fxs-field"><span className="hint">시작 컷</span>
         <select className="input input-sm" aria-label="시작 컷" disabled={!onCharacters || cutCount === 0} value={preview.startCut}
           onChange={(e) => set({ startCut: Number(e.target.value) })}>
           {(cutCount ? Array.from({ length: cutCount }, (_, i) => i + 1) : [preview.startCut]).map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
-      </label>
+      </label>}
     </div>
     {!props.fixedAttachment ? <label className="fxs-field"><span className="hint">붙는 곳</span>
       <select className="input input-sm" aria-label="붙는 곳" disabled={!onCharacters} value={preview.attach} onChange={(e) => set({ attach: e.target.value as EffectPreview['attach'] })}>
@@ -431,6 +434,10 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
           x: preview.facing === 'left' ? STAGE_W - placed.anchor.x : placed.anchor.x,
           y: placed.anchor.y, scale: preview.scale, facing: preview.facing
         })}
+        {props.mark?.({
+          x: preview.facing === 'left' ? STAGE_W - placed.anchor.x : placed.anchor.x,
+          y: placed.anchor.y, scale: preview.scale, facing: preview.facing, centred: preview.backdrop !== 'plain'
+        })}
         {comparing && mode === 'slide' ? <>
           <div className="fxs-divider" style={{ left: `${pos}%` }} aria-hidden="true" />
           {comparison ? <input type="range" className="d4-compare-divider" aria-label="비교 경계" aria-valuetext={`${pos}%`}
@@ -443,20 +450,20 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
     </div>
   )
   const playControls = <>
-    <p className="hint fxs-caption" data-testid="fxs-caption">{caption ? caption(shownMs, effectT) : ''}</p>
-    <div className="fxs-play">
+    <p data-avoid className="hint fxs-caption" data-testid="fxs-caption">{caption ? caption(shownMs, effectT) : ''}</p>
+    <div data-avoid className="fxs-play">
       <button type="button" className="btn btn-sm fxs-play-btn" onClick={() => { if (playing) clock.current.on = false; setPlaying(!playing) }}>{playing ? '멈춤' : '재생'}</button>
       <button type="button" className="btn btn-sm" onClick={() => step(-1)}>◀ 컷</button>
       <button type="button" className="btn btn-sm" onClick={() => step(1)}>컷 ▶</button>
       <input type="range" aria-label="시간" min={0} max={Math.max(0, Math.round(length) - 1)} value={Math.round(shownMs)}
         onChange={(e) => { clock.current.on = false; setPlaying(false); setSceneMs(e.currentTarget.valueAsNumber) }} />
     </div>
-    <p className="fxs-where" data-testid="fxs-where">{where}</p>
+    <p data-avoid className="fxs-where" data-testid="fxs-where">{where}</p>
   </>
   const strip = (
     <div className="fxs-strip" aria-label="동작 컷">
       {onCharacters && motion ? motion.frames.map((f, i) => (
-        <button key={i} type="button" className="fxs-strip-cut" onClick={() => set({ startCut: i + 1 })} title={`시작 컷을 ${i + 1}${ro(i + 1)}`}>
+        <button key={i} type="button" className="fxs-strip-cut" aria-pressed={i + 1 === preview.startCut} onClick={() => set({ startCut: i + 1 })} title={`시작 컷을 ${i + 1}${ro(i + 1)}`}>
           <img src={f.image} alt={`동작 컷 ${i + 1}`} />
           <span className={i + 1 === preview.startCut || i === motionCut ? 'strong' : 'hint'}>
             {[String(i + 1), i + 1 === preview.startCut ? '시작' : null, i === motionCut ? '지금' : null].filter(Boolean).join(' · ')}
@@ -515,6 +522,7 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
         <ValueNumber label="캐릭터 투명도" unit="%" value={100 - Math.round(preview.characterOpacity * 100)}
           min={0} max={100} step={1} onValue={(value) => set({ characterOpacity: (100 - Math.round(value)) / 100 })} />
         <div className="fxs-scene">{sceneFields}</div>
+        {onCharacters && motion ? <><p className="hint">시작 컷</p>{strip}</> : null}
       </div> : null}
     </div>
   </section>
@@ -602,7 +610,7 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
 }
 
 /** 에셋 하나에 붙은 무대: `preview.json`, 캐릭터, 타일셋을 읽어 `EffectStage`를 그립니다. */
-export function EffectStageHost(props: EffectStageHostProps & { workspace?: WorkspaceStage; fixedAttachment?: boolean }): React.JSX.Element {
+export function EffectStageHost(props: EffectStageHostProps & { workspace?: WorkspaceStage; fixedAttachment?: boolean; mark?: StageMark }): React.JSX.Element {
   const { root, assetId } = props
   const api = window.aixelEffectStage
   const [own, setOwn] = useState<EffectPreview | null>(null)
@@ -636,7 +644,7 @@ export function EffectStageHost(props: EffectStageHostProps & { workspace?: Work
     <>
       <EffectStage effect={props.effect} preview={preview} onPreview={onPreview} characters={scene.characters} loadMotion={loadMotion}
         tilesets={scene.tilesets} tileSize={scene.tileSize} compare={props.compare} caption={props.caption} targetDistance={props.targetDistance}
-        narrow={props.narrow} compact={props.compact} workspace={props.workspace} fixedAttachment={props.fixedAttachment} />
+        narrow={props.narrow} compact={props.compact} workspace={props.workspace} fixedAttachment={props.fixedAttachment} mark={props.mark} />
       {problem ? <p className="hint">{problem}</p> : null}
     </>
   )

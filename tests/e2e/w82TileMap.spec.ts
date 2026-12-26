@@ -73,7 +73,7 @@ test('W82 T1: 시험 맵 · 칠하기, 채우기, 지우개, 되돌리기, 크�
     await openStage(page, '맵 칠하기')
     await expect(currentStage(page)).toHaveText('맵 칠하기')
     await expect(page.getByRole('button', { name: '시험 맵 크기 · 16 × 10칸' })).toBeVisible()
-    await expect(page.locator('.ws-status')).toContainText('16 × 10칸 · 512 × 320 px · 1.75배')
+    await expect(page.locator('.ws-status')).toContainText('16 × 10칸 · 512 × 320 px · 1.6배')
     expect(await frameFaults(page)).toEqual([])
 
     // 붓: one drag is one step (a road along row 5, then down column 4).
@@ -108,7 +108,7 @@ test('W82 T1: 시험 맵 · 칠하기, 채우기, 지우개, 되돌리기, 크�
     const sizing = page.getByRole('dialog', { name: '시험 맵 크기' })
     await test.step('시험 맵 크기 창은 첫 입력 칸에 초점을 두고 Esc로 열기 단추에 돌아온다', async () => {
       await sizeButton.press('Enter')
-      await expect(sizing.getByLabel('가로 칸')).toBeFocused()
+      await expect(sizing.getByLabel('가로 칸', { exact: true })).toBeFocused()
       await page.keyboard.press('Escape')
       await expect(sizing).toBeHidden()
       await expect(sizeButton).toBeFocused()
@@ -121,16 +121,50 @@ test('W82 T1: 시험 맵 · 칠하기, 채우기, 지우개, 되돌리기, 크�
       await expect(sizeButton).toBeFocused()
     })
 
+    // 크기: the map's own edges are dragged; the dragged side grows or shrinks, one drag is one step.
+    await test.step('맵의 변을 끌면 그쪽 칸이 늘고 줄며, 밖으로 나가는 칸을 끄는 동안 알린다', async () => {
+      const kept = await readMap(asset.dir)
+      const sizeNow = async () => { const map = await readMap(asset.dir); return `${map.cols}×${map.rows}` }
+      const cell = (await page.getByRole('img', { name: '시험 맵', exact: true }).boundingBox())!.width / 16
+      const pull = async (label: string, dx: number, dy: number, during?: () => Promise<void>) => {
+        const box = (await page.getByRole('button', { name: label, exact: true }).boundingBox())!
+        const x = box.x + box.width / 2, y = box.y + box.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + dx * cell, y + dy * cell, { steps: 5 })
+        await during?.()
+        await page.mouse.up()
+      }
+      await pull('가로 칸 수', -8, 0, () => expect(page.locator('[data-tag="edge-right"]')).toContainText('밖으로 나가는 위 재질'))
+      await expect.poll(sizeNow).toBe('8×10')
+      expect((await readMap(asset.dir)).cells.slice(0, 8)).toBe(kept.cells.slice(0, 8))
+      await page.getByRole('button', { name: '되돌리기' }).click()
+      await expect.poll(sizeNow).toBe('16×10')
+      await pull('위쪽 세로 칸 수', 0, -1)
+      await expect.poll(sizeNow).toBe('16×11')
+      expect((await readMap(asset.dir)).cells).toBe('0'.repeat(16) + kept.cells)
+      // 키보드: 화살표는 한 칸, Enter는 숫자 적기.
+      const left = page.getByRole('button', { name: '왼쪽 가로 칸 수', exact: true })
+      await left.press('ArrowLeft')
+      await expect.poll(sizeNow).toBe('17×11')
+      await left.press('Enter')
+      await page.getByLabel('왼쪽 가로 칸', { exact: true }).fill('16')
+      await page.keyboard.press('Enter')
+      await expect.poll(sizeNow).toBe('16×11')
+      for (let i = 0; i < 3; i++) await page.getByRole('button', { name: '되돌리기' }).click()
+      await expect.poll(async () => (await readMap(asset.dir)).cells).toBe(kept.cells)
+    })
+
     // 크기: the window says what would be lost when shrinking, then grows to 40 × 40 to the right and down.
     await sizeButton.click()
     await sizing.getByLabel('가로 칸').fill('8')
     await expect(sizing).toContainText('밖으로 나가는 위 재질')
-    await expect(sizing.getByLabel('가로 px')).toHaveValue('256')
+    await expect(sizing).toContainText('256 × 320 px')
     expect(await frameFaults(page)).toEqual([])
     await shot(page, 't1-size')
     await sizing.getByLabel('가로 칸').fill('40')
-    await sizing.getByLabel('세로 px').fill('1280')
-    await expect(sizing.getByLabel('세로 칸')).toHaveValue('40')
+    await sizing.getByLabel('세로 칸').fill('40')
+    await expect(sizing).toContainText('1280 × 1280 px')
     await sizing.getByRole('button', { name: '적용' }).click()
     await expect.poll(async () => { const map = await readMap(asset.dir); return `${map.cols}×${map.rows}` }).toBe('40×40')
     await expect(page.getByRole('button', { name: '시험 맵 크기 · 40 × 40칸' })).toBeFocused()
@@ -549,8 +583,8 @@ test('W82 T3: 바탕과 장식 · 변형 네 장과 비율, 무늬 찍기와 고
     const map = { cols: 16, rows: 10 }
     const name = '바탕 시험 맵'
     await expect(page.getByRole('img', { name, exact: true })).toBeVisible()
-    await expect(page.getByLabel('변형 1 비율')).toHaveValue('70')
-    await expect(page.getByLabel('변형 4 비율')).toHaveValue('5')
+    await expect(page.getByRole('button', { name: '변형 1 비율 직접 적기' })).toHaveText('70%')
+    await expect(page.getByRole('button', { name: '변형 4 비율 직접 적기' })).toHaveText('5%')
     expect(await frameFaults(page)).toEqual([])
 
     // 무늬 찍기: 변형 3 on three cells → three 고정 칸 with variant 2.
@@ -572,10 +606,21 @@ test('W82 T3: 바탕과 장식 · 변형 네 장과 비율, 무늬 찍기와 고
     await expect.poll(async () => (await read()).seed).toBe(before.seed + 1)
     expect(Object.keys((await read()).pins)).toHaveLength(4)
     await expect(page.getByLabel('시드')).toHaveText(`시드 ${before.seed + 1}`)
-    // 비율: saved once the four add up to 100.
-    await page.getByLabel('변형 1 비율').fill('60')
-    await expect(page.getByRole('alert').filter({ hasText: '합이 100%가 되면 저장' })).toBeVisible()
-    await page.getByLabel('변형 2 비율').fill('25')
+    // 비율: a border shares the two beside it, a typed one takes from the next; the sum stays 100.
+    const border = page.getByRole('button', { name: '변형 1과 변형 2의 경계' })
+    const bar = (await border.boundingBox())!
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2 - 32, { steps: 4 })
+    await expect(page.getByRole('button', { name: '변형 1 비율 직접 적기' })).toHaveText('50%')
+    expect((await read()).weights).toEqual([70, 15, 10, 5])
+    await page.mouse.up()
+    await expect.poll(async () => (await read()).weights).toEqual([50, 35, 10, 5])
+    await border.press('ArrowDown')
+    await expect.poll(async () => (await read()).weights).toEqual([51, 34, 10, 5])
+    await page.getByRole('button', { name: '변형 1 비율 직접 적기' }).click()
+    await page.getByLabel('변형 1 비율 %').fill('60')
+    await page.keyboard.press('Enter')
     await expect.poll(async () => (await read()).weights).toEqual([60, 25, 10, 5])
 
     // 장식: import a picture, 막힘 turns on 한 칸 충돌 and takes 밟기 away.
@@ -619,9 +664,9 @@ test('W82 T3: 바탕과 장식 · 변형 네 장과 비율, 무늬 찍기와 고
 
     // 40 × 40: one stamped cell drawn within a frame.
     await page.getByRole('button', { name: /시험 맵 크기/ }).click()
-    await expect(page.getByLabel('가로 칸')).toBeFocused()
-    await page.getByLabel('가로 칸').fill('40')
-    await page.getByLabel('세로 칸').fill('40')
+    await expect(page.getByLabel('가로 칸', { exact: true })).toBeFocused()
+    await page.getByLabel('가로 칸', { exact: true }).fill('40')
+    await page.getByLabel('세로 칸', { exact: true }).fill('40')
     await page.getByRole('dialog', { name: '시험 맵 크기' }).getByRole('button', { name: '적용' }).click()
     await expect.poll(async () => (await read()).cols).toBe(40)
     expect((await read()).deco).toEqual(Object.fromEntries(Object.entries(decoBefore).map(([k, v]) => [String(Math.floor(Number(k) / 16) * 40 + Number(k) % 16), v])))

@@ -1,9 +1,10 @@
 import { materialLife } from '../../../shared/effects/draw'
-import { PARAM_SPECS } from '../../../shared/effects/params'
+import { PARAM_SPECS, parameterBounds } from '../../../shared/effects/params'
 import { STROKE_LIMITS } from '../../../shared/effects/stroke'
 import type { EffectLayer } from '../../../shared/effects/types'
 import type { TimelineInterval } from '../timeline/types'
-import { clamp, parameter, setParam } from './valueHandleModel'
+import type { TagNumber } from './placeTags'
+import { clamp, parameter, setParam, withParam } from './valueHandleModel'
 
 export const CHARACTER_ROW = 'character'
 const DELAY_MAX = 6000
@@ -81,14 +82,28 @@ export function valueInterval(layer: EffectLayer, layers: readonly EffectLayer[]
 }
 
 /** 고른 레이어의 막대 안에서 끄는 시각. `ms`는 레이어 시작부터. */
-export interface TimeMark { key: string; label: string; ms: number; text: string; step: number; set: (ms: number) => EffectLayer }
+export interface TimeMark { key: string; label: string; ms: number; text: string; step: number; set: (ms: number) => EffectLayer; number: TypedNumber }
+/** 눌러 적는 값. */
+type TypedNumber = Omit<TagNumber, 'save'> & { set: (value: number) => EffectLayer }
+
+/** 막대의 시작과 끝: 지연과 수명(경로 선은 옅어짐). */
+export function barNumbers(layer: EffectLayer): (TypedNumber & { name: string })[] {
+  const delay = { name: '지연', unit: 'ms', value: layer.delayMs, min: 0, max: Math.max(DELAY_MAX, layer.delayMs), set: (delayMs: number) => ({ ...layer, delayMs }) }
+  if (layer.style === 'stroke') {
+    const { drawMs, lifeMs } = layer.params
+    return [delay, { name: '옅어짐', unit: 'ms', value: lifeMs - drawMs, min: 0, max: STROKE_LIMITS.lifeMs.max - drawMs, set: (fade) => withParam(layer, 'lifeMs', drawMs + fade) }]
+  }
+  const spec = PARAM_SPECS[layer.style].find(({ key }) => key === 'lifeMs')
+  return spec ? [delay, { name: spec.label, unit: 'ms', value: layer.params.lifeMs, ...parameterBounds(layer, spec), step: spec.step, set: (value) => withParam(layer, 'lifeMs', value) }] : [delay]
+}
 
 export function timeMarks(layer: EffectLayer): TimeMark[] {
   const mark = (key: string): TimeMark[] => {
     const spec = PARAM_SPECS[layer.style].find((item) => item.key === key)
     if (!spec) return []
     const value = parameter(layer, key)
-    return [{ key, label: spec.label, ms: value, text: `${value}ms`, step: Math.max(5, spec.step === 1 ? 10 : spec.step), set: (ms) => setParam(layer, spec, ms) }]
+    return [{ key, label: spec.label, ms: value, text: `${value}ms`, step: Math.max(5, spec.step === 1 ? 10 : spec.step), set: (ms) => setParam(layer, spec, ms),
+      number: { unit: spec.unit, value, ...parameterBounds(layer, spec), step: spec.step, set: (next) => withParam(layer, key, next) } }]
   }
   switch (layer.style) {
     case 'slash': {
@@ -96,12 +111,15 @@ export function timeMarks(layer: EffectLayer): TimeMark[] {
       const { sweep, lifeMs } = layer.params
       const step = lifeMs * spec.step / 100
       return [{ key: 'sweep', label: spec.label, ms: lifeMs * sweep / 100, text: `${sweep}%`, step,
-        set: (ms) => setParam(layer, spec, Math.round(ms / step) * spec.step) }]
+        set: (ms) => setParam(layer, spec, Math.round(ms / step) * spec.step),
+        number: { unit: '%', value: sweep, ...parameterBounds(layer, spec), step: spec.step, set: (next) => withParam(layer, 'sweep', next) } }]
     }
     case 'orb': return mark('pulseMs')
     case 'trail': return mark('gapMs')
     case 'stroke': return [...mark('tailMs'), ...(layer.trace.kind === 'shape' ? [{ key: 'drawMs', label: '펼침 시간', ms: layer.params.drawMs,
-      text: `${layer.params.drawMs}ms`, step: 10, set: (ms: number) => setDraw(layer, ms) }] : [])]
+      text: `${layer.params.drawMs}ms`, step: 10, set: (ms: number) => setDraw(layer, ms),
+      number: { unit: 'ms', value: layer.params.drawMs, min: STROKE_LIMITS.drawMs.min, set: (ms: number) => setDraw(layer, ms),
+        max: Math.min(STROKE_LIMITS.drawMs.max, STROKE_LIMITS.lifeMs.max - layer.params.lifeMs + layer.params.drawMs) } }] : [])]
     default: return []
   }
 }

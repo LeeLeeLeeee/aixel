@@ -67,62 +67,90 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const undo = page.getByRole('button', { name: /^되돌리기 · / })
     const state = page.getByTestId('layer-move-state')
+    const spot = (axis: 'X' | 'Y') => page.getByRole('button', { name: `위치 ${axis} 직접 적기` })
+    const placed = async () => ({ x: Number((await spot('X').textContent())!.slice(1)), y: Number((await spot('Y').textContent())!.slice(1)) })
 
     await button('바위 폭포').click()
     await openStage(page, /^레이어 편집$/)
     await expect(page.getByTestId('layer-editor')).toBeVisible()
     await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
-    await expect(page.getByRole('tab', { name: '위치와 크기' })).toHaveAttribute('aria-selected', 'true')
-    const start = await position(page)
-    await expect(state).toHaveText(`위치 ${start.x},${start.y}`)
+    // W232: 자리는 그림 옆 이름표에 보이고, 그림과 이름표에서 바꿉니다.
+    const picked = button('물보라 옮기기')
+    const start = await placed()
 
     // 끌기: 끄는 동안 지금 위치가 글자로 보이고 무대 자리는 그대로, 놓으면 편집 하나.
     const stage = page.getByTestId('layer-stage')
     const scale = Number(await stage.getAttribute('data-scale'))
     const before = await box(stage)
-    await drag(page, stage, scale * 5, scale * 3, async () => {
-      await expect(state).toHaveText(`위치 ${start.x},${start.y} → ${start.x + 5},${start.y + 3} · 놓으면 저장`)
+    await drag(page, picked, scale * 5, scale * 3, async () => {
+      expect(await placed()).toEqual({ x: start.x + 5, y: start.y + 3 })
       expect(await box(stage)).toEqual(before)
     })
-    await expect(undo).toHaveAccessibleName(`되돌리기 · 물보라 위치 ${start.x},${start.y} → ${start.x + 5},${start.y + 3}`)
-    expect(await position(page)).toEqual({ x: start.x + 5, y: start.y + 3 })
+    await expect(undo).toHaveAccessibleName('되돌리기 · 물보라 위치 바꾸기')
+    expect(await placed()).toEqual({ x: start.x + 5, y: start.y + 3 })
     await undo.click()
-    await expect(page.getByLabel('위치 x')).toHaveValue(String(start.x))
-    await expect(page.getByLabel('위치 y')).toHaveValue(String(start.y))
+    await expect.poll(placed).toEqual(start)
 
     // 화살표 키: 누르고 있다 떼면 편집 하나, 되돌리기 한 번에 처음 자리.
-    await page.locator('.layer-stage').focus()
+    await picked.focus()
     for (let i = 0; i < 3; i++) await page.keyboard.down('ArrowRight')
-    await expect(state).toContainText(`→ ${start.x + 3},${start.y} · 키를 떼면 저장`)
+    await expect.poll(placed).toEqual({ x: start.x + 3, y: start.y })
     await page.keyboard.up('ArrowRight')
-    await expect(undo).toHaveAccessibleName(`되돌리기 · 물보라 위치 ${start.x},${start.y} → ${start.x + 3},${start.y}`)
+    await expect(undo).toHaveAccessibleName('되돌리기 · 물보라 위치 바꾸기')
     await undo.click()
-    await expect(page.getByLabel('위치 x')).toHaveValue(String(start.x))
+    await expect.poll(placed).toEqual(start)
     // Shift는 8칸, 레이어 목록에 초점이 있을 때도 옮깁니다.
     await page.getByTestId('layer-row-spray').locator('.layer-pick').focus()
     await page.keyboard.press('Shift+ArrowDown')
-    await expect(page.getByLabel('위치 y')).toHaveValue(String(start.y + 8))
-    // 위치 x 칸에서는 ←→도 값을 바꿉니다.
+    await expect.poll(placed).toEqual({ x: start.x, y: start.y + 8 })
+    // 손잡이에서 Enter를 누르면 X부터 적고, 바탕을 누르면 바탕을 고릅니다.
     await expect(undo).toHaveAccessibleName(`되돌리기 · 물보라 위치 ${start.x},${start.y} → ${start.x},${start.y + 8}`)
-    await expect(page.getByLabel('위치 x')).toBeEnabled()
-    await page.getByLabel('위치 x').focus()
-    await page.keyboard.press('ArrowRight')
-    await expect(page.getByLabel('위치 x')).toHaveValue(String(start.x + 1))
+    await picked.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('spinbutton', { name: '위치 X' }).fill(String(start.x + 1))
+    await page.keyboard.press('Enter')
+    await expect.poll(placed).toEqual({ x: start.x + 1, y: start.y + 8 })
+
+    // 너비, 흐름과 컷 시간도 그림과 반복 막대에서 바꿉니다. 끌기 하나가 되돌리기 하나입니다.
+    const typed = async (handle: string, tag: string, unit: string, value: string): Promise<void> => {
+      await button(handle).focus()
+      await page.getByRole('button', { name: `${tag} 직접 적기` }).click()
+      await page.getByRole('spinbutton', { name: `${tag} ${unit}` }).fill(value)
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('button', { name: `${tag} 직접 적기` })).toHaveText(`${value}${unit}`)
+    }
+    await page.getByTestId('layer-row-stream').locator('.layer-pick').click()
+    const flow = button('흐름 방향과 속도 손잡이')
+    const first = (await flow.getAttribute('title'))!
+    await drag(page, flow, 0, scale * -60, async () => { await expect(flow).toHaveAttribute('title', /위 ·/) })
+    await expect(undo).toHaveAccessibleName('되돌리기 · 물줄기 흐름 방향과 속도 바꾸기')
+    await undo.click()
+    await expect(flow).toHaveAttribute('title', first)
+    await typed('흐름 방향과 속도 손잡이', '흐름 방향과 속도', '픽셀/초', '40')
+    const loop = page.getByTestId('repeat-loop')
+    const speed = loop.getByRole('button', { name: '재생 배속 끌기' })
+    await speed.scrollIntoViewIfNeeded()
+    await drag(page, speed, -80, 0, async () => { await expect(speed).not.toHaveAttribute('title', '재생 배속 끌기 · 1배') })
+    await expect(undo).toHaveAccessibleName('되돌리기 · 물줄기 재생 배속 바꾸기')
+    await undo.click()
+    await expect(speed).toHaveAttribute('title', '재생 배속 끌기 · 1배')
+
+    // 값 레이어: 안쪽 움직임을 고르면 그 손잡이가 보입니다.
+    await page.getByTestId('layer-row-mist').locator('.layer-pick').click()
+    await typed('뿜는 간격 끌기', '뿜는 간격', 'ms', '260')
+    await page.getByRole('group', { name: '끌 것' }).getByRole('button').nth(1).click()
+    await expect(button('배율 손잡이')).toBeVisible()
 
     // 바탕은 옮기지 않고, 그렇다고 글로 말합니다.
     await page.getByTestId('layer-row-rock').locator('.layer-pick').click()
-    await expect(state).toHaveText('바탕 고정')
+    await expect(page.getByLabel('고른 레이어', { exact: true })).toContainText('바탕 고정')
+    await expect(page.locator('.d4-handle')).toHaveCount(0)
 
-    // 오른쪽 칸: 프레임과 흐르는 그림 레이어의 세 묶음이 칸 안에서 스크롤하지 않습니다.
+    // 오른쪽 칸: 프레임과 흐르는 그림 레이어의 값이 칸 안에서 스크롤하지 않습니다.
     for (const id of ['spray', 'stream']) {
       await page.getByTestId(`layer-row-${id}`).locator('.layer-pick').click()
-      for (const tab of ['재생', '위치와 크기', '움직임']) {
-        await page.getByRole('tab', { name: tab }).click()
-        expect(await innerScrollers(page, '[aria-label="고른 레이어"]'), `${id} ${tab}`).toEqual([])
-      }
+      expect(await innerScrollers(page, '[aria-label="고른 레이어"]'), id).toEqual([])
     }
-    await expect(page.getByRole('group', { name: '흐르는 방향' }).getByRole('button')).toHaveCount(4)
-    await page.getByRole('tab', { name: '위치와 크기' }).click()
 
     // 이펙트 무대에서도 끌어 옮깁니다(배율 2×: 이펙트 한 칸 = 무대 그림 2칸).
     await button('라이브러리').click()

@@ -19,7 +19,7 @@ import { BodyPlanThumb } from '../BodyPlanThumb'
 import { characterFacts, type CharacterContext, type CharacterForm } from './characterForm'
 import { CELLS, drawFigure, figurePlan, handSpot, paintFigure, partBounds, type Bounds, type Figure } from './figure'
 import { measureReach, NOT_ARM } from './reach'
-import { Choices, clamp, DirectStage, Grip, Part, Pills, Tag, type Look, type Scene } from './stage'
+import { Beside, Choices, clamp, DirectStage, Grip, Part, Pills, Tag, type Look, type Scene } from './stage'
 import { viewpointScene } from './viewpoint'
 
 type Range = CharacterComposition['range']
@@ -102,11 +102,11 @@ function place({ W, H, free }: Pick<Look<unknown>, 'W' | 'H' | 'free'>) {
 
 const ARM_FIELDS = (plan: MannequinTemplate) => poseKeys(plan).filter(({ unit, part }) => unit === '°' && /^arm_[lr]_(up|lo)$/.test(part))
 
-function AngleFields({ plan, pose, disabled, onPose }: { plan: MannequinTemplate; pose: MannequinPose; disabled: boolean; onPose: (pose: MannequinPose) => void }): React.JSX.Element {
+function AngleFields({ side, plan, pose, disabled, onPose }: { side: 'l' | 'r'; plan: MannequinTemplate; pose: MannequinPose; disabled: boolean; onPose: (pose: MannequinPose) => void }): React.JSX.Element {
   const [typed, setTyped] = useState<{ key: string; text: string } | null>(null)
-  return <>{(['l', 'r'] as const).map((side) => <div className="new-field" role="group" aria-label={side === 'l' ? '왼팔 각도' : '오른팔 각도'} key={side}>
-    <span className="field-label">{side === 'l' ? '왼팔 각도' : '오른팔 각도'}</span>
-    <div className="new-numbers">{ARM_FIELDS(plan).filter(({ part }) => part.startsWith(`arm_${side}_`)).map(({ key, part, label, min, max }) => <label key={key}>
+  return <div role="group" aria-label={side === 'l' ? '왼팔 각도' : '오른팔 각도'}>
+    <span className="hint">{side === 'l' ? '왼팔 각도' : '오른팔 각도'}</span>
+    {ARM_FIELDS(plan).filter(({ part }) => part.startsWith(`arm_${side}_`)).map(({ key, part, label, min, max }) => <label key={key}>
       <span>{part.endsWith('up') ? '위팔' : '아래팔'} {label}</span>
       <input className="input input-sm" type="number" min={min} max={max} step={1} disabled={disabled}
         value={typed?.key === key ? typed.text : String(Math.round(pose[key] ?? 0))} onBlur={() => setTyped(null)}
@@ -115,8 +115,8 @@ function AngleFields({ plan, pose, disabled, onPose }: { plan: MannequinTemplate
           setTyped({ key, text })
           if (text !== '' && Number.isFinite(Number(text))) onPose({ ...pose, [key]: clamp(Number(text), min, max) })
         }} />
-    </label>)}</div>
-  </div>)}</>
+    </label>)}
+  </div>
 }
 
 /** 새 캐릭터: 틀로 그릴 범위, 몸으로 시점, 손으로 초기 자세, 옆의 자로 키를 정합니다. */
@@ -368,6 +368,22 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
         </>
       }
     },
+    fields(look) {
+      const { value: form } = look, { portrait, effectivePose, armEditable, arms, choice } = factsOf(form)
+      if (sel !== 'pose' || look.drag || portrait || !effectivePose || !armEditable || !plan || (!arms && choice === 'custom')) return null
+      const shape = shapeNow(look), { figure } = shape, { X, Y } = place(look)
+      const hands = figure ? ARM_ENDS.flatMap((hand) => { const at = handSpot(figure, figure.pose, hand); return at ? [{ hand, x: X(at.x), y: Y(at.y) }] : [] }) : []
+      // 왼쪽에 보이는 손의 칸은 왼쪽에, 다른 손의 칸은 오른쪽에 둡니다.
+      const spots = hands.sort((a, b) => a.x - b.x).map((hand, i) => ({
+        ...hand, left: i ? Math.min(X(CELLS) + 100, look.W - 390) : Math.max(X(0) - 140, 96), top: clamp(i ? hand.y : Math.max(hand.y, (Y(shape.all.top) + Y(shape.all.bottom)) / 2 + 88), 90, look.H - 170)
+      }))
+      return <>
+        <svg className="new-beside-line" aria-hidden="true">{spots.map(({ hand, x, y, left, top }) => <path key={hand} d={`M${x} ${y}L${left} ${top}`} />)}</svg>
+        {spots.map(({ hand, left, top }) => <Beside key={hand} of={`hand:${hand}`} x={left} y={top}>
+          <AngleFields side={hand === 'hand_l' ? 'l' : 'r'} plan={plan} pose={poseOf(form, restView(form))} disabled={busy} onPose={(next) => onChange(withArms(form, next, []))} />
+        </Beside>)}
+      </>
+    },
     drags: {
       turn: (_arg, { value: form }) => {
         const { portrait } = factsOf(form), start = restView(form)
@@ -560,7 +576,7 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
   }
 
   function posePanel(form: CharacterForm): ReactNode {
-    const { effectivePose, arms, choice, topView, armEditable, pose, camera } = factsOf(form)
+    const { effectivePose, arms, choice, topView, pose, camera } = factsOf(form)
     const guide = poseGuide(pose, camera, body.partRig, body.bodyPlan?.id, form.composition)
     const options: (readonly [PoseChoice, string])[] = [
       ...(body.partRig === 'biped' ? [...(topView ? [] : [['stride', POSE_LABELS.stride] as const]), ['t', POSE_LABELS.t] as const, ['down', POSE_LABELS.down] as const] : []),
@@ -571,8 +587,6 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
         <Pills label="자세" options={options} now={arms ? null : choice} disabled={busy} onPick={(next) => onChange(setPose(form, next))} hint={arms ? '끌어 정한 팔 자세' : body.partRig === 'biped' ? '팔 벌리기는 부위로 만들 때 씁니다' : null} />
         {!arms && choice === 'custom' ? <textarea aria-label="자세 설명" className="input textarea new-field" disabled={busy} value={form.description}
           placeholder={guide.instruction} onChange={(event) => onChange({ ...form, description: event.target.value })} /> : null}
-        {armEditable && plan && (arms || choice !== 'custom') ? <AngleFields plan={plan} pose={poseOf(form, restView(form))} disabled={busy}
-          onPose={(next) => onChange(withArms(form, next, []))} /> : null}
         <details className="new-field">
           <summary>자세 안내</summary>
           <p className="hint">{guide.instruction} {guide.visible}</p>

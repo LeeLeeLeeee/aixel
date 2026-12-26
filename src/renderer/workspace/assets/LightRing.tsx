@@ -19,15 +19,18 @@ export function ringFit({ at, radius }: Light, width: number, height: number): s
 }
 
 /** 빛 반지름: the ring is dragged anywhere on its edge. It holds to every half tile; Option(Alt) lets go of that. */
-export function LightRing({ light, width, height, tileSize, disabled, onRadius }: {
+export function LightRing({ light, width, height, tileSize, disabled, onRadius, onDrag }: {
   light: Light
   width: number
   height: number
   tileSize: number | null
   disabled: boolean
   onRadius: (radius: number, byKey: boolean) => void
+  /** The radius being dragged, for the number beside the handle. */
+  onDrag: (radius: number | null) => void
 }): React.JSX.Element {
-  const [drag, setDrag] = useState<{ base: Light; radius: number } | null>(null)
+  const [drag, put] = useState<{ base: Light; radius: number } | null>(null)
+  const setDrag = (next: typeof drag): void => { put(next); onDrag(next?.radius ?? null) }
   const pointer = useRef({ x: 0, y: 0, alt: false })
   const box = useRef<HTMLDivElement>(null)
   const radius = drag?.base === light ? drag.radius : light.radius
@@ -60,8 +63,7 @@ export function LightRing({ light, width, height, tileSize, disabled, onRadius }
     <div className="f3-light-radius" style={{ left, top, width: size, aspectRatio: 1, translate: '-50% -50%' }} />
     <DragHandle {...handle} className="fd-ring" aria-label="빛 둘레 끌기" title="빛 반지름" tabIndex={-1}
       style={{ left, top, width: `calc(${size} + ${BAND * 2}px)`, clipPath: BAND_SHAPE }} />
-    <DragHandle {...handle} className="f3-handle f3-mark-light" aria-label="빛 반지름 끌기" title="빛 반지름"
+    <DragHandle {...handle} data-handle="radius" className="f3-handle f3-mark-light" aria-label="빛 반지름 끌기" title="빛 반지름"
       style={{ left: `${(light.at.x + radius) * 100 / width}%`, top }}>↔</DragHandle>
-    <span className="fd-tag fd-light-tag" style={{ left: `${(light.at.x + radius) * 100 / width}%`, top }}>{+radius.toFixed(1)}px</span>
   </div>
 }

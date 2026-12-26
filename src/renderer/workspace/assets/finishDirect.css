@@ -37,7 +37,6 @@
 .fd-ring:hover { background: #f2c94c55; }
 .fd-ring[aria-disabled='true'] { cursor: default; background: transparent; }
 .fd-light .f3-handle { cursor: ew-resize; }
-.fd-light-tag { left: auto; translate: -50% 18px; }
 
 .fd-size-form { padding: 12px; }
 .fd-size-form > .card { margin: 0; padding: 0; border: 0; background: transparent; }
@@ -54,7 +53,7 @@
 .fd-edge[data-edge='left'], .fd-edge[data-edge='right'] { cursor: ew-resize; }
 .fd-edge[data-edge='cols'] { cursor: nwse-resize; }
 
-.fd-poses { box-sizing: border-box; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: center; gap: 20px; width: 100%; height: 100%; padding: 12px 20px 140px; container-type: size; }
+.fd-poses { position: relative; box-sizing: border-box; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: center; gap: 20px; width: 100%; height: 100%; padding: 12px 20px 140px; container-type: size; }
 .fd-pose { display: grid; justify-items: center; align-content: end; gap: 10px; min-width: 0; margin: 0; }
 .fd-pose > figcaption { font-size: 12px; color: #ccc; white-space: nowrap; }
 /* .f3-picture의 너비(stageWorkspace.css)보다 먼저 적용되어야 네 그림이 각자의 칸을 넘지 않습니다. */

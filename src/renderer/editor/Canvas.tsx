@@ -447,7 +447,7 @@ export function Canvas(props: Props): React.JSX.Element {
           props.onWheelZoom(e.deltaY < 0 ? 1 : -1)
         }}
       >
-        <div ref={surfaceRef} className="ed-art" data-background={background}
+        <div ref={surfaceRef} data-picture className="ed-art" data-background={background}
           style={{ width, height, cursor: space ? 'grab' : 'crosshair', '--ed-picture-filter': filter } as React.CSSProperties}>
           {props.behind}
           {beforeCells && bitmap ? <div className="ed-before" style={{ width: overlaid ? width : lineLeft, height }}>

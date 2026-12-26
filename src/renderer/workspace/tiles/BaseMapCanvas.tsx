@@ -34,6 +34,8 @@ type Props = {
   blockedIds: string[]
   onStroke(stroke: BaseStroke): void
   onCopy(clip: DecoClip | null): void
+  /** Things drawn over the map, in screen px from its corner. */
+  over?: React.ReactNode
   onArea(width: number, height: number): void
 }
 
@@ -239,10 +241,11 @@ export function BaseMapCanvas(p: Props): React.JSX.Element {
 
   return <div ref={area} className={`tm-area tm-tool-${p.tool === "hand" ? "hand" : "brush"}`}>
     <div className="tm-surface">
-      <div className="tm-drawing" style={{ width: Math.round(W * p.scale), height: Math.round(H * p.scale) }}
+      <div className="tm-drawing" data-picture="" style={{ width: Math.round(W * p.scale), height: Math.round(H * p.scale) }}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
         <canvas ref={picture} className="tm-picture" role="img" aria-label="바탕 시험 맵" style={{ width: Math.round(W * p.scale), height: Math.round(H * p.scale) }} />
         <canvas ref={overlay} className="tm-overlay" aria-hidden="true" />
+        {p.over}
       </div>
     </div>
   </div>

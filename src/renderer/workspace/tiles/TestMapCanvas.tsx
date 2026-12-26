@@ -396,7 +396,7 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   const painting = p.editable && (p.tool === 'brush' || p.tool === 'erase' || p.tool === 'fill')
   return <div ref={area} className={`tm-area tm-tool-${p.tool}`} onScroll={(event) => p.onScroll(event.currentTarget.scrollLeft, event.currentTarget.scrollTop)}>
     <div className="tm-surface">
-      <div className={p.lowerEmpty && under.kind === 'checker' ? 'tm-drawing tm-under-checker' : 'tm-drawing'} data-underlay={p.lowerEmpty ? under.kind : undefined}
+      <div className={p.lowerEmpty && under.kind === 'checker' ? 'tm-drawing tm-under-checker' : 'tm-drawing'} data-underlay={p.lowerEmpty ? under.kind : undefined} data-picture=""
         style={{ width: shownW, height: shownH, backgroundSize: p.collection ? `${16 * p.scale}px ${16 * p.scale}px` : undefined, backgroundColor: p.lowerEmpty && under.kind === 'color' ? p.lowerColor : undefined }}
         onPointerDown={(event) => {
           if (event.button !== 0) return

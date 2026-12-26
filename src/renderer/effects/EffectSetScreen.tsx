@@ -9,11 +9,13 @@ import type { PathListItem } from '../../shared/effectPaths'
 import type { StartShape } from '../../shared/startShapes'
 import { LibraryEditorFrame } from '../library/LibraryEditorFrame'
 import { EffectSendDialog } from './EffectSendDialog'
-import { EffectStageHost } from './EffectStage'
+import { EffectStageHost, STAGE_H, STAGE_W } from './EffectStage'
 import { EffectThumb, useLoadedImages } from './EffectThumb'
 import { PathPicker } from './PathCard'
 import { openPathEditor } from './pathNav'
 import { buildSetSequence, frameImages, phaseStageEffect, sequenceCaption, travelOf } from './setSequence'
+import { clamp, DragHandle } from '../scene/DragHandle'
+import { HandleTags } from '../workspace/effects/HandleTags'
 import type { PathRef, PathUse, TimedPoint } from '../../shared/effects/paths'
 import './effectSet.css'
 
@@ -292,11 +294,25 @@ function SetPreviewPanel({ root, setId, view, comparing, onView, onError }: {
     setPreview(next)
     void window.aixelEffectSets.savePreview(root, setId, next).then((r) => r.ok ? onView(r.value) : onError(r.error))
   }
+  const [held, setHeld] = useState<'hit' | 'flight' | null>(null)
+  const drop = (): void => { setHeld(null); setPreview(file.preview) }
+  const change = (key: 'distance' | 'travelMs', value: number, commit: boolean): void => {
+    const next = { ...preview, [key]: Math.round(clamp(value, 0, key === 'distance' ? 1024 : 10000)) }
+    setHeld(commit ? null : key === 'distance' ? 'hit' : 'flight')
+    if (!commit) return setPreview(next)
+    if (next[key] !== file.preview[key]) save(next)
+    else setPreview(next)
+  }
   // The chain is placed from the attacker: the cast is at the attacker, the hit at the target.
   const stagePreview: EffectPreview = { ...preview.stage, attach: 'attacker' }
   const hostAsset = phases.find((p) => p.ref)?.ref?.assetId ?? null
   const shown = target?.effect ? phaseStageEffect(target.effect) : sequence.effect
   const strip = sequence.parts
+  // 비행 시간이 0이면 이어 보기에서는 빠지지만, 다시 늘릴 수 있게 막대에는 남깁니다.
+  const bar = phases.flatMap(({ phase, ref }) => {
+    const part = strip.find((item) => item.phase === phase)
+    return part ? [{ phase, ms: part.ms }] : phase === 'travel' && ref ? [{ phase, ms: 0 }] : []
+  })
 
   return (
     <section className="card effect-set-preview" aria-label="이어 보기">
@@ -304,27 +320,53 @@ function SetPreviewPanel({ root, setId, view, comparing, onView, onError }: {
       {hostAsset ? (
         <EffectStageHost root={root} assetId={hostAsset} effect={shown} compare={compare}
           caption={target ? undefined : (_scene, effectMs) => sequenceCaption(strip, effectMs)}
-          targetDistance={Math.max(16, travel.distance)} preview={stagePreview} compact fixedAttachment
+          targetDistance={Math.max(16, travel.distance)} mark={target ? undefined : ({ x, y, scale, facing, centred }) => {
+            const way = facing === 'left' ? -1 : 1
+            return <>
+              <i data-avoid className="effect-set-body" style={{ left: `${Math.min(x, x + way * travel.distance * scale) / STAGE_W * 100}%`, top: `${(y - 24) / STAGE_H * 100}%`,
+                width: `${travel.distance * scale / STAGE_W * 100}%`, height: `${48 / STAGE_H * 100}%` }} />
+              <DragHandle data-handle="hit" className="effect-set-handle effect-set-hit" aria-label="맞는 자리 끌기" title={`맞는 자리 · 비행 거리 ${travel.distance}px`}
+                aria-disabled={!!pathPoints || undefined} cancel={drop}
+                style={{ left: `${clamp(x + way * travel.distance * scale, 12, STAGE_W - 12) / STAGE_W * 100}%`, top: `${y / STAGE_H * 100}%` }}
+                start={(element) => {
+                  if (pathPoints) return null
+                  // 공격자와 대상이 가운데에서 함께 벌어지므로 끈 거리의 두 배가 늘어야 손잡이가 따라옵니다.
+                  const per = STAGE_W / element.parentElement!.clientWidth / scale * (centred ? 2 : 1) * way
+                  return (dx, dy, commit, keyboard) => change('distance', travel.distance + (keyboard ? dx * way - dy : dx * per), commit)
+                }}>↔</DragHandle>
+            </>
+          }} preview={stagePreview} compact fixedAttachment
           onPreview={(stage) => save({ ...preview, stage: { ...stage, attach: preview.stage.attach } })} />
       ) : <p className="hint effect-set-empty">이어 볼 이펙트 없음</p>}
-      <div className="effect-set-timing">
-        <div className="effect-set-strip" aria-label="단계 시간">
-          {strip.map((part) => (
-            <span key={part.phase} style={{ flex: Math.max(1, part.ms) }}>{SET_PHASE_LABELS[part.phase]} {part.ms}ms</span>
-          ))}
-        </div>
-        <div className="effect-set-fields">
-          <label className="hint">비행 거리
-            <input className="input input-sm" type="number" min={0} max={1024} value={travel.distance} aria-label="비행 거리" disabled={!!pathPoints}
-              onChange={(e) => save({ ...preview, distance: Math.max(0, Math.min(1024, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
-            px</label>
-          <label className="hint">비행 시간
-            <input className="input input-sm" type="number" min={0} max={10000} step={50} value={travel.travelMs} aria-label="비행 시간" disabled={!!pathPoints}
-              onChange={(e) => save({ ...preview, travelMs: Math.max(0, Math.min(10000, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
-            ms</label>
+      <div className="effect-set-timing" data-tags={!target || undefined}>
+        <div data-picture className="effect-set-strip" aria-label="단계 시간">
+          {bar.map((part) => part.phase === 'travel' ? (
+            <span key={part.phase} data-travel style={{ flex: part.ms }}>{SET_PHASE_LABELS[part.phase]} {part.ms}ms
+              <DragHandle data-handle="flight" className="effect-set-handle effect-set-flight" aria-label="비행 시간 끌기" title="비행 시간"
+                aria-disabled={!!pathPoints || undefined} cancel={drop} keyboardStep={50}
+                start={(element) => {
+                  if (pathPoints) return null
+                  const whole = element.closest('.effect-set-strip')!.clientWidth
+                  const at = bar.indexOf(part)
+                  const sum = (items: typeof bar): number => items.reduce((ms, item) => ms + item.ms, 0)
+                  const [before, after] = [sum(bar.slice(0, at)), sum(bar.slice(at + 1))]
+                  const edge = element.parentElement!.offsetLeft + element.parentElement!.offsetWidth
+                  // 막대는 늘 전체 너비이므로, 조각의 끝이 끈 자리에 오는 시간을 앞뒤 단계의 시간에서 거꾸로 셉니다.
+                  const timeAt = (dx: number): number => {
+                    const next = clamp(edge + dx, 0, whole - 12)
+                    return after ? after * next / (whole - next) - before : part.ms + dx * 5
+                  }
+                  return (dx, dy, commit, keyboard) => change('travelMs', keyboard ? part.ms + dx - dy
+                    : Math.round((part.ms + timeAt(dx) - timeAt(0)) / 10) * 10, commit)
+                }} /></span>
+          ) : <span key={part.phase} style={{ flex: Math.max(1, part.ms) }}>{SET_PHASE_LABELS[part.phase]} {part.ms}ms</span>)}
         </div>
       </div>
-      <p className="hint">{pathPoints ? '거리·시간 · 날아감 길 기준 · ' : ''}미리 보기 설정 · 게임의 속도와 판정은 스킬 값 기준 · 투사체는 직선 이동 · 빈 단계는 이어 보기에서 빠짐</p>
+      <p data-avoid className="hint">{pathPoints ? '거리·시간 · 날아감 길 기준 · ' : ''}미리 보기 설정 · 게임의 속도와 판정은 스킬 값 기준 · 투사체는 직선 이동 · 빈 단계는 이어 보기에서 빠짐</p>
+      <HandleTags of={file.setId} first={['hit', 'flight']} held={held} disabled={!!pathPoints} tags={target || !hostAsset ? [] : [
+        { key: 'hit', label: '비행 거리', numbers: [{ unit: 'px', value: travel.distance, min: 0, max: 1024, save: (value) => change('distance', value, true) }] },
+        ...bar.some(({ phase }) => phase === 'travel') ? [{ key: 'flight', label: '비행 시간', numbers: [{ unit: 'ms', value: travel.travelMs, min: 0, max: 10000, save: (value: number) => change('travelMs', value, true) }] }] : []
+      ]} />
     </section>
   )
 }
