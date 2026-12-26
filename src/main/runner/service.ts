@@ -23,6 +23,7 @@ import { DESIGN } from '../../core/stages/character'
 import { actLibraryDocAs } from '../../core/mannequinLibrary'
 import { saveMotionDraft } from '../../core/stages/motionDraft'
 import { poseContext } from '../../core/stages/motionPose'
+import { sentMiddles } from '../../core/stages/poseMotion'
 import { prepareSketchDraw, prepareSketchRead, saveDrawnSketch } from '../../core/stages/motionSketch'
 import { finishedPose, poseBody } from '../../core/ai/motionPoseRun'
 import { drawnAfterDocument, drawnFitWarnings } from '../../core/stages/drawnCuts'
@@ -109,8 +110,9 @@ const pixelRuns = (notify: (target: RunTarget) => void): RunKind<PreparedStageRu
     if (prepared.task.kind === 'motionDraft') {
       guard()
       if (prepared.poseRun) {
-        const { base } = prepared.poseRun
-        const result = finishedPose(prepared.poseRun)
+        const { base, sketch } = prepared.poseRun
+        const middlesOf = sketch ? await sentMiddles(prepared.asset, await poseContext(prepared.asset, base.id)) : undefined
+        const result = finishedPose(prepared.poseRun, middlesOf)
         if (result?.notice) note?.(result.notice)
         if (result) await actLibraryDocAs(prepared.asset.lib, 'motion', base.id, runId ?? 'motion-pose',
           { type: 'edit', hash: base.hash, reason: 'AI 편집', document: result.document }, guard)
