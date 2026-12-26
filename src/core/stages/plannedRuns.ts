@@ -35,7 +35,7 @@ import {
 } from './plannedMotion'
 import { DIRECTION_WORDS } from '../../shared/rig'
 import { isGait, isSideView } from './poseMotion'
-import { cutAreas, drawPoses, poseFrames, poseSheet, sheetZoom, type CutArea } from './poseSheet'
+import { cutAreas, drawPoses, poseFrames, poseSheet, sheetZoom, type CutArea, type HiddenFar } from './poseSheet'
 import { fill, readWords } from './drawCode'
 import { AREA_SPARE, directRequest, feetRow, fileNames, measureDirect, otherMotion, placeDirect, readDirectHands, wrongLines, type DirectJob } from './directDraw'
 import { runRecordPath, type RunRecord } from './planRecord'
@@ -216,7 +216,8 @@ async function directJob(prepared: PlannedPrepared, pose: PlanPose, base: Rgba) 
   const cuts = settings.aiPlan!.cuts.filter(({ cutId }) => send.includes(cutId))
   // A small model's limbs are a cell or two wide: at the game's size its outline hides which one is near.
   const poseZoom = Math.max(2, Math.min(8, Math.floor(640 / Math.max(base.width, base.height) / 2) * 2))
-  const [{ areas, head }, poses] = await Promise.all([cutAreas(pose, frames, base, AREA_SPARE, doc.loop), drawPoses(pose, frames, base, poseZoom)])
+  const hidden: HiddenFar[] = []
+  const [{ areas, head }, poses] = await Promise.all([cutAreas(pose, frames, base, AREA_SPARE, doc.loop), drawPoses(pose, frames, base, poseZoom, undefined, hidden)])
   const document = (await readPinned(asset, prepared.inputs[0])).document
   const still = await stillPicture(prepared, base, doc, send)
   // Its cuts are where the still picture is, not where the 모형 breathes to.
@@ -231,7 +232,7 @@ async function directJob(prepared: PlannedPrepared, pose: PlanPose, base: Rgba) 
   const job: DirectJob = { base, palette: document.palette, head, poseZoom, ...(still && { still }), cuts: cuts.map(({ cutId }, i) => {
     const at = doc.cuts.findIndex(({ id }) => id === cutId)
     if (at < 0) throw new Error('자세에 없는 컷이 있습니다. 자세 화면에서 다시 확정해 주세요.')
-    return { cutId, number: i + 1, area: areaOf(areas[at]), pose: poses[at] }
+    return { cutId, number: i + 1, area: areaOf(areas[at]), pose: poses[at], ...(!still && { hidden: hidden[at] }) }
   }) }
   return { job, cuts, posed }
 }

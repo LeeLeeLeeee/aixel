@@ -21,7 +21,7 @@ import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba }
 import { fill, lookCommand } from './drawCode'
 import { findMotions, sameSource, type MotionSettings } from './motions'
 import { celKey, PLAN_RESULT_TEXT, type PlanCheckFile } from './plannedMotion'
-import type { CutArea, Edges } from './poseSheet'
+import type { CutArea, Edges, HiddenFar } from './poseSheet'
 import { walkName } from './walkChecks'
 
 /** Room beside the model's box, as a share of the 기준 그림's size. */
@@ -49,7 +49,7 @@ export interface DirectJob {
   /** A motion that hardly moves: every cut is `picture` (null: the first cut drawn) but for the cells that breathe. */
   still?: { picture: Rgba | null }
   /** `number`: the cut's place among the ones sent, which names its files. */
-  cuts: { cutId: string; number: number; area: CutArea; pose?: Rgba }[]
+  cuts: { cutId: string; number: number; area: CutArea; pose?: Rgba; hidden?: HiddenFar }[]
 }
 
 /** The first row of the feet, which no cut of a still motion moves. */
@@ -164,6 +164,23 @@ export async function writeOutfits(folder: string, base: Rgba, cuts: readonly Rg
 }
 
 /**
+ * W231: the turned-over cuts whose far leg the model hides, and what the rules on far limbs say of them. Without it an AI told to
+ * draw both legs in every cut stretches the hidden one out. A motion without such a cut is asked in the words it always was.
+ */
+function hiddenWords(cuts: DirectJob['cuts'], words: Record<string, string>): Record<'hiddenCuts' | 'hiddenList' | 'hiddenShade', string> {
+  const legs = cuts.filter(({ hidden }) => hidden?.legs)
+  if (!legs.length) return { hiddenCuts: '', hiddenList: '', hiddenShade: '' }
+  const line = (arms: boolean, limbs: string): string[] => {
+    const numbers = legs.filter(({ hidden }) => hidden!.arms === arms).map(({ number }) => number)
+    return numbers.length ? [`${numbers.join(', ')}컷 ${limbs}`] : []
+  }
+  return {
+    hiddenCuts: `${fill(words['가려진 컷'], { limbs: [...line(true, '팔과 다리'), ...line(false, '다리')].join(' / ') })}\n`,
+    hiddenList: ` ${words['가려진 컷 목록']}`, hiddenShade: ` ${words['가려진 컷 색']}`
+  }
+}
+
+/**
  * The request of a motion painted cell by cell: its files in the run folder, its words and the one look at what is off.
  * `told`: what a motion with poses and one without say differently in `motion-direct.md`.
  */
@@ -174,7 +191,7 @@ export async function directRequest(tools: { resourceRoot: string; pythonPath: s
   const range = ({ left, right, top, bottom }: Edges): string => `x ${left}~${right}, y ${top}~${bottom}`
   const { base, head } = job
   const values = {
-    ...told, count: String(job.cuts.length), width: String(base.width), height: String(base.height), zoom: String(zoom), poseZoom: String(job.poseZoom),
+    ...told, ...hiddenWords(job.cuts, words), count: String(job.cuts.length), width: String(base.width), height: String(base.height), zoom: String(zoom), poseZoom: String(job.poseZoom),
     left: String(box.left), right: String(box.right), top: String(box.top), bottom: String(box.bottom),
     given: given.filter(Boolean).map((line) => `${line}\n`).join(''),
     look: command.map((word) => `"${word}"`).join(' '), files: job.cuts.map(({ number }) => `out/cut-${number}.png`).join(', '),
