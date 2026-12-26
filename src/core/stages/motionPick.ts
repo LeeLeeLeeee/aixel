@@ -31,6 +31,7 @@ import { heldArmOf, saveHeldArm } from './heldArm'
 import { readMotionDrafts } from './motionDraft'
 import { rigLayer } from './rigStages'
 import { graphLock, readPinned } from './state'
+import { curlingNow } from './taskInputs'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
 type AssetTarget = { root: string; assetId: string }
@@ -56,7 +57,7 @@ async function screenModel(asset: AssetHandle): Promise<{ fit: MannequinFit; can
   const fit = model?.fit ?? (version && mannequinLayer(version.document)?.layer.mannequin)
   if (!fit || !version) return null
   const rigRefresh = rig && model ? await rigRefreshStage(asset, rig, model.fit).catch(() => undefined) : undefined
-  return { fit: motionFit(fit, asset.meta.initialPose), canvas: { width: version.document.width, height: version.document.height }, ...(rigRefresh && { rigRefresh }) }
+  return { fit: motionFit(await curlingNow(asset, fit), asset.meta.initialPose), canvas: { width: version.document.width, height: version.document.height }, ...(rigRefresh && { rigRefresh }) }
 }
 
 /** What runs a step through: 05, 06 and each drawn direction's 08, with their confirmed 판. */
@@ -156,7 +157,7 @@ export async function pickInfo(asset: AssetHandle, python?: PythonOptions): Prom
   for (const dir of asset.meta.directionParts ?? []) {
     const rig = await latestReference(asset, 'rig', dir)
     const placed = rig ? (await characterModel(asset, rig)).fit : pictures?.document.directions?.placements?.[dir]?.fit
-    if (placed || base) directions.push({ dir, label: DIRECTION_WORDS[dir], fit: placed ?? fitFacing(fit, base!, dir) })
+    if (placed || base) directions.push({ dir, label: DIRECTION_WORDS[dir], fit: placed ? await curlingNow(asset, placed) : fitFacing(fit, base!, dir) })
   }
   const offered = await modelOptions(asset)
   const options = await Promise.all(offered.options.map(async (option) => {

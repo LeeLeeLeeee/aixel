@@ -3,7 +3,7 @@
  * default motion (no 틀 values); the person changes the poses in the 자세 screen.
  */
 import { motionForBody } from './bodyMotion'
-import { bodyPlan, bodyPlanFor, type BodyPlanRef } from './bodyPlan'
+import { bodyPlan, bodyPlanFor, sameBody, type BodyPlanRef } from './bodyPlan'
 import { onFloor, stepPoses, type FootPlace } from './gaits'
 import type { MannequinPose } from './mannequin'
 import { previewFit, type DefaultMotion, type MotionDoc } from './mannequinMotion'
@@ -66,7 +66,7 @@ function humanoidActions(): DefaultMotion[] {
 
 export function actionMotions(ref: BodyPlanRef): DefaultMotion[] {
   const plan = ref.template === 'humanoid' ? { id: 'humanoid', version: ref.templateVersion } : bodyPlan(ref.template, ref.templateVersion)?.from
-  if (plan?.id !== 'humanoid' || plan.version !== 1) return []
+  if (plan?.id !== 'humanoid' || !sameBody({ template: plan.id, templateVersion: plan.version }, { template: 'humanoid', templateVersion: 1 })) return []
   const made = humanoidActions()
   if (ref.template === 'humanoid') return made
   const fit = previewFit(ref, { azimuth: 270, elevation: 0 })

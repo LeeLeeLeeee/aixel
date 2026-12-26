@@ -1,7 +1,8 @@
 import { Matrix4, Vector3 } from 'three'
 import { legShape, solveLeg } from './gaits'
 import type { MannequinFit, MannequinPose } from './mannequin'
-import { cameraFor, partLowest, posedModel, type PosedModel } from './mannequinModel'
+import { cameraFor, partLowest, posedModel, straightPrim, type PosedModel } from './mannequinModel'
+import { bendPoint } from './partCurl'
 
 export function screenDrag(view: MannequinFit['view'], dx: number, dy: number): Vector3 {
   const { r, u } = cameraFor(view)
@@ -9,8 +10,10 @@ export function screenDrag(view: MannequinFit['view'], dx: number, dy: number): 
 }
 
 export function footContact(model: PosedModel, id: string): Vector3 {
-  const shape = model.parts.find(p => p.id === id)?.prims[0]
+  const part = model.parts.find(p => p.id === id)
+  const shape = part?.prims[0] && straightPrim(part.prims[0])
   const point = shape && 'center' in shape ? shape.center.clone() : new Vector3()
+  if (part?.bend) point.copy(bendPoint(part.bend, point))
   point.applyMatrix4(model.world.get(id)!)
   point.y = partLowest(model, id) ?? point.y
   return point

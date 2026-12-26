@@ -1,5 +1,5 @@
 import { bodyPlanFor, bodyPlanName, sameBody } from './bodyPlan'
-import { controlKey, poseKeys, type ChainSpec, type MannequinFit, type MannequinTemplate } from './mannequin'
+import { CURL_NAMES, controlKey, partTurns, poseKeys, type ChainSpec, type MannequinFit, type MannequinTemplate } from './mannequin'
 import type { MotionDoc } from './mannequinMotion'
 import { wordJosa } from './korean'
 import { chainLabel, partLabel } from './partNames'
@@ -34,8 +34,10 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
   const same = sameBody(motion, fit)
   const source = new Map(poseKeys(from).map((key) => [key.key, key]))
   const target = new Set(poseKeys(to).map((key) => key.key))
+  const isCurl = (key: string): boolean => CURL_NAMES.some((name) => key.endsWith(`.${name}`))
   const compatible = (key: string): boolean => {
-    if (same) return true
+    // The same body may still not curl there (W232).
+    if (same) return !isCurl(key) || target.has(key)
     if (!source.has(key) || !target.has(key)) return false
     if (key.startsWith('@')) {
       const a = from.controls?.find(({ id }) => controlKey(id) === key)?.at
@@ -48,8 +50,8 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
     const a = from.parts.find((p) => p.id === id)
     const b = to.parts.find((p) => p.id === id)
     if (!a || !b) return false
-    const aa = a.angles.find((angle) => angle.name === property)
-    const bb = b.angles.find((angle) => angle.name === property)
+    const aa = partTurns(a).find((angle) => angle.name === property)
+    const bb = partTurns(b).find((angle) => angle.name === property)
     return a.side === b.side && aa?.axis === bb?.axis && aa?.sign === bb?.sign
   }
   // Old built-in walks predate requires. Their travel and planted limbs still identify them.
@@ -86,6 +88,11 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
   if (!problem && usedParts.size > 0 && matchedParts.size === 0) {
     problem = '이 캐릭터에는 이 동작과 맞는 부위가 없습니다.'
   }
-  const omitted = [...new Set(used.filter((key) => !compatible(key)).map((key) => key.startsWith('@') ? source.get(key)?.label ?? key : source.get(key)?.partLabel ?? key))]
-  return { same, compatible, problem, omitted, matched: matchedParts.size, total: usedParts.size }
+  const lost = used.filter((key) => !compatible(key))
+  /** W232: 「몸통 말기」, said by itself: the part may move here and only stay straight. */
+  const uncurled = [...new Set(lost.filter(isCurl).map((key) => `${source.get(key)?.partLabel ?? key.split('.')[0]} 말기`))]
+  const omitted = [...new Set([
+    ...lost.filter((key) => !isCurl(key)).map((key) => key.startsWith('@') ? source.get(key)?.label ?? key : source.get(key)?.partLabel ?? key), ...uncurled
+  ])]
+  return { same, compatible, problem, omitted, uncurled, matched: matchedParts.size, total: usedParts.size }
 }

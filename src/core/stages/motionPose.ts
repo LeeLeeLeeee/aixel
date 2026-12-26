@@ -19,7 +19,7 @@ import { actLibraryDoc, addLibraryMotion, draftMotion, openLibraryDoc, readLibra
 import { directionDefaults, stageAsset } from './character'
 import { draftBody } from './motionDraft'
 import { graphLock } from './state'
-import { motionForBody, motionMatch } from '../../shared/bodyMotion'
+import { motionForBody, motionMatch, onPlanOf } from '../../shared/bodyMotion'
 import { actionMotions } from '../../shared/actionMotions'
 import { bodyDefaultsFor } from '../../shared/bodyMotionDefaults'
 import { StageStore } from '../stage'
@@ -31,6 +31,7 @@ import { levelShare, poseSheetPictures, savePoseMotions } from './poseMotion'
 import { draftPictures } from './motionDraftPicture'
 import { characterModel } from './modelOffer'
 import { readSketch } from './motionSketch'
+import { curlingNow } from './taskInputs'
 
 type Target = { root: string; assetId: string }
 type Options = { resourceRoot: string; pythonPath?: string }
@@ -83,7 +84,7 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
     const own = flip ? undefined : await registration(i ? dir : undefined)
     return {
       dir, flip, ...own, ...(!flip && !own && keeps(dir) && { kept: true as const }),
-      ready: !!source, drawable: !flip && !!await drawnReference(asset, i ? dir : undefined), ...(placed && { fit: placed }),
+      ready: !!source, drawable: !flip && !!await drawnReference(asset, i ? dir : undefined), ...(placed && { fit: await curlingNow(asset, placed) }),
       amount: look.exaggeration[flip ?? dir] ?? exaggeration.default
     }
   }))
@@ -123,7 +124,7 @@ export async function previewDirections(asset: AssetHandle, session: PoseSession
 /** On the same body the keys stay as saved: each view fills in this character's own standing pose when it is drawn. */
 function motionFor(source: MotionDoc, fit: MannequinFit): MotionDoc {
   const match = motionMatch(source, fit)
-  return match.same ? { ...source, template: fit.template, templateVersion: fit.templateVersion } : motionForBody(source, fit, match)
+  return match.same ? onPlanOf(source, fit) : motionForBody(source, fit, match)
 }
 
 async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type: 'create' | 'migrate' }>) {
@@ -178,7 +179,7 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
   const sketch = input.sketch ? await readSketch(asset, input.sketch) : null
   if (input.sketch && !sketch) throw new Error('시안을 찾지 못했습니다')
   const doc = sketch ? sketchMotion(sketch.sketch, fit) : old ?? (legacy && (planned || legacy.plan.rows.length) ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit), ...actionMotions(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, strikingHand(input.arm ? { arm: input.arm } : held)), true) : empty))
-  const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...doc, name }, false)
+  const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...onPlanOf(doc, fit), name }, false)
   look.copies.push({ name, id, motionRest: fit.motionRest, ...(legacy ? made?.frontWalk && { frontWalk: true, sideWalk: made.sideWalk } : newWalkLook(doc)),
     // The words of a motion from a library one only say which it was.
     request: legacy ? legacy.model ? made?.request ?? '' : legacy.request.description : input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), ...(input.sketch && { sketch: input.sketch }), ...(legacy && { legacyStage, redraws: [] }) })
@@ -249,7 +250,7 @@ async function createRewalk(asset: AssetHandle, name: string): Promise<string> {
   if (doc.cuts.length === times.length) {
     doc.cuts.forEach((c, i) => { c.ms = Math.max(MS_LIMIT.min, Math.min(MS_LIMIT.max, times[i])) })
   }
-  const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...doc, name }, false)
+  const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...onPlanOf(doc, fit), name }, false)
   const look = await lookOf(asset)
   look.copies.push({ name, id, motionRest: fit.motionRest, frontWalk: true, sideWalk: true, redraws: NEW_WALK_DIRECTIONS.filter(d => d !== 's'), request: walk.copy?.request ?? '',
     origin: poseOrigin({ type: 'create', name, request: '', template: template.id }), legacyStage: walk.stageId })
@@ -305,7 +306,7 @@ export async function poseSession(target: Target, action: PoseAction, options: O
     if (!template.values.find(v => v.id === 'cuts')?.choices?.includes(action.cuts)) throw new Error('이 틀에서 쓸 수 없는 컷 수입니다.')
     const resized = templateMotion(template, { ...from.values, cuts: action.cuts }, basisOf(session.fit), true)
     await actLibraryDoc(asset.lib, 'motion', copy.id, { type: 'edit', hash: action.hash, reason: '대기 컷 수',
-      document: { ...resized, name: document.name } })
+      document: { ...onPlanOf(resized, session.fit), name: document.name } })
     return poseContext(asset, copy.id)
   }
   if (action.type === 'restoreCuts' && copy.version) {

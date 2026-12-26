@@ -21,11 +21,12 @@ import {
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import { assertLive, author, baseHashArg, defineTool, png, reasonArg, requireEdit, save, type AiTool, type ToolContext, type ToolImage, type ToolOutput } from './toolBase'
 import { valueNames } from './mannequinTools'
+import { onPlanOf, withCurls } from '../../shared/bodyMotion'
 import { stageAsset } from '../stages/character'
 import { poseContext } from '../stages/motionPose'
 import { strikingHand } from '../../shared/heldArm'
 import { basisOf, defaultValues, templateMotion, templatesFor, templateValues } from '../../shared/motionTemplates'
-import { characterPreview, currentPose, stagePose } from './motionPoseRun'
+import { characterPreview, currentPose, poseBody, stagePose } from './motionPoseRun'
 import { sideBySide } from './view'
 
 const SIDE_VIEW = { azimuth: 270, elevation: 0 }
@@ -79,9 +80,11 @@ function describeDoc(view: MannequinDocView): string[] {
 }
 
 /** Saves one edit of the document (one undo step) and answers with every pose or cut before and after. */
-async function saveDoc(ctx: ToolContext, opened: Opened, args: { baseHash: string; reason: string }, next: MannequinLibraryDoc, what: string[]): Promise<ToolOutput> {
+async function saveDoc(ctx: ToolContext, opened: Opened, args: { baseHash: string; reason: string }, edited: MannequinLibraryDoc, what: string[]): Promise<ToolOutput> {
   requireEdit(ctx)
   checkBase(opened.view, args.baseHash)
+  const body = ctx.key.mannequinDoc?.poseRun?.body
+  const next = body && edited.kind === 'motion' ? withCurls(edited, body) : edited
   const problem = libraryDocProblem(next)
   if (problem) throw new Error(`아무것도 바꾸지 않았습니다: ${problem}`)
   const before = opened.view.document
@@ -135,7 +138,7 @@ const readTool = defineTool({
     const run = ctx.key.mannequinDoc?.poseRun
     if (run && doc.kind === 'motion') {
       const result = await characterPreview(ctx.key.libraryRoot, run, doc, false)
-      return { ...result, text: [...describeDoc(view), ...valueNames(bodyPlanFor(doc)), result.text].join('\n') }
+      return { ...result, text: [...describeDoc(view), ...valueNames(bodyPlanFor(poseBody(run, doc))), result.text].join('\n') }
     }
     return {
       text: [...describeDoc(view), ...valueNames(bodyPlanFor(doc))].join('\n'),
@@ -156,7 +159,7 @@ const poseTool = defineTool({
     const opened = await openDoc(ctx)
     const doc = opened.view.document
     const target = pick(doc, args, true)
-    const template = bodyPlanFor(doc)
+    const template = bodyPlanFor(poseBody(ctx.key.mannequinDoc?.poseRun, doc))
     const entries = Object.entries(args.values)
     if (entries.length === 0) throw new Error('고칠 값을 하나 이상 적어 주세요')
     const refused = entries.flatMap(([key, e]) => {
@@ -430,7 +433,7 @@ const templateTool = defineTool({
       if (!def || value < def.min || value > def.max || def.choices && !def.choices.includes(value)) throw new Error(`${id} 범위 밖 · ${def ? def.choices ?? [def.min, def.max] : '없는 값'}`)
     }
     const next = templateMotion(t, values, basisFor(t.id), true)
-    return saveDoc(ctx, opened, { baseHash: args.baseHash, reason: args.reason }, { ...next, name: opened.view.document.name }, [t.name])
+    return saveDoc(ctx, opened, { baseHash: args.baseHash, reason: args.reason }, { ...onPlanOf(next, fit), name: opened.view.document.name }, [t.name])
   }
 })
 

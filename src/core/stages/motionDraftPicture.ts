@@ -7,6 +7,7 @@ import { motionForBody, motionGround } from '../../shared/bodyMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import { expectedOcclusions, focalSilhouette, projectMotion, redrawWarning, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
+import { curledIn, flatCurlWarning } from '../../shared/partCurl'
 import { writeJsonAtomic } from '../fsx'
 import { variantOf } from '../methods/pixel/rigFolderIo'
 import type { AssetHandle } from '../asset'
@@ -75,6 +76,10 @@ export async function draftPictures(asset: AssetHandle, parts: PixelDocument | u
       return `data:image/png;base64,${encodePng({ width, height, data }).toString('base64')}`
     })
     return { warnings, models }
+  }
+  for (const [i, { model, pose }] of frames.entries()) {
+    const curled = curledIn(model.template, pose)
+    if (curled.length) warnings[i].push(flatCurlWarning(curled))
   }
   const source = rigLayer(setup)!
   const { footTargets, dy } = motionFootTargets(fit, frames, source.skeleton!.groundY)

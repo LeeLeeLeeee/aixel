@@ -5,6 +5,7 @@
  */
 import { bodyPlanFor, type BodyPlanRef } from './bodyPlan'
 import { poseKeys, type MannequinFit, type MannequinPose, type PoseKeyInfo } from './mannequin'
+import { curlGuide } from './partCurl'
 import { FLOOR_TOLERANCE, libraryDocProblem, MS_LIMIT, WEAPON_ANGLE_LIMIT, type MotionCut, type MotionDoc, type MotionKey } from './mannequinMotion'
 import { defaultValues, templateMotion, templatesFor, type TemplateBasis } from './motionTemplates'
 import { HELD_ARM_WORDS, type HeldArmChoice } from './heldArm'
@@ -78,6 +79,7 @@ export function motionDraftPrompt(fit: MannequinFit, ask: MotionDraftAsk, held: 
     `몸 틀: ${plan.label}. 캐릭터는 ${VIEW_WORDS(fit.view.azimuth)}으로 보입니다(높이 ${fit.view.elevation}°). 그 방향에서 잘 보이는 각도를 고르세요. 앞모습이면 앞으로 드는 팔은 짧아 보이니 옆으로 벌리기와 몸통 비틀기를 섞습니다.`,
     ...(arm ? [`이 캐릭터는 ${arm}`] : []),
     `쓸 수 있는 키 (키 | 뜻 | 범위). 적지 않은 키는 0(서 있는 기본 자세)입니다. 각도는 부모 부위 기준입니다.\n${keys.map(keyLine).join('\n')}`,
+    ...curlGuide(plan),
     `root.y는 몸을 바닥에서 띄우는 높이(키 단위)이고 ${FLOOR_TOLERANCE}보다 크면 공중 컷이 됩니다. 디딘 발이 미끄러지지 않게 root.x와 root.z는 꼭 필요할 때만 씁니다.`,
     `타격 사슬로 쓸 수 있는 이름: ${chains.join(', ') || '없음'}. 공격이면 맞히는 컷과 사슬을 hit에 적고, 공격이 아니면 hit는 null입니다.`,
     ...(weapon ? [`이 캐릭터의 무기는 따로 도는 부위입니다. 컷마다 weapon에 쥔 손 기준 무기 각도(°, 화면에서 반시계 방향이 +, ${WEAPON_ANGLE_LIMIT.min}~${WEAPON_ANGLE_LIMIT.max})를 적을 수 있습니다. 적지 않으면 0이고 무기는 손을 따라갑니다. 휘두르는 동작이면 들어 올릴 때 뒤로 젖히고 벨 때 앞으로 꺾습니다.`] : []),

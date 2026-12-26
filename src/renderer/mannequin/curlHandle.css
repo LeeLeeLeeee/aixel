@@ -1,0 +1,17 @@
+/* W232: the 말기 handle, a bow, so it is not taken for the round 끝 끌기 handle. The doubled class
+   wins over the pose screen's own button and output rules. */
+button.mq-curl-handle.mq-curl-handle {
+  position: absolute; width: 22px; height: 22px; padding: 0; transform: translate(-50%, -50%); touch-action: none; z-index: 3;
+  border: 2px solid #10231f; border-radius: 6px; background: #4fd1b0; cursor: grab; box-shadow: 0 0 0 1px #4fd1b0;
+}
+button.mq-curl-handle.mq-curl-handle::after {
+  content: ''; position: absolute; left: 6px; top: 3px; width: 6px; height: 12px;
+  border: 2px solid #10231f; border-right: 0; border-radius: 8px 0 0 8px; box-sizing: border-box;
+}
+button.mq-curl-handle.mq-curl-handle:active { cursor: grabbing; }
+button.mq-curl-handle.mq-curl-handle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+button.mq-curl-handle.mq-curl-handle[aria-disabled=true] { opacity: 0.45; cursor: default; }
+output.mq-curl-value.mq-curl-value {
+  position: absolute; bottom: auto; transform: translate(18px, -50%); pointer-events: none; padding: 2px 6px; border-radius: 4px; white-space: nowrap; z-index: 3;
+  background: rgba(20, 22, 27, 0.85); color: #ffffff; font-size: 12px; font-variant-numeric: tabular-nums;
+}

@@ -4,6 +4,7 @@
  */
 import { Box3, Matrix4, Vector3 } from 'three'
 import { bodyPlanFor } from './bodyPlan'
+import { bendFrame, bendOf, bendPoint, bendPrim, type PartBend } from './partCurl'
 import { BODY_GEOMETRIES, resolvePose, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
 
 /** A half-space `n · p <= d` (a 납작 모양's faces). */
@@ -12,7 +13,7 @@ export interface Plane {
   d: number
 }
 
-export type Prim =
+export type SolidPrim =
   | { kind: 'box'; center: Vector3; half: Vector3; mark: boolean }
   | { kind: 'capsule'; a: Vector3; b: Vector3; r: number; mark: boolean }
   | { kind: 'sphere'; center: Vector3; r: number; mark: boolean }
@@ -20,6 +21,21 @@ export type Prim =
   | { kind: 'cylinder'; a: Vector3; b: Vector3; r: number; mark: boolean }
   /** M11b 납작 모양: a convex polygon `points` grown `thick` across its face; `planes` bound it. */
   | { kind: 'flat'; points: Vector3[]; thick: number; normal: Vector3; planes: Plane[]; mark: boolean }
+
+/** W232: a shape of a curled part. `bands` are its slices along the part, each in a ball for a quick miss. */
+export interface MeshPrim {
+  kind: 'mesh'
+  points: Vector3[]
+  bands: { center: Vector3; r: number; faces: [number, number, number][] }[]
+  /** The straight shape and the arc it was made from. */
+  from: SolidPrim
+  bend: PartBend
+  mark: boolean
+}
+
+export type Prim = SolidPrim | MeshPrim
+/** The shape before it was curled. */
+export const straightPrim = (prim: Prim): SolidPrim => prim.kind === 'mesh' ? prim.from : prim
 
 export interface PartGeometry {
   id: string
@@ -29,13 +45,20 @@ export interface PartGeometry {
   prims: Prim[]
   /** The far end in the part's own frame (hand tip, head top), for joint dots. */
   tip: Vector3
+  /** W232: how the pose curls the part; `prims` and `tip` are already bent, `joint` never is. */
+  bend?: PartBend
+}
+
+/** A part as the plan sizes it, before any pose. */
+export interface StraightPart extends PartGeometry {
+  prims: SolidPrim[]
 }
 
 const v = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z)
-const box = (center: Vector3, size: Vector3, mark = false): Prim => ({ kind: 'box', center, half: size.clone().multiplyScalar(0.5), mark })
-const capsule = (a: Vector3, b: Vector3, r: number): Prim => ({ kind: 'capsule', a, b, r, mark: false })
+const box = (center: Vector3, size: Vector3, mark = false): SolidPrim => ({ kind: 'box', center, half: size.clone().multiplyScalar(0.5), mark })
+const capsule = (a: Vector3, b: Vector3, r: number): SolidPrim => ({ kind: 'capsule', a, b, r, mark: false })
 
-type RawPart = Omit<PartGeometry, 'id'>
+type RawPart = Omit<StraightPart, 'id'>
 
 function humanoidRaw(b: Record<string, number>): Record<string, RawPart> {
   const { head, shoulder, torso, arm, leg, limb, depth } = b
@@ -114,7 +137,7 @@ function quadrupedRaw(b: Record<string, number>): Record<string, RawPart> {
 }
 
 /** A 납작 모양 from its corners (any order around, nearly in one plane) and thickness. */
-export function flatPrim(points: Vector3[], thick: number, mark = false): Prim {
+export function flatPrim(points: Vector3[], thick: number, mark = false): SolidPrim {
   const centre = points.reduce((s, p) => s.add(p), new Vector3()).multiplyScalar(1 / points.length)
   // Newell's normal: the face's direction even when the corners are not exactly in one plane.
   const normal = new Vector3()
@@ -140,7 +163,7 @@ export function flatPrim(points: Vector3[], thick: number, mark = false): Prim {
 }
 
 /** A shape's points through a linear map (scale, mirror, 치수); radii and thickness times `r`. */
-function mapPrim(p: Prim, map: (v: Vector3) => Vector3, r: number, half?: (h: Vector3) => Vector3): Prim {
+function mapPrim(p: SolidPrim, map: (v: Vector3) => Vector3, r: number, half?: (h: Vector3) => Vector3): SolidPrim {
   switch (p.kind) {
     case 'box': return { ...p, center: map(p.center), half: half ? half(p.half) : p.half.clone().multiplyScalar(r) }
     case 'capsule': return { ...p, a: map(p.a), b: map(p.b), r: p.r * r }
@@ -150,7 +173,7 @@ function mapPrim(p: Prim, map: (v: Vector3) => Vector3, r: number, half?: (h: Ve
   }
 }
 
-function scalePrim(p: Prim, k: number): Prim {
+function scalePrim(p: SolidPrim, k: number): SolidPrim {
   switch (p.kind) {
     case 'box': return { ...p, center: p.center.clone().multiplyScalar(k), half: p.half.clone().multiplyScalar(k) }
     case 'capsule': return { ...p, a: p.a.clone().multiplyScalar(k), b: p.b.clone().multiplyScalar(k), r: p.r * k }
@@ -175,7 +198,7 @@ function partsRaw(b: Record<string, number>, template: MannequinTemplate): Recor
     const sx = def.side === 'r' ? -1 : 1
     const at = (e: Vec3Expr): Vector3 => v(sx * exprValue(e.x, b), exprValue(e.y, b), exprValue(e.z, b))
     const n = (e: Expr): number => Math.max(0, exprValue(e, b))
-    const prim = (s: ShapeSpec): Prim => {
+    const prim = (s: ShapeSpec): SolidPrim => {
       switch (s.kind) {
         case 'box': {
           const size = at(s.size)
@@ -221,7 +244,7 @@ function sizedParts(template: MannequinTemplate, raw: Record<string, RawPart>): 
  * M11f: each part's joint, tip and shapes at these body values as the plan's own code sizes them, before 치수 and before
  * the whole body is scaled to height 1 (the numbers a plan written as parts would hold).
  */
-export function rawGeometry(template: MannequinTemplate, body: Record<string, number>): Record<string, Omit<PartGeometry, 'id'>> {
+export function rawGeometry(template: MannequinTemplate, body: Record<string, number>): Record<string, RawPart> {
   const sized = RAW[template.geometry as (typeof BODY_GEOMETRIES)[number]] as (typeof RAW)[keyof typeof RAW] | undefined
   if (!sized) throw new Error(`${template.label} 몸 틀의 모양 계산 ${template.geometry}를 이 앱이 모릅니다`)
   return sized(body, template)
@@ -236,12 +259,12 @@ export function bodyValues(template: MannequinTemplate, body: Record<string, num
  * Parts sized by the body values, then scaled together so the zero pose stands 1 high (다시 맞추기): raising the head
  * makes the head bigger and the rest smaller.
  */
-export function templateGeometry(template: MannequinTemplate, body: Record<string, number>): PartGeometry[] {
+export function templateGeometry(template: MannequinTemplate, body: Record<string, number>): StraightPart[] {
   const parts = unscaledParts(template, body)
   return normalizeParts(parts, restHeight(template, parts))
 }
 
-function unscaledParts(template: MannequinTemplate, body: Record<string, number>): PartGeometry[] {
+function unscaledParts(template: MannequinTemplate, body: Record<string, number>): StraightPart[] {
   const raw = sizedParts(template, rawGeometry(template, bodyValues(template, body)))
   return template.parts.map((def) => ({ id: def.id, ...raw[def.id] }))
 }
@@ -255,7 +278,7 @@ function restHeight(template: MannequinTemplate, parts: PartGeometry[]): number 
   return max - min
 }
 
-function normalizeParts(parts: PartGeometry[], height: number): PartGeometry[] {
+function normalizeParts(parts: StraightPart[], height: number): StraightPart[] {
   const k = 1 / height
   return parts.map((p) => ({ id: p.id, joint: p.joint.clone().multiplyScalar(k), prims: p.prims.map((prim) => scalePrim(prim, k)), tip: p.tip.clone().multiplyScalar(k) }))
 }
@@ -274,6 +297,35 @@ export function angleMatrix(angles: readonly AngleDef[], side: PartDef['side'], 
   return m
 }
 
+/** The last arc made of each straight part: a drag or a search asks for the same one many times. */
+const lastCurl = new WeakMap<StraightPart, PartGeometry>()
+
+/** W232: the parts with what this pose curls bent into arcs; the same list when nothing is. */
+export function curledParts(template: MannequinTemplate, parts: StraightPart[], given: MannequinPose): PartGeometry[] {
+  if (!template.parts.some((def) => def.curl)) return parts
+  const pose = resolvePose(template, given)
+  const bends = new Map(template.parts.map((def) => {
+    const part = parts.find((p) => p.id === def.id)
+    return [def.id, part ? bendOf(def, part, pose) : null]
+  }))
+  if (![...bends.values()].some(Boolean)) return parts
+  return parts.map((part) => {
+    const bend = bends.get(part.id)
+    if (!bend) return part
+    const last = lastCurl.get(part)
+    if (last?.bend && last.bend.turn === bend.turn && last.bend.axis.equals(bend.axis)) return last
+    const curled = { ...part, prims: part.prims.map((prim) => bendPrim(bend, prim)), tip: bendPoint(bend, part.tip), bend }
+    lastCurl.set(part, curled)
+    return curled
+  })
+}
+
+/** The frame a part's joint hangs from, in its parent's own frame: moved and turned along when the parent is curled. */
+function hangFrame(parent: PartGeometry | undefined, part: PartGeometry): Matrix4 {
+  return parent?.bend ? bendFrame(parent.bend, part.joint) : new Matrix4()
+}
+
+/** `parts` already curled for the pose. */
 function worldMatrices(template: MannequinTemplate, parts: PartGeometry[], given: MannequinPose, shifts: MannequinFit['joints']): Map<string, Matrix4> {
   const pose = resolvePose(template, given)
   const value = (key: string): number => pose[key] ?? 0
@@ -284,12 +336,12 @@ function worldMatrices(template: MannequinTemplate, parts: PartGeometry[], given
     const part = parts.find((p) => p.id === def.id)
     if (!part) continue
     const parent = def.parent ? out.get(def.parent) : root
-    out.set(def.id, (parent ?? root).clone().multiply(partLocal(def, part, pose, shifts)))
+    out.set(def.id, (parent ?? root).clone().multiply(hangFrame(parts.find((p) => p.id === def.parent), part)).multiply(partLocal(def, part, pose, shifts)))
   }
   return out
 }
 
-/** Where a part's joint sits in its parent's frame: the template joint, the pose's own move and the fit's shift. */
+/** Where a part's joint sits in the frame it hangs from (`parentFrame`): the template joint, the pose's own move and the fit's shift. */
 export function jointPosition(def: PartDef, part: PartGeometry, pose: MannequinPose, shifts: MannequinFit['joints']): Vector3 {
   const value = (key: string): number => pose[key] ?? 0
   const sideX = def.side === 'r' ? -1 : 1
@@ -298,20 +350,23 @@ export function jointPosition(def: PartDef, part: PartGeometry, pose: MannequinP
   return shift ? at.add(v(shift.x, shift.y, shift.z)) : at
 }
 
-/** A part's frame in its parent's frame. */
+/** A part's frame in the frame it hangs from. */
 export function partLocal(def: PartDef, part: PartGeometry, pose: MannequinPose, shifts: MannequinFit['joints']): Matrix4 {
   const at = jointPosition(def, part, pose, shifts)
   return new Matrix4().makeTranslation(at.x, at.y, at.z).multiply(angleMatrix(def.angles, def.side, (name) => pose[`${def.id}.${name}`] ?? 0))
 }
 
-/** The frame a part turns in (its parent's, or the root's for a top part), in model coordinates; `null` = the root's own. */
+/** The frame a part turns in (its parent's where the part hangs on it, or the root's for a top part), in model coordinates; `null` = the root's own. */
 export function parentFrame(fit: MannequinFit, model: PosedModel, pose: MannequinPose, id: string | null): Matrix4 {
   const top = model.template.parts.find((def) => def.parent === null)
   const def = id ? model.template.parts.find((part) => part.id === id) : top
   if (!def || !top) return new Matrix4()
-  if (def.parent) return model.world.get(def.parent)?.clone() ?? new Matrix4()
-  // A top part's parent is the root: its world without its own local frame.
   const part = model.parts.find((p) => p.id === def.id)
+  if (def.parent) {
+    const parent = model.world.get(def.parent)?.clone() ?? new Matrix4()
+    return part ? parent.multiply(hangFrame(model.parts.find((p) => p.id === def.parent), part)) : parent
+  }
+  // A top part's parent is the root: its world without its own local frame.
   const world = model.world.get(def.id)
   if (!part || !world) return new Matrix4()
   return world.clone().multiply(partLocal(def, part, resolvePose(model.template, pose), fit.joints).invert())
@@ -331,6 +386,7 @@ function primPoints(p: Prim, m: Matrix4): { points: Vector3[]; r: number } {
       const across = p.normal.clone().multiplyScalar(p.thick / 2)
       return { points: p.points.flatMap((q) => [q.clone().add(across).applyMatrix4(m), q.clone().sub(across).applyMatrix4(m)]), r: 0 }
     }
+    case 'mesh': return { points: p.points.map((q) => q.clone().applyMatrix4(m)), r: 0 }
   }
 }
 
@@ -378,8 +434,9 @@ export function previewResizedModel(base: MannequinTemplate, edited: MannequinTe
   const baseline = normalizeParts(original, height)
   const parts = normalizeParts(unscaledParts(edited, fit.body), height)
   const supports = baseline.filter(({ id }) => base.contactWays?.[id])
-  const before = worldMatrices(base, baseline, pose, fit.joints)
-  const floor = yRange(supports.length ? supports : baseline, before).min
+  const curled = curledParts(base, baseline, pose)
+  const before = worldMatrices(base, curled, pose, fit.joints)
+  const floor = yRange(supports.length ? curled.filter(({ id }) => base.contactWays?.[id]) : curled, before).min
   return modelAtPose(fit, edited, parts, pose, 'floor', floor)
 }
 
@@ -390,12 +447,15 @@ export function preparePosedModel(fit: MannequinFit, ground: 'floor' | 'none' = 
   return (pose) => modelAtPose(fit, template, parts, pose, ground)
 }
 
-function modelAtPose(fit: MannequinFit, template: MannequinTemplate, parts: PartGeometry[], pose: MannequinPose, ground: 'floor' | 'none', floor?: number): PosedModel {
+function modelAtPose(fit: MannequinFit, template: MannequinTemplate, straight: StraightPart[], pose: MannequinPose, ground: 'floor' | 'none', floor?: number): PosedModel {
+  const parts = curledParts(template, straight, pose)
   const world = worldMatrices(template, parts, pose, fit.joints)
-  const supports = parts.filter(({ id }) => template.contactWays?.[id])
-  const base = ground === 'none' && pose !== fit.rest ? worldMatrices(template, parts, fit.rest, fit.joints) : world
   // An airborne cut keeps the registration pose's origin. Its own low point is free to move.
-  const lift = -(floor ?? yRange(supports.length ? supports : parts, base).min) + (pose['root.y'] ?? 0)
+  const registered = ground === 'none' && pose !== fit.rest
+  const from = registered ? curledParts(template, straight, fit.rest) : parts
+  const base = registered ? worldMatrices(template, from, fit.rest, fit.joints) : world
+  const supports = from.filter(({ id }) => template.contactWays?.[id])
+  const lift = -(floor ?? yRange(supports.length ? supports : from, base).min) + (pose['root.y'] ?? 0)
   const up = new Matrix4().makeTranslation(0, lift, 0)
   for (const [id, m] of world) {
     const matrix = up.clone().multiply(m)
@@ -598,7 +658,38 @@ function hit(p: Prim, o: Vector3, dir: Vector3): number {
     }
     case 'cylinder': return cylinderHit(p.a, p.b, p.r, o, dir)
     case 'flat': return planesHit(p.planes, o, dir)
+    case 'mesh': return meshHit(p, o, dir)
   }
+}
+
+/** Nearest hit of a ray with a curled shape's faces, from either side. */
+function meshHit({ points, bands }: MeshPrim, o: Vector3, dir: Vector3): number {
+  let best = Infinity
+  for (const { center, r, faces } of bands) {
+    const [cx, cy, cz] = [center.x - o.x, center.y - o.y, center.z - o.z]
+    const along = cx * dir.x + cy * dir.y + cz * dir.z
+    if (cx * cx + cy * cy + cz * cz - along * along > r * r || along + r < 0) continue
+    for (const [i, j, k] of faces) best = Math.min(best, faceHit(points[i], points[j], points[k], o, dir))
+  }
+  return best
+}
+
+/** Möller–Trumbore in plain numbers: this runs for every cell and face. */
+function faceHit(a: Vector3, b: Vector3, c: Vector3, o: Vector3, dir: Vector3): number {
+  const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z
+  const wx = c.x - a.x, wy = c.y - a.y, wz = c.z - a.z
+  const px = dir.y * wz - dir.z * wy, py = dir.z * wx - dir.x * wz, pz = dir.x * wy - dir.y * wx
+  const det = ux * px + uy * py + uz * pz
+  if (Math.abs(det) < 1e-16) return Infinity
+  const tx = o.x - a.x, ty = o.y - a.y, tz = o.z - a.z
+  const u = (tx * px + ty * py + tz * pz) / det
+  // A little past the edges, so no ray slips between two faces.
+  if (u < -1e-7 || u > 1 + 1e-7) return Infinity
+  const qx = ty * uz - tz * uy, qy = tz * ux - tx * uz, qz = tx * uy - ty * ux
+  const w = (dir.x * qx + dir.y * qy + dir.z * qz) / det
+  if (w < -1e-7 || u + w > 1 + 1e-7) return Infinity
+  const t = (wx * qx + wy * qy + wz * qz) / det
+  return t >= 0 ? t : Infinity
 }
 
 /** Nearest hit of a ray with a capped cylinder (side between the caps, or a cap disc). */
@@ -672,7 +763,7 @@ let keptCells = 0
 /** Which part shows at each cell centre, looking along the camera (no light, no smoothing). */
 export function partMask(fit: MannequinFit, model: PosedModel, width: number, height: number): PartMask {
   const key = JSON.stringify([fit.view, fit.scale, fit.ground, width, height, model.template.parts.map((p) => p.id),
-    model.parts.map((part) => [part.id, model.world.get(part.id)?.elements ?? null, part.prims])])
+    model.parts.map((part) => [part.id, model.world.get(part.id)?.elements ?? null, part.prims.map((prim) => prim.kind === 'mesh' ? [prim.from, prim.bend] : prim)])])
   let kept = keptMasks.get(key)
   if (kept) keptMasks.delete(key)
   else {

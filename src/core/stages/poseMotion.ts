@@ -5,8 +5,10 @@
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Vector3 } from 'three'
+import { hasHead, isFlip, sidesWords, turnedBy, wellOver } from '../../shared/bodySides'
+import type { BodyTurn } from '../../shared/bodyTurn'
 import { opaqueBox } from '../../shared/mannequinHandles'
-import { cameraFor, partLowest, posedModel, screenBounds } from '../../shared/mannequinModel'
+import { cameraFor, partLowest, posedModel, screenBounds, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinFit } from '../../shared/mannequin'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import type { AiMotionPlan, AiPlanCut, PlanPose } from '../../shared/motionPlan'
@@ -131,10 +133,32 @@ function idleArmWords({ model }: PosedFrame, chain: readonly [string, string], a
   return arms ? [`${arm}은 치지 않고 ${{ up: '들고만 있음', ahead: '몸 앞에 둠', down: '몸 앞에 내림', rest: '아래로 내림', back: '뒤로 뺌' }[arms.way]}`] : []
 }
 
+/** The way the trunk goes from the hips to the neck, straight across a curled one. */
+function trunkWay({ parts, world }: PosedModel): Vector3 {
+  const trunk = parts.find(({ id }) => id === 'torso')
+  return (trunk?.bend ? trunk.tip.clone().normalize() : new Vector3(0, 1, 0)).transformDirection(world.get('torso')!)
+}
+
+/** W232: how round the back is, told apart from how far the body leans. */
+function curlWords({ model, pose }: PosedFrame): string[] {
+  if (model.template.contacts.length !== 2 || !model.parts.find(({ id }) => id === 'torso')?.bend) return []
+  const turn = pose['torso.curl'] ?? 0
+  if (turn >= 90) return ['등을 공처럼 둥글게 깊이 말음']
+  if (turn >= 30) return ['등을 둥글게 말음']
+  return turn <= -30 ? ['등을 활처럼 뒤로 휨'] : []
+}
+
+/** W232: a body well into the turn neither leans forward nor back: which way it points on the screen instead. */
+function flipWords({ model, pose }: PosedFrame, turn: BodyTurn | undefined, camera: ReturnType<typeof cameraFor>, mirror: boolean): string[] | null {
+  if (!isFlip(turn) || !isSideView(camera.d) || !hasHead(model.template)) return null
+  const turned = turnedBy(model, pose, turn)
+  return wellOver(turned) ? [sidesWords(model.template, turn, turned, camera, mirror)] : null
+}
+
 /** Which way an upright body's trunk leans, in the body's own directions. */
 function leanWords({ model }: PosedFrame): string[] {
   if (model.template.contacts.length !== 2 || !model.world.has('torso')) return []
-  const up = new Vector3(0, 1, 0).transformDirection(model.world.get('torso')!)
+  const up = trunkWay(model)
   const lean = Math.atan2(up.z, up.y) * 180 / Math.PI
   return lean > LEANING ? ['몸을 앞으로 숙임'] : lean < -LEANING ? ['몸을 뒤로 젖힘'] : []
 }
@@ -147,7 +171,7 @@ function downWords({ model }: PosedFrame, camera: ReturnType<typeof cameraFor>, 
   const { template: { contacts, chains, parts }, world } = model
   const trunk = world.get('torso')
   if (!trunk || contacts.length !== 2 || !chains.leg_l || !chains.leg_r) return null
-  const up = new Vector3(0, 1, 0).transformDirection(trunk)
+  const up = trunkWay(model)
   if (up.y > 0.77 || up.y < -0.35 || parts.every(({ id }) => (partLowest(model, id) ?? 1) > LIFTED)) return null
   const at = (id: string) => new Vector3().setFromMatrixPosition(world.get(id)!)
   const thighs = [chains.leg_l, chains.leg_r].map(([thigh, shin]) => at(shin).sub(at(thigh)).normalize().dot(up))
@@ -220,7 +244,8 @@ export function poseCuts(pose: PlanPose, doc: MotionDoc, frames: PosedFrame[]): 
     }
     if (hitting) words.push(...strikeWords(frames[i], hitting, `때리는 팔(${idle ? '왼손잡이라 ' : ''}${limb(hitting[0], '팔')})`, toward))
     if (idle) words.push(...idleArmWords(frames[i], idle, limb(idle[0], '팔')))
-    if (!gait && !down) words.push(...leanWords(frames[i]))
+    if (!gait && !down) words.push(...flipWords(frames[i], doc.turn, camera, !!pose.mirror) ?? leanWords(frames[i]))
+    words.push(...curlWords(frames[i]))
     const planted = main && partSide(main)
     return {
       cutId: cut.id, durationMs: cut.ms, poseText: words.join(', '), grounded: support.length > 0 || !!down,

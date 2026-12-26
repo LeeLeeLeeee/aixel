@@ -119,6 +119,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const [showJoints, setShowJoints] = useState(true)
   const [saved, setSaved] = useState<string | null>(null)
   const [planNote, setPlanNote] = useState<string | null>(null)
+  const [curlNote, setCurlNote] = useState<{ part: string; text: string } | null>(null)
   const [picture, setPicture] = useState<ImageData | null>(null)
   const small = useRef<HTMLCanvasElement>(null)
   const zoomed = useRef<HTMLCanvasElement>(null)
@@ -642,6 +643,17 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       onPlansChanged?.()
     })
   }
+  /** W232: whether the part can curl; the body plan under the 모형 moves with it, in one undo step. */
+  const setCurl = (on: boolean): void => {
+    if (!view || !part) return
+    void perform(async () => {
+      const result = await window.aixelMannequin.act(target, { type: 'curl', hash: view.hash, part: part.id, on })
+      if (!result.ok) throw new Error(result.error)
+      await publish(result.value)
+      setCurlNote({ part: part.id, text: result.value.note ?? '' })
+      onPlansChanged?.()
+    })
+  }
   const panel = !fit || !template || !base ? <p className="dim-text">작업본 읽는 중</p> : (
     <>
       {!part ? <>
@@ -686,6 +698,10 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           ) : null}
         </details>
       </> : null}
+      {part && model && (part.curl || model.parts.some((p) => p.id === part.id && p.tip.length() > 1e-6)) ? <div className="mq-group">
+        <OnOff label="말 수 있게" on={!!part.curl} disabledWhy={editWhy} set={setCurl} />
+        <p className="dim-text pm-why" role="status">{curlNote?.part === part.id ? curlNote.text : part.curl ? '자세 화면에서 끌어 둥글게 맙니다' : '켜면 척추처럼 둥글게 말 수 있습니다'}</p>
+      </div> : null}
       {angleKeys.length ? <div className="mq-group">
         <span className="mq-group-label">돌리기</span>
         <div className="mq-rings" role="group" aria-label="고리로 돌릴 축">

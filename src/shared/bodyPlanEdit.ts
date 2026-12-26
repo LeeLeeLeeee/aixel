@@ -8,10 +8,10 @@
  */
 import { readBodyPlan, rightName } from './bodyPlan'
 import {
-  CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, controlKey, partDef, resolvePose,
+  CHAIN_KINDS, CONTACT_WAYS, CURL_NAMES, JOINT_KINDS, controlKey, partDef, partTurns, plainGeometry, resolvePose, writtenGeometry,
   type ChainSpec, type ContactWay, type Expr, type JointKind, type MannequinPose, type MannequinTemplate, type ShapeSpec, type Vec3Expr
 } from './mannequin'
-import { exprValue, rawGeometry, type Prim } from './mannequinModel'
+import { bodyValues, exprValue, rawGeometry, type SolidPrim } from './mannequinModel'
 import { chainLabel, partLabel } from './partNames'
 import type { Vector3 } from 'three'
 import { wordJosa } from './korean'
@@ -69,6 +69,8 @@ export type BodyPlanStructureEdit =
   /** M31: a part already in the plan drawn as another shape; its length, thickness, joint, tip and children stay. */
   | { type: 'shape'; part: string; shape: PartShape }
   | { type: 'partDetails'; part: string; label?: string; kind?: JointKind | null }
+  /** W232 「말 수 있게」: the part (with its 좌우 짝) bends into an arc along its length, or is stiff again. */
+  | { type: 'curl'; part: string; on: boolean }
 
 export interface Edited {
   document: Raw
@@ -120,7 +122,7 @@ const scaleVec = (a: Vec3Expr, k: number): Vec3Expr => ({ x: scaleExpr(a.x, k), 
  * The right side of a pair is the left mirrored, as `readBodyPlan` makes it.
  */
 export function toParts(document: Raw): Raw {
-  if (document.geometry === 'parts') return document
+  if (plainGeometry(document.geometry) === 'parts') return document
   const plan = readBodyPlan(document, '몸 틀')
   const ids = plan.body.map((b) => b.id)
   const zero = Object.fromEntries(ids.map((id) => [id, 0]))
@@ -137,10 +139,10 @@ export function toParts(document: Raw): Raw {
   })
   const shapes = (part: string): ShapeSpec[] => base[part].prims.map((prim, i) => {
     type G = ReturnType<typeof rawGeometry>[string]
-    const box = (g: G) => g.prims[i] as Extract<Prim, { kind: 'box' }>
-    const round2 = (g: G) => g.prims[i] as Extract<Prim, { kind: 'capsule' | 'cylinder' }>
-    const ball = (g: G) => g.prims[i] as Extract<Prim, { kind: 'sphere' }>
-    const flat = (g: G) => g.prims[i] as Extract<Prim, { kind: 'flat' }>
+    const box = (g: G) => g.prims[i] as Extract<SolidPrim, { kind: 'box' }>
+    const round2 = (g: G) => g.prims[i] as Extract<SolidPrim, { kind: 'capsule' | 'cylinder' }>
+    const ball = (g: G) => g.prims[i] as Extract<SolidPrim, { kind: 'sphere' }>
+    const flat = (g: G) => g.prims[i] as Extract<SolidPrim, { kind: 'flat' }>
     const mark = prim.mark ? { mark: true } : {}
     switch (prim.kind) {
       case 'box': return { kind: 'box', center: vec(part, (g) => box(g).center), size: scaleVec(vec(part, (g) => box(g).half), 2), ...mark }
@@ -162,7 +164,7 @@ export function toParts(document: Raw): Raw {
     parts.push({
       id: def.id, label: pair ? def.label.replace(/^왼 ?/, '') : def.label, parent: def.parent, ...(pair ? { pair: true } : {}),
       joint: vec(def.id, (g) => g.joint), tip: vec(def.id, (g) => g.tip), shapes: shapes(def.id),
-      angles: def.angles.map((a) => ({ ...a })), move: def.move,
+      angles: def.angles.map((a) => ({ ...a })), ...(def.curl ? { curl: true } : {}), move: def.move,
       ...(plan.slots[def.id] ? { slot: plan.slots[def.id] } : {}), ...(size ? { size } : {}),
       ...(pair && (left.length !== right.length || left.thick !== right.thick) ? { rightSize: right } : {})
     })
@@ -179,7 +181,7 @@ export function toParts(document: Raw): Raw {
     return [{ part, way: 'plant', ...(paired(part, plan.contacts) ? { pair: true } : {}) }]
   })
   const out: Raw = {
-    ...clone(document), geometry: 'parts', parts, chains, contacts, sidePairs: plan.sidePairs.map((p) => ({ ...p })),
+    ...clone(document), geometry: writtenGeometry('parts', parts.some((p) => p.curl)), parts, chains, contacts, sidePairs: plan.sidePairs.map((p) => ({ ...p })),
     ground: document.ground ?? 'floor'
   }
   delete out.slots
@@ -426,7 +428,7 @@ function addControl(document: Raw, plan: MannequinTemplate, id: string, label: s
   const shown = resolvePose(plan, pose)
   for (const part of plan.parts) {
     if (pair && part.side === 'r') continue
-    for (const angle of part.angles) {
+    for (const angle of partTurns(part)) {
       const value = shown[`${part.id}.${angle.name}`]
       if (value) at[`${part.id}.${angle.name}`] = round(value)
     }
@@ -699,7 +701,7 @@ function reshape(document: Raw, partId: string, shape: PartShape): Edited {
 const REFUSED: Record<BodyPlanStructureEdit['type'], string> = {
   addPart: '부위를 더할 수 없습니다', removePart: '부위를 뺄 수 없습니다', chain: '사슬을 만들 수 없습니다', removeChain: '사슬을 뺄 수 없습니다',
   contact: '닿는 곳을 바꿀 수 없습니다', control: '조절값을 만들 수 없습니다', removeControl: '조절값을 뺄 수 없습니다',
-  place: '부위를 놓을 수 없습니다', shape: '모양을 바꿀 수 없습니다', partDetails: '부위 값을 바꿀 수 없습니다'
+  place: '부위를 놓을 수 없습니다', shape: '모양을 바꿀 수 없습니다', partDetails: '부위 값을 바꿀 수 없습니다', curl: '말 수 있게 할 수 없습니다'
 }
 
 function partDetails(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: 'partDetails' }>): Edited {
@@ -728,6 +730,42 @@ function partDetails(document: Raw, edit: Extract<BodyPlanStructureEdit, { type:
   return { document: out, reason: `부위 값: ${String(part.label)}` }
 }
 
+/** Only the part's own mark changes: a plan sized by v1 code stays one. */
+function setCurl(document: Raw, plan: MannequinTemplate, partId: string, on: boolean): Edited {
+  const out = clone(document)
+  const parts = out.parts as Raw[]
+  const id = writtenId(parts, partId)
+  const both = [id, id.replace(/_(l|r)(?=_|$)/, (side) => side === '_l' ? '_r' : '_l')]
+  const chosen = parts.filter((p) => both.includes(String(p.id)))
+  const part = parts.find((p) => p.id === id)
+  if (!part) throw new Error(`부위가 없습니다: ${partId}`)
+  const label = String(part.label).replace(/^(왼|오른) /, '')
+  if ((part.curl === true) === on) throw new Error(`${label}${wordJosa(label, '은', '는')} 이미 ${on ? '말 수 있습니다' : '말 수 없습니다'}`)
+  const length = Math.max(...rawTip(plan, id))
+  if (on && length < 1e-6) throw new Error(`${label}에는 길이가 없습니다`)
+  for (const p of chosen) {
+    if (on) p.curl = true
+    else delete p.curl
+  }
+  if (on) return { document: out, reason: `말 수 있게: ${label}` }
+  // A 조절값 that curled the part keeps its other angles; one left with none goes.
+  const gone = (key: string): boolean => both.some((name) => CURL_NAMES.some((curl) => key === `${name}.${curl}`))
+  const fixed: string[] = []
+  const controls = ((out.controls as Raw[] | undefined) ?? []).flatMap((c) => {
+    const at = Object.entries(c.at as Record<string, number>)
+    const kept = at.filter(([key]) => !gone(key))
+    if (kept.length === at.length) return [c]
+    fixed.push(`조절값 ${String(c.label)}`)
+    return kept.length ? [{ ...c, at: Object.fromEntries(kept) }] : []
+  })
+  if (controls.length) out.controls = controls
+  else delete out.controls
+  return { document: out, reason: `말 수 없게: ${label}${fixed.length ? ` · 함께 고침: ${fixed.join(', ')}` : ''}` }
+}
+
+const rawTip = (plan: MannequinTemplate, id: string): number[] =>
+  rawGeometry(plan, bodyValues(plan, {}))[id].tip.toArray().map(Math.abs)
+
 /** One structural edit, the result read as a plan (so a chain that breaks the kind's rule is refused in words). */
 export function editStructure(document: Raw, edit: BodyPlanStructureEdit): Edited {
   try {
@@ -744,8 +782,10 @@ export function editStructure(document: Raw, edit: BodyPlanStructureEdit): Edite
         case 'place': return placePart(document, edit)
         case 'shape': return reshape(document, edit.part, edit.shape)
         case 'partDetails': return partDetails(document, edit)
+        case 'curl': return setCurl(document, plan, edit.part, edit.on)
       }
     })()
+    result.document.geometry = writtenGeometry(plainGeometry(result.document.geometry), (result.document.parts as Raw[]).some((p) => p.curl))
     readBodyPlan(result.document, '고친 몸 틀')
     return result
   } catch (error) {

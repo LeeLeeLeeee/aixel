@@ -1,3 +1,5 @@
+import { holdsPoses, type BodyPlanRef } from '../../shared/bodyPlan'
+import type { MannequinFit } from '../../shared/mannequin'
 import { poseDirectionFit } from '../../shared/motionPose'
 import type { MannequinDocView } from '../../shared/mannequinLibrary'
 import { reverseTurn, turnMismatch } from '../../shared/bodyTurn'
@@ -9,7 +11,7 @@ import { hashJson } from '../hash'
 import { decodePng } from '../png'
 import { stageAsset } from '../stages/character'
 import { poseContext, previewDirections } from '../stages/motionPose'
-import { sideSheet } from '../stages/motionSketch'
+import { flipNotes, readSketch, sideSheet } from '../stages/motionSketch'
 import { png, type ToolImage, type ToolOutput } from './toolBase'
 import { enlarge, sideBySide } from './view'
 
@@ -22,7 +24,12 @@ export interface PoseRun {
   edits: MannequinDocView[]
   /** W228: the sketch the poses are read from. Its cuts, times and turn were settled by the person. */
   sketch?: string
+  /** W232: the character's 모형. It may curl where the version the motion was made on does not. */
+  body?: MannequinFit
 }
+
+/** The body whose values the run may write: the motion's own, or the 모형's when it is the same body. */
+export const poseBody = (run: PoseRun | undefined, doc: BodyPlanRef): BodyPlanRef => run?.body && holdsPoses(doc, run.body) ? run.body : doc
 
 export const currentPose = (run: PoseRun) => run.edits.at(-1) ?? run.base
 
@@ -93,6 +100,7 @@ export async function characterPreview(root: string, run: PoseRun, doc: MotionDo
     images.push({ label: '시안과 같은 배치의 옆모습 모형', png: png(sideSheet(session.fit, doc)) })
     const turned = turnMismatch(doc)
     if (turned) text.push(`${turned}. 사람이 고른 방향이 먼저입니다`)
+    text.push(...flipNotes(session.fit, doc, (await readSketch(asset, run.sketch))?.sketch.cuts ?? []))
     doc.cuts.forEach((cut, i) => { if (cut.air && !((cutPose(doc, i)['root.y'] ?? 0) > FLOOR_TOLERANCE)) text.push(`${cut.id} 뜬 컷인데 root.y가 0입니다`) })
   }
   for (const d of directions) {

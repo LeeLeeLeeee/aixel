@@ -17,6 +17,8 @@ export interface MotionSketchAsk {
 
 export interface SketchCut extends Pick<MotionCut, 'id' | 'label' | 'ms'> {
   air?: true
+  /** W232: how far (0…360°) the body has gone over the picked way here, as the AI planned it before drawing. Forward and back only. */
+  turned?: number
   /** A moment the person wants kept, checked first when the poses are read. */
   star?: true
   /** The picture is not used: the pose is filled in from the cuts beside it. */
