@@ -43,7 +43,7 @@ export function onPlanOf(motion: MotionDoc, fit: MannequinFit): MotionDoc {
   return { ...motion, template: fit.template, templateVersion: fit.templateVersion, keys }
 }
 
-/** W232: a motion just given a 말기 its own plan version does not have moves to the character's version, which has it. */
+/** W232: a motion just given a 벤드 its own plan version does not have moves to the character's version, which has it. */
 export function withCurls(motion: MotionDoc, fit: MannequinFit): MotionDoc {
   if (samePlan(motion, fit) || !holdsPoses(motion, fit)) return motion
   const known = new Set(poseKeys(bodyPlanFor(motion)).map(({ key }) => key))

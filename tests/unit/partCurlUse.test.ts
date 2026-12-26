@@ -36,23 +36,23 @@ const roll: MotionDoc = { kind: 'motion', name: '구름', ...ref(2), loop: false
   cuts: ['a', 'b', 'c'].map((id) => ({ id, label: '', ms: 100 })),
   keys: { a: { pose: { 'torso.bend': 10 }, ease: 'linear' }, c: { pose: { 'torso.bend': 10, 'torso.curl': 120, 'torso.curl_side': 20 }, ease: 'step' } } }
 
-describe('말기를 동작으로', () => {
+describe('벤드를 동작으로', () => {
   it('컷 사이를 잇고 좌우로 뒤집는다', () => {
     expect(cutPose(roll, 1)).toMatchObject({ 'torso.curl': 60, 'torso.curl_side': 10 })
     expect(flipPose(ref(2), roll.keys.c.pose)).toMatchObject({ 'torso.curl': 120, 'torso.curl_side': -20 })
   })
 
-  it('말 수 없는 몸에는 말기만 빼고 옮기며 무엇이 빠지는지 알린다', () => {
-    expect(motionMatch(roll, fitOf(1))).toMatchObject({ problem: null, omitted: ['몸통 말기'], uncurled: ['몸통 말기'] })
+  it('벤드가 없는 몸에는 벤드만 빼고 옮기며 무엇이 빠지는지 알린다', () => {
+    expect(motionMatch(roll, fitOf(1))).toMatchObject({ problem: null, omitted: ['몸통 벤드'], uncurled: ['몸통 벤드'] })
     expect(motionForBody(roll, fitOf(1))).toMatchObject({ templateVersion: 1, keys: { c: { pose: { 'torso.bend': 10 } } } })
     expect(motionForBody(roll, fitOf(1)).keys.c.pose).not.toHaveProperty('torso.curl')
-    expect(matchedParts(roll, fitOf(1)).missing).toEqual(['몸통 말기'])
-    expect(projectMotion(fitOf(1), roll).map(({ warnings }) => warnings.some((text) => text.includes('몸통 말기 빠짐')))).toEqual([false, true, true])
-    expect(projectMotion(fitOf(2), roll).flatMap(({ warnings }) => warnings).filter((text) => text.includes('말기'))).toEqual([])
+    expect(matchedParts(roll, fitOf(1)).missing).toEqual(['몸통 벤드'])
+    expect(projectMotion(fitOf(1), roll).map(({ warnings }) => warnings.some((text) => text.includes('몸통 벤드 빠짐')))).toEqual([false, true, true])
+    expect(projectMotion(fitOf(2), roll).flatMap(({ warnings }) => warnings).filter((text) => text.includes('벤드'))).toEqual([])
     expect([holdsPoses(ref(1), ref(2)), holdsPoses(ref(2), ref(1))]).toEqual([true, false])
   })
 
-  it('1판 동작은 말기를 처음 넣을 때만 2판으로 옮긴다', () => {
+  it('1판 동작은 벤드를 처음 넣을 때만 2판으로 옮긴다', () => {
     const old = { ...onPlanOf(roll, fitOf(1)) }
     expect(withCurls(old, fitOf(2))).toBe(old)
     const curled = { ...old, keys: { ...old.keys, c: roll.keys.c } }
@@ -69,7 +69,7 @@ describe('말기를 동작으로', () => {
   })
 })
 
-describe('끌어서 말기', () => {
+describe('끌어서 벤드', () => {
   const fit = fitOf(2)
   const def = partDef(bodyPlan('humanoid', 2)!, 'torso')!
   const torso = (pose: MannequinPose) => {
@@ -88,7 +88,7 @@ describe('끌어서 말기', () => {
     expect(curlDrag(def, bent.part, bent.world, { 'torso.curl': 90 }, new Vector3(0, 0, -length * 0.6))).toEqual({})
   })
 
-  it('방향키는 옆모습에서 좌우로 앞뒤 말기, 위아래로 옆 말기를 바꾼다', () => {
+  it('방향키는 옆모습에서 좌우로 앞뒤 벤드, 위아래로 옆 벤드를 바꾼다', () => {
     const { part, world } = torso({})
     // The right side of the body toward the camera: its front is on the right of the screen.
     const press = (x: number, y: number) => curlStep(def, part, world, {}, { x, y }, 5, new Vector3(0, 0, 1), new Vector3(0, 1, 0))
@@ -105,7 +105,7 @@ describe('캐릭터의 모형에서', () => {
   beforeAll(async () => {
     registerBuiltinMethods()
     temp = await mkdtemp(join(tmpdir(), 'aixel-w232-'))
-    lib = await createLibrary(join(temp, 'lib'), 'W232 말기')
+    lib = await createLibrary(join(temp, 'lib'), 'W232 벤드')
     asset = await openAsset(lib, (await topDownPerson(lib)).assetId)
   }, 60_000)
   afterAll(() => rm(temp, { recursive: true, force: true }))
@@ -117,11 +117,11 @@ describe('캐릭터의 모형에서', () => {
     expect(on).toMatchObject(ref(2))
     const { document } = await stage().readDraft()
     const { index } = mannequinLayer(document)!
-    await stage().applyEdit({ author: 'human', reason: '말기', baseHash: documentHash(document), changes: [{ type: 'value', path: ['layers', index, 'mannequin', 'rest', 'torso.curl'], before: null, after: 40 }] })
+    await stage().applyEdit({ author: 'human', reason: '벤드', baseHash: documentHash(document), changes: [{ type: 'value', path: ['layers', index, 'mannequin', 'rest', 'torso.curl'], before: null, after: 40 }] })
     const note = await turn('torso', false)
     // 「새 판 받기」 does not offer the app's 2판, which only curls more.
     expect((await planView(asset, await fit())).newer).toBeNull()
-    expect(note).toContain('모형에 있던 말기 값은 뺐습니다')
+    expect(note).toContain('모형에 있던 벤드 값은 뺐습니다')
     expect(await fit()).toMatchObject(ref(1))
     expect((await fit()).rest['torso.curl']).toBeUndefined()
     const { history, document: off } = await stage().readDraft()
@@ -166,11 +166,11 @@ describe('캐릭터의 모형에서', () => {
     expect(session.fit.template).toBe((await fit()).template)
     expect(doc.template).toBe(session.fit.template)
     const curled = { ...doc, ...ref(2), keys: { ...doc.keys, c1: { ...doc.keys.c1, pose: { 'arm_l_up.curl': 30, 'torso.curl': 90 } } } }
-    const saved = await actLibraryDoc(lib, 'motion', view.id, { type: 'edit', hash: view.hash, reason: '말기', document: withCurls(curled, session.fit) })
+    const saved = await actLibraryDoc(lib, 'motion', view.id, { type: 'edit', hash: view.hash, reason: '벤드', document: withCurls(curled, session.fit) })
     expect((saved.document as MotionDoc).keys.c1.pose).toEqual({ 'arm_l_up.curl': 30, 'torso.curl': 90 })
   })
 
-  it('라이브러리의 새 사람 동작은 말 수 있는 몸으로 시작한다', async () => {
+  it('라이브러리의 새 사람 동작은 벤드를 켠 몸으로 시작한다', async () => {
     expect((await openLibraryDoc(lib, 'motion', await startMotion(lib, 'humanoid-walk'))).document.templateVersion).toBe(2)
   })
 
@@ -196,13 +196,13 @@ describe('캐릭터의 모형에서', () => {
     expect(Buffer.compare(Buffer.from((await send(id, hash)).data), Buffer.from(flat.data))).toBe(0)
     const doc = made.view!.document as MotionDoc
     const keys = Object.fromEntries(Object.entries(doc.keys).map(([cut, key]) => [cut, { ...key, pose: { ...key.pose, 'torso.curl': 120 } }]))
-    const curled = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash, reason: '말기', document: withCurls({ ...doc, keys }, await fitNow()) })
+    const curled = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash, reason: '벤드', document: withCurls({ ...doc, keys }, await fitNow()) })
     const bent = await send(id, curled.hash)
     // The curled trunk brings the head down: the top row of the sheet is lower.
     expect(opaqueBox(bent)!.top).toBeGreaterThan(opaqueBox(flat)!.top + 4)
   }, 30_000)
 
-  it('시안 요청은 말 수 있는 몸에만 말린 참조와 말을 더한다', async () => {
+  it('시안 요청은 벤드를 켠 몸에만 말린 참조와 말을 더한다', async () => {
     const root = resolve(__dirname, '../..')
     const ask = { name: '공중제비', request: '앞으로 돈다', ms: 800, turn: 'forward' as const }
     await mkdir(join(temp, 'plain'), { recursive: true })

@@ -150,7 +150,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const changedFrom = (next: MannequinPose): MannequinPose =>
     ({ ...start, ...Object.fromEntries(Object.entries(next).filter(([name, value]) => value !== standing[name])) })
   const curled = (next: MannequinPose): MannequinPose => {
-    // 곧게 편 말기는 값이 빠져 오므로 0으로 적습니다.
+    // 곧게 편 벤드는 값이 빠져 오므로 0으로 적습니다.
     const straight = selected!.curl!.map(({ name }) => `${part}.${name}`).filter(name => next[name] === undefined && standing[name])
     return { ...changedFrom(locked ? lockFeet(fit, standing, next, frames[i].support) : next), ...Object.fromEntries(straight.map(name => [name, 0])) }
   }
@@ -483,7 +483,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
           }}
           onPreview={next => show(next && curled(next))}
           onCommit={next => {
-            void setPose(curled(next), `${selected.label} 말기`)
+            void setPose(curled(next), `${selected.label} 벤드`)
             show(null)
           }} />}
       </div>

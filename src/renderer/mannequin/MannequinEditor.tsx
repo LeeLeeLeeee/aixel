@@ -699,8 +699,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
         </details>
       </> : null}
       {part && model && (part.curl || model.parts.some((p) => p.id === part.id && p.tip.length() > 1e-6)) ? <div className="mq-group">
-        <OnOff label="말 수 있게" on={!!part.curl} disabledWhy={editWhy} set={setCurl} />
-        <p className="dim-text pm-why" role="status">{curlNote?.part === part.id ? curlNote.text : part.curl ? '자세 화면에서 끌어 둥글게 맙니다' : '켜면 척추처럼 둥글게 말 수 있습니다'}</p>
+        <OnOff label="벤드" on={!!part.curl} disabledWhy={editWhy} set={setCurl} />
+        <p className="dim-text pm-why" role="status">{curlNote?.part === part.id ? curlNote.text : part.curl ? '자세 화면에서 끌면 곡선으로 휩니다' : '켜면 부위가 척추처럼 곡선으로 휩니다'}</p>
       </div> : null}
       {angleKeys.length ? <div className="mq-group">
         <span className="mq-group-label">돌리기</span>

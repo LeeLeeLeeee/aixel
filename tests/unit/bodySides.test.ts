@@ -63,7 +63,7 @@ describe('W232 도는 몸의 머리와 등', () => {
     expect(sidesWords(plan, 'forward', 90, seen('e'))).toBe('머리는 화면 아래, 배와 발은 왼쪽, 등은 오른쪽')
   })
 
-  it('말기와 굽히기가 머리를 돌린 만큼도 센다', () => {
+  it('벤드와 굽히기가 머리를 돌린 만큼도 센다', () => {
     const fit = fitOf('humanoid', 2)
     const at = (pose: MannequinPose): number => turnedBy(posedModel(fit, pose), pose, 'forward')
     expect(at({ 'root.pitch': 90, 'torso.curl': 120 })).toBeGreaterThan(130)

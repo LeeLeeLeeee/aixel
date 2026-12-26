@@ -30,7 +30,7 @@ export function poseModelHash(document: PixelDocument): string {
 }
 
 /**
- * W232: a confirmed 모형 with the parts its 작업본 lets curl now. 「말 수 있게」 leaves the shape alone, so a pose
+ * W232: a confirmed 모형 with the parts its 작업본 lets curl now. 「벤드」 leaves the shape alone, so a pose
  * follows it at once and the confirmed 관절 and 부위 stay.
  */
 export async function curlingNow(asset: AssetHandle, fit: MannequinFit): Promise<MannequinFit> {

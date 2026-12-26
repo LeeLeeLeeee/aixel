@@ -903,7 +903,7 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
                   <span className="dim-text">길이·굵기·붙는 자리 유지 · 상자와 납작 모양에 폭</span>
                 </label>
               ) : null}
-              <OnOff label="말 수 있게" on={chosen.curl === true} disabledWhy={busy ? '저장 중' : null} set={(on) => edit({ type: 'curl', part: String(chosen.id), on })} />
+              <OnOff label="벤드" on={chosen.curl === true} disabledWhy={busy ? '저장 중' : null} set={(on) => edit({ type: 'curl', part: String(chosen.id), on })} />
               {attachLine ? <p className="hint">「더 보기」를 닫으면 길이, 굵기, 붙는 자리를 모형에서 고칩니다.</p> : partValues.filter(({ key }) => !handled.includes(key)).map(({ label, value, min, max, save }) => dimensionField(label, value, min, max, save))}
               {unseen.length ? <p className="hint">{unseen.join(', ')} · 보는 쪽을 바꾸면 끌 수 있습니다.</p> : null}
               {rightSize ? <p className="hint">오른쪽에 저장된 배율 · 길이 ×{rightSize.length} · 굵기 ×{rightSize.thick}</p> : null}

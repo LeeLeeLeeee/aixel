@@ -49,7 +49,7 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
     const warnings = problem ? [problem] : []
     // W232: a curl this 모형 does not have shows straight, so the cut says so.
     const straight = curledIn(bodyPlanFor(made), Object.fromEntries(Object.entries(cutPose(made, i)).filter(([key]) => !compatible(key))))
-    if (straight.length) warnings.push(`${straight.join(', ')} 말기 빠짐 · 이 모형은 말 수 없는 부위라 펴짐`)
+    if (straight.length) warnings.push(`${straight.join(', ')} 벤드 빠짐 · 이 모형은 벤드가 꺼진 부위라 펴짐`)
     if (Object.values(raw).some(p => p.y < -1e-9)) warnings.push('바닥 아래 발')
     return { model, pose, raw, support, warnings }
   })

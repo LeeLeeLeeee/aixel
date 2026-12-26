@@ -1,5 +1,5 @@
 /**
- * W232 말기: a part bent into a circular arc along its joint → tip line. The line keeps its length, the shapes and the
+ * W232 벤드: a part bent into a circular arc along its joint → tip line. The line keeps its length, the shapes and the
  * joints hanging on the part go along with it, and past either end it goes on straight. Pure three.js math; the 3D view,
  * the masks and the pose sheets all draw the one mesh made here.
  */
@@ -18,13 +18,13 @@ export interface PartBend {
 
 const UNIT = { x: new Vector3(1, 0, 0), y: new Vector3(0, 1, 0), z: new Vector3(0, 0, 1) }
 
-/** What a 말기 above 0 turns the part about, across its line `d`. */
+/** What a 벤드 above 0 turns the part about, across its line `d`. */
 function curlAxis(def: PartDef, angle: AngleDef, d: Vector3): Vector3 {
   const mirror = def.side === 'r' && angle.axis !== 'x' ? -1 : 1
   return UNIT[angle.axis].clone().addScaledVector(d, -UNIT[angle.axis].dot(d)).normalize().multiplyScalar(mirror * angle.sign)
 }
 
-/** How this pose curls the part, or null when it stays straight. Both 말기 together make one arc between their two ways. */
+/** How this pose curls the part, or null when it stays straight. Both 벤드 together make one arc between their two ways. */
 export function bendOf(def: PartDef, part: PartGeometry, pose: MannequinPose): PartBend | null {
   const length = part.tip.length()
   if (!def.curl || !CURL_NAMES.some((name) => pose[`${def.id}.${name}`]) || length < 1e-6) return null
@@ -77,7 +77,7 @@ const DRAG_TURN = 150
 /** A drag this close to straight is straight. */
 const STRAIGHT = 3
 
-/** Each 말기 of the part and the world direction it takes the tip in. */
+/** Each 벤드 of the part and the world direction it takes the tip in. */
 function curlWays(def: PartDef, part: PartGeometry, world: Matrix4): { angle: AngleDef; key: string; toward: Vector3 }[] {
   const d = part.bend?.d ?? part.tip.clone().normalize()
   return (def.curl ?? []).map((angle) => ({ angle, key: `${def.id}.${angle.name}`, toward: curlAxis(def, angle, d).cross(d).transformDirection(world) }))
@@ -91,7 +91,7 @@ const curledTo = (pose: MannequinPose, key: string, angle: AngleDef, value: numb
   return next
 }
 
-/** The pose after pulling the part's 말기 handle by `delta` (world, in 키 units) from `start`. */
+/** The pose after pulling the part's 벤드 handle by `delta` (world, in 키 units) from `start`. */
 export function curlDrag(def: PartDef, part: PartGeometry, world: Matrix4, start: MannequinPose, delta: Vector3): MannequinPose {
   const length = part.bend?.length ?? part.tip.length()
   return curlWays(def, part, world).reduce((pose, { angle, key, toward }) => {
@@ -101,7 +101,7 @@ export function curlDrag(def: PartDef, part: PartGeometry, world: Matrix4, start
 }
 
 /**
- * The pose after one arrow key. The 말기 seen most across or along the view takes the arrows of that line (↑↓ when the
+ * The pose after one arrow key. The 벤드 seen most across or along the view takes the arrows of that line (↑↓ when the
  * tip goes up and down on screen), the other one the other two arrows.
  */
 export function curlStep(def: PartDef, part: PartGeometry, world: Matrix4, pose: MannequinPose, arrow: { x: number; y: number }, by: number, right: Vector3, up: Vector3): MannequinPose {
@@ -117,7 +117,7 @@ export function curlStep(def: PartDef, part: PartGeometry, world: Matrix4, pose:
 
 /** 「앞으로 60° · 왼쪽으로 10°」: the values beside the handle. */
 export const curlWords = (def: PartDef, pose: MannequinPose): string =>
-  (def.curl ?? []).map(({ name, label }) => `${label.replace(' 말기', '')} ${numberText(pose[`${def.id}.${name}`] ?? 0)}°`).join(' · ')
+  (def.curl ?? []).map(({ name, label }) => `${label.replace(' 벤드', '')} ${numberText(pose[`${def.id}.${name}`] ?? 0)}°`).join(' · ')
 
 /** The parts a pose curls (「몸통」). */
 export const curledIn = ({ parts }: Pick<MannequinTemplate, 'parts'>, pose: MannequinPose): string[] =>
@@ -125,14 +125,14 @@ export const curledIn = ({ parts }: Pick<MannequinTemplate, 'parts'>, pose: Mann
 
 /** Said wherever a cut is put together from flat parts, which only turn. */
 export const flatCurlWarning = (labels: string[]): string =>
-  `${labels.join(', ')} 말기 · 부위를 돌려 만드는 그림은 휘지 않고 양 끝을 이은 쪽으로만 돎 · 둥근 모양은 AI로 컷 그리기`
+  `${labels.join(', ')} 벤드 · 부위를 돌려 만드는 그림은 휘지 않고 양 끝을 이은 쪽으로만 돎 · 둥근 모양은 AI로 컷 그리기`
 
-/** What an AI that writes poses is told about 말기, or nothing for a body that does not curl. */
+/** What an AI that writes poses is told about 벤드, or nothing for a body that does not curl. */
 export function curlGuide({ parts }: Pick<MannequinTemplate, 'parts'>): string[] {
   const curls = parts.filter(({ curl }) => curl)
   if (!curls.length) return []
-  return [`말기(${curls.map(({ id, label }) => `${label} ${id}.curl, ${id}.curl_side`).join(' · ')})는 부위를 둥근 호로 휜다. 값은 호가 뿌리에서 끝까지 도는 각도다. 0은 곧고, 45는 조금 둥글고, 90은 뚜렷이 둥글고, 130 넘게는 깊이 웅크린다. ` +
-    '붙은 부위는 휜 자리로 옮겨지고 휜 방향만큼 함께 돈다. 등, 목, 꼬리가 둥글면 굽히기 각도만으로 꺾지 말고 말기로 휘고, 붙은 부위의 각도는 휜 끝을 기준으로 다시 센다.']
+  return [`벤드(${curls.map(({ id, label }) => `${label} ${id}.curl, ${id}.curl_side`).join(' · ')})는 부위를 둥근 호로 휜다. 값은 호가 뿌리에서 끝까지 도는 각도다. 0은 곧고, 45는 조금 둥글고, 90은 뚜렷이 둥글고, 130 넘게는 깊이 웅크린다. ` +
+    '붙은 부위는 휜 자리로 옮겨지고 휜 방향만큼 함께 돈다. 등, 목, 꼬리가 둥글면 굽히기 각도만으로 꺾지 말고 벤드로 휘고, 붙은 부위의 각도는 휜 끝을 기준으로 다시 센다.']
 }
 
 // ── 메시 ────────────────────────────────────────────────────

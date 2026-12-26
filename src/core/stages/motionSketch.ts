@@ -270,7 +270,7 @@ export async function saveDrawnSketch(asset: AssetHandle, { name, request, ms, t
 
 /** W232: how the round backs of the sketch are read, for a body that curls. */
 const curlRead = (plan: MannequinTemplate): string[] => curlGuide(plan).flatMap((line) => [`- ${line}`,
-  '- 4번의 몸통을 맞출 때 등의 윤곽을 먼저 본다. 둥근 등은 말기로 곡선을 맞춘 뒤 남는 기울기만 굽히기로 맞춘다. 곧은 등은 말기를 0으로 둔다. 미리보기에서 등의 둥근 정도도 견준다.'])
+  '- 4번의 몸통을 맞출 때 등의 윤곽을 먼저 본다. 둥근 등은 벤드로 곡선을 맞춘 뒤 남는 기울기만 굽히기로 맞춘다. 곧은 등은 벤드를 0으로 둔다. 미리보기에서 등의 둥근 정도도 견준다.'])
 
 /** W232: the turn comes from the person's pick and the plan; the picture may show a cell mirrored. */
 function flipRead(plan: MannequinTemplate, turn: BodyTurn, cuts: readonly { number: number; turned?: number }[]): string[] {
@@ -281,8 +281,8 @@ function flipRead(plan: MannequinTemplate, turn: BodyTurn, cuts: readonly { numb
     ...(planned.length ? planned.map(({ number, turned }) => `  - 컷 ${number}: ${turned}° 돎. ${sidesWords(plan, turn, turned, SIDE)}`)
       : EIGHTHS.map((angle) => `  - ${angle}° 돈 컷: ${sidesWords(plan, turn, angle, SIDE)}`)),
     '- 시안에서 머리, 배, 등 가운데 하나라도 위와 다른 쪽에 있으면 그 칸은 방향이 틀리게 그려진 것이다. 그 칸에서는 등이 말린 정도, 허벅지와 위팔이 몸통에 붙은 정도, 무릎과 팔꿈치가 접힌 정도만 가져온다. 배 쪽으로 말린 등은 그림이 어느 쪽을 보든 앞으로 만 것이다.',
-    '- 방향이 틀리게 그려진 칸은 모형의 윤곽이 시안과 겹치지 않는 것이 맞다. 7번에서 견줄 때 윤곽을 맞추려고 말기를 줄이거나 굽히기로 바꾸거나 팔다리를 펴지 않는다.',
-    '- 굽히기와 말기도 머리를 돌린다. 돈 각도를 맞출 때는 굽히기와 말기를 먼저 정한 뒤 남는 만큼만 root.pitch에 적는다. mannequin_preview가 컷마다 모형이 돈 각도를 알려 준다.'
+    '- 방향이 틀리게 그려진 칸은 모형의 윤곽이 시안과 겹치지 않는 것이 맞다. 7번에서 견줄 때 윤곽을 맞추려고 벤드를 줄이거나 굽히기로 바꾸거나 팔다리를 펴지 않는다.',
+    '- 굽히기와 벤드도 머리를 돌린다. 돈 각도를 맞출 때는 굽히기와 벤드를 먼저 정한 뒤 남는 만큼만 root.pitch에 적는다. mannequin_preview가 컷마다 모형이 돈 각도를 알려 준다.'
   ]
 }
 

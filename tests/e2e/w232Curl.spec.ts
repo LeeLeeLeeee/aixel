@@ -31,12 +31,12 @@ async function pull(page: Page, handle: Locator, dx: number, dy: number, during?
   await page.mouse.up()
 }
 
-test('W232 고른 부위를 말 수 있게 하고, 끌어서 말고, 재생하고, 되돌린다', async ({}, info) => {
+test('W232 고른 부위의 벤드를 켜고, 끌어서 휘고, 재생하고, 되돌린다', async ({}, info) => {
   test.setTimeout(150_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-w232-'))
   try {
-    const lib = await createLibrary(join(temp, 'lib'), 'W232 말기')
+    const lib = await createLibrary(join(temp, 'lib'), 'W232 벤드')
     const { asset } = await createCharacter(lib.root, { name: '사람', request: '사람', gameId: null, partRig: 'biped', mannequin: true })
     const image = blankImage(64, 64)
     for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, '#c0602e')
@@ -64,7 +64,7 @@ test('W232 고른 부위를 말 수 있게 하고, 끌어서 말고, 재생하�
       const value = page.locator('[data-tag=curl]')
       const straight = /앞으로\s*0°\s*왼쪽으로\s*0°/
       const part = (name: string) => page.locator('.mq-part').filter({ hasText: name }).first()
-      const toggle = page.getByRole('button', { name: /^말 수 있게/ })
+      const toggle = page.getByRole('button', { name: /^벤드/ })
 
       // 1. The character's 모형: the trunk of a new person already curls; off says what happens, and one undo brings it back.
       await page.getByRole('button', { name: '사람', exact: true }).first().click()
@@ -177,7 +177,7 @@ test('W232 고른 부위를 말 수 있게 하고, 끌어서 말고, 재생하�
       await expect(pose.locator('header')).toContainText('구르기 / 자세')
       const copies = async () => (await motions()).filter(({ name }) => name.startsWith('구르기'))
       await pose.getByRole('button', { name: '몸통', exact: true }).click()
-      // The rings and the 말기 handle never cover each other, whichever way the character faces.
+      // The rings and the 벤드 handle never cover each other, whichever way the character faces.
       const directions = pose.locator('nav > button').filter({ hasText: /^(오른쪽|왼쪽|아래쪽|위쪽)/ })
       for (let n = 0; n < await directions.count(); n++) {
         await directions.nth(n).click()

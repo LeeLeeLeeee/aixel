@@ -83,7 +83,7 @@ export interface PartDef {
   side: 'l' | 'r' | null
   /** In the order they are applied (three.js Euler order of their axes). */
   angles: AngleDef[]
-  /** W232 「말 수 있게」: how far the part bends into an arc along its length, 앞뒤 then 옆 (degrees over the whole arc). */
+  /** W232 「벤드」: how far the part bends into an arc along its length, 앞뒤 then 옆 (degrees over the whole arc). */
   curl?: [AngleDef, AngleDef]
   /** ± range of the part's own move in a pose (키 단위). */
   move: number
@@ -167,16 +167,16 @@ export interface BodyValueDef {
 /** The `geometry` values this app can size (리뷰 3: a plan naming another is refused when read, not when drawn). */
 export const BODY_GEOMETRIES = ['humanoid-v1', 'quadruped-v1', 'parts'] as const
 /**
- * W232: ends the written `geometry` of a plan with a curling part, so an app from before 말기 refuses the plan instead of
+ * W232: ends the written `geometry` of a plan with a curling part, so an app from before 벤드 refuses the plan instead of
  * drawing it straight. The template keeps the name without it.
  */
 const CURL_GEOMETRY = '+curl'
 export const plainGeometry = (written: unknown): string => String(written).replace(CURL_GEOMETRY, '')
 export const writtenGeometry = (plain: string, curls: boolean): string => curls ? plain + CURL_GEOMETRY : plain
 
-/** The pose value names of 말기: `torso.curl`, `torso.curl_side`. */
+/** The pose value names of 벤드: `torso.curl`, `torso.curl_side`. */
 export const CURL_NAMES = ['curl', 'curl_side'] as const
-/** Every turn a pose may hold for a part: its joint's angles, then its 말기. */
+/** Every turn a pose may hold for a part: its joint's angles, then its 벤드. */
 export const partTurns = (part: PartDef): readonly AngleDef[] => part.curl ? [...part.angles, ...part.curl] : part.angles
 
 export interface MannequinTemplate {

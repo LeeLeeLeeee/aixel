@@ -69,7 +69,7 @@ export type BodyPlanStructureEdit =
   /** M31: a part already in the plan drawn as another shape; its length, thickness, joint, tip and children stay. */
   | { type: 'shape'; part: string; shape: PartShape }
   | { type: 'partDetails'; part: string; label?: string; kind?: JointKind | null }
-  /** W232 「말 수 있게」: the part (with its 좌우 짝) bends into an arc along its length, or is stiff again. */
+  /** W232 「벤드」: the part (with its 좌우 짝) bends into an arc along its length, or is stiff again. */
   | { type: 'curl'; part: string; on: boolean }
 
 export interface Edited {
@@ -701,7 +701,7 @@ function reshape(document: Raw, partId: string, shape: PartShape): Edited {
 const REFUSED: Record<BodyPlanStructureEdit['type'], string> = {
   addPart: '부위를 더할 수 없습니다', removePart: '부위를 뺄 수 없습니다', chain: '사슬을 만들 수 없습니다', removeChain: '사슬을 뺄 수 없습니다',
   contact: '닿는 곳을 바꿀 수 없습니다', control: '조절값을 만들 수 없습니다', removeControl: '조절값을 뺄 수 없습니다',
-  place: '부위를 놓을 수 없습니다', shape: '모양을 바꿀 수 없습니다', partDetails: '부위 값을 바꿀 수 없습니다', curl: '말 수 있게 할 수 없습니다'
+  place: '부위를 놓을 수 없습니다', shape: '모양을 바꿀 수 없습니다', partDetails: '부위 값을 바꿀 수 없습니다', curl: '벤드를 바꿀 수 없습니다'
 }
 
 function partDetails(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: 'partDetails' }>): Edited {
@@ -740,14 +740,14 @@ function setCurl(document: Raw, plan: MannequinTemplate, partId: string, on: boo
   const part = parts.find((p) => p.id === id)
   if (!part) throw new Error(`부위가 없습니다: ${partId}`)
   const label = String(part.label).replace(/^(왼|오른) /, '')
-  if ((part.curl === true) === on) throw new Error(`${label}${wordJosa(label, '은', '는')} 이미 ${on ? '말 수 있습니다' : '말 수 없습니다'}`)
+  if ((part.curl === true) === on) throw new Error(`${label}의 벤드는 이미 ${on ? '켜져' : '꺼져'} 있습니다`)
   const length = Math.max(...rawTip(plan, id))
   if (on && length < 1e-6) throw new Error(`${label}에는 길이가 없습니다`)
   for (const p of chosen) {
     if (on) p.curl = true
     else delete p.curl
   }
-  if (on) return { document: out, reason: `말 수 있게: ${label}` }
+  if (on) return { document: out, reason: `벤드 켬: ${label}` }
   // A 조절값 that curled the part keeps its other angles; one left with none goes.
   const gone = (key: string): boolean => both.some((name) => CURL_NAMES.some((curl) => key === `${name}.${curl}`))
   const fixed: string[] = []
@@ -760,7 +760,7 @@ function setCurl(document: Raw, plan: MannequinTemplate, partId: string, on: boo
   })
   if (controls.length) out.controls = controls
   else delete out.controls
-  return { document: out, reason: `말 수 없게: ${label}${fixed.length ? ` · 함께 고침: ${fixed.join(', ')}` : ''}` }
+  return { document: out, reason: `벤드 끔: ${label}${fixed.length ? ` · 함께 고침: ${fixed.join(', ')}` : ''}` }
 }
 
 const rawTip = (plan: MannequinTemplate, id: string): number[] =>

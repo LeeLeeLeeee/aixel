@@ -89,8 +89,8 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
     problem = '이 캐릭터에는 이 동작과 맞는 부위가 없습니다.'
   }
   const lost = used.filter((key) => !compatible(key))
-  /** W232: 「몸통 말기」, said by itself: the part may move here and only stay straight. */
-  const uncurled = [...new Set(lost.filter(isCurl).map((key) => `${source.get(key)?.partLabel ?? key.split('.')[0]} 말기`))]
+  /** W232: 「몸통 벤드」, said by itself: the part may move here and only stay straight. */
+  const uncurled = [...new Set(lost.filter(isCurl).map((key) => `${source.get(key)?.partLabel ?? key.split('.')[0]} 벤드`))]
   const omitted = [...new Set([
     ...lost.filter((key) => !isCurl(key)).map((key) => key.startsWith('@') ? source.get(key)?.label ?? key : source.get(key)?.partLabel ?? key), ...uncurled
   ])]

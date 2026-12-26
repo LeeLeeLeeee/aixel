@@ -37,7 +37,7 @@ export function PoseRings({ rings, name, disabled, onTurn, onCancel, clear = [],
   disabled: boolean
   onTurn: (key: string, value: number, commit: boolean) => void
   onCancel: () => void
-  /** 같은 부위의 말기와 끝 손잡이가 관절에서 떨어진 픽셀. */
+  /** 같은 부위의 벤드와 끝 손잡이가 관절에서 떨어진 픽셀. */
   clear?: readonly number[]
   /** 몸 전체만: 바닥에서 높이. `start`는 끈 픽셀(위가 음수)을 받습니다. */
   height?: { start: () => (dy: number, commit: boolean, keyboard: boolean) => void }

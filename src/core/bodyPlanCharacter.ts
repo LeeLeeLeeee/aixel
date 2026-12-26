@@ -25,7 +25,7 @@ import { ensureTouch } from './stages/state'
 /** What the 모형 editor says about the plan, and the plan document the window reads the model with. */
 export async function planView(asset: AssetHandle, fit: MannequinFit): Promise<MannequinPlanView> {
   const latest = latestBodyPlan(fit.template)
-  // W232: 사람형 2판 is 1판 with a trunk that curls; 「말 수 있게」 turns that on, so it is not offered as a new version.
+  // W232: 사람형 2판 is 1판 with a trunk that curls; 「벤드」 turns that on, so it is not offered as a new version.
   const curlOnly = isBuiltInBodyPlan(fit.template) && !!latest && sameBody({ template: latest.id, templateVersion: latest.version }, fit)
   const newer = latest && latest.version > fit.templateVersion && !curlOnly ? latest.version : null
   // M13e: a 두발 or 네발 makes its own plan from 06 while that button is on; when it is off (05 jointed from the 모형,
@@ -104,7 +104,7 @@ export async function copyPlanForCharacter(stage: StageStore<PixelDocument>, has
 }
 
 /**
- * W232 「말 수 있게」 of one part of the 모형 (and its pair): the 모형 draft moves, in one undo step, to a version of its
+ * W232 「벤드」 of one part of the 모형 (and its pair): the 모형 draft moves, in one undo step, to a version of its
  * plan with that part so. A version that is already there is used (사람형 1판 and 2판); a plan only this character
  * reads gets a new version; any other plan is copied for the character first. Returns what to say about it.
  */
@@ -122,8 +122,8 @@ export async function setPartCurl(stage: StageStore<PixelDocument>, hash: string
   const move = async (id: string, version: number): Promise<string> => {
     await moveFit(stage, hash, id, version, reason)
     const left = lost.filter((key) => poseValueProblem(bodyPlan(id, version)!, key, 0) !== null)
-    return [reason, ...(left.length ? ['모형에 있던 말기 값은 뺐습니다'] : []),
-      ...(on ? [] : ['말린 동작의 값은 그대로 남고 이 모형에서는 펴져 보입니다. 다시 켜면 돌아옵니다'])].join(' · ')
+    return [reason, ...(left.length ? ['모형에 있던 벤드 값은 뺐습니다'] : []),
+      ...(on ? [] : ['동작의 벤드 값은 그대로 남고 이 모형에서는 펴져 보입니다. 다시 켜면 돌아옵니다'])].join(' · ')
   }
   for (let version = latestBodyPlan(fit.template)?.version ?? 0; version > 0; version--) {
     const plan = bodyPlan(fit.template, version)

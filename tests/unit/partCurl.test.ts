@@ -15,39 +15,39 @@ const user = (id: string, document: Record<string, unknown>) => {
   return id
 }
 
-describe('말기 저장', () => {
-  it('사람형 2판은 몸통만 말 수 있고 나머지는 1판과 같다', () => {
+describe('벤드 저장', () => {
+  it('사람형 2판은 몸통만 벤드가 켜져 있고 나머지는 1판과 같다', () => {
     const two = bodyPlan('humanoid', 2)!
     expect(two.parts.filter((p) => p.curl).map((p) => p.id)).toEqual(['torso'])
     expect(two.geometry).toBe('humanoid-v1')
     expect(sameBody({ template: 'humanoid', templateVersion: 1 }, { template: 'humanoid', templateVersion: 2 })).toBe(true)
     expect(poseKeys(two).filter(({ key }) => key.includes('curl')).map(({ key, label, mirror }) => [key, label, mirror.sign]))
-      .toEqual([['torso.curl', '앞으로 말기', 1], ['torso.curl_side', '왼쪽으로 말기', -1]])
+      .toEqual([['torso.curl', '앞으로 벤드', 1], ['torso.curl_side', '왼쪽으로 벤드', -1]])
     expect(poseKeys(bodyPlan('humanoid', 1)!).some(({ key }) => key.includes('curl'))).toBe(false)
   })
 
   it('옛 앱이 모르는 모양 계산 이름을 적고, 이름과 표시가 어긋난 문서는 거절한다', () => {
     const raw = builtInBodyPlanSource('humanoid', 2)!
     expect(raw.geometry).toBe('humanoid-v1+curl')
-    expect(() => readBodyPlan({ ...raw, geometry: 'humanoid-v1' }, '문서')).toThrow('말기와 모양 계산 이름이 맞지 않습니다')
+    expect(() => readBodyPlan({ ...raw, geometry: 'humanoid-v1' }, '문서')).toThrow('벤드와 모양 계산 이름이 맞지 않습니다')
   })
 
-  it('켜고 끄면 좌우 짝이 함께 바뀌고 부위 목록으로 풀지 않으며, 말기를 쓰던 조절값도 정리한다', () => {
+  it('켜고 끄면 좌우 짝이 함께 바뀌고 부위 목록으로 풀지 않으며, 벤드를 쓰던 조절값도 정리한다', () => {
     const raw = builtInBodyPlanSource('humanoid', 1)!
     const on = editStructure(raw, { type: 'curl', part: 'arm_r_up', on: true })
     expect(on.document.geometry).toBe('humanoid-v1+curl')
     const plan = readBodyPlan(on.document, '문서')
     expect(plan.parts.filter((p) => p.curl).map((p) => p.id)).toEqual(['arm_l_up', 'arm_r_up'])
-    const held = editStructure(on.document, { type: 'control', id: 'roll_l', label: '팔 말기', pair: true, pose: { 'arm_l_up.curl': 90 } })
+    const held = editStructure(on.document, { type: 'control', id: 'roll_l', label: '팔 벤드', pair: true, pose: { 'arm_l_up.curl': 90 } })
     const off = editStructure(held.document, { type: 'curl', part: 'arm_l_up', on: false })
-    expect(off.reason).toContain('함께 고침: 조절값 팔 말기')
+    expect(off.reason).toContain('함께 고침: 조절값 팔 벤드')
     expect(off.document).toEqual(raw)
     const parts = toParts(on.document)
     expect(parts.geometry).toBe('parts+curl')
     expect(readBodyPlan(parts, '문서').parts.filter((p) => p.curl)).toHaveLength(2)
   })
 
-  it('조절값과 직접 적은 말기를 더해 범위에서 멈춘다', () => {
+  it('조절값과 직접 적은 벤드를 더해 범위에서 멈춘다', () => {
     const raw = editStructure(builtInBodyPlanSource('humanoid', 2)!, { type: 'control', id: 'ball', label: '둥글게', pair: false, pose: { 'torso.curl': 120 } })
     expect(resolvePose(readBodyPlan(raw.document, '문서'), { '@ball': 1, 'torso.curl': 100 })['torso.curl']).toBe(180)
   })

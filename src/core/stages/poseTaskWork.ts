@@ -189,7 +189,7 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   const reviewed = !!(model && joints && parts && selectedTouch && samePoseInput(used, selectedTouch) &&
     usesSource(joints.origin, dependencies(selectedTouch, model.document)) &&
     usesSource(parts.origin, dependencies(selectedTouch, model.document, joints.document)))
-  // W232: turning 「말 수 있게」 on or off leaves the confirmed 모형 as it is.
+  // W232: turning 「벤드」 on or off leaves the confirmed 모형 as it is.
   const sameModel = !!model && !!modelVersion && poseModelHash(model.document) === poseModelHash(modelVersion.document)
   // A completed publication is visible even if the app stopped before aligning its drafts.
   const match = (id: PoseStage, version: Snapshot['modelVersion'], draft: Snapshot['model'], inputs: InputRef[]) =>

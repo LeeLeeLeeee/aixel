@@ -101,7 +101,7 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
   const curl = (p: Raw, at: string, way: Way, angles: readonly AngleDef[], side: PartDef['side']): Pick<PartDef, 'curl'> => {
     if (p.curl === undefined) return {}
     if (p.curl !== true) fail(`${at}.curl: true만 적습니다`)
-    if (angles.some(({ name }) => (CURL_NAMES as readonly string[]).includes(name))) fail(`${at}: 각도 이름이 말기와 겹칩니다`)
+    if (angles.some(({ name }) => (CURL_NAMES as readonly string[]).includes(name))) fail(`${at}: 각도 이름이 벤드와 겹칩니다`)
     return { curl: curlTurns(way, side !== null) }
   }
 
@@ -204,8 +204,8 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
   }
   if (!parts.length || parts.filter((p) => p.parent === null).length !== 1) fail('맨 위 부위는 하나입니다')
   if (parts.length > 254) fail('부위는 254개까지입니다')
-  // An app from before 말기 reads such a plan only by a geometry it does not know, so the two always go together.
-  if (written !== writtenGeometry(geometry, parts.some((p) => p.curl))) fail('말기와 모양 계산 이름이 맞지 않습니다')
+  // An app from before 벤드 reads such a plan only by a geometry it does not know, so the two always go together.
+  if (written !== writtenGeometry(geometry, parts.some((p) => p.curl))) fail('벤드와 모양 계산 이름이 맞지 않습니다')
   const pairs = sidePairs ?? derivedSidePairs(parts)
   const chainParts = chainKinds.flatMap((c) => ('part' in c ? [c.part] : [...c.parts, ...(c.kind === 'wing' ? c.web : [])]))
   const named = [...chainParts, ...contacts, ...Object.keys(contactWays ?? {}), ...Object.keys(slots), ...Object.values(slots), ...pairs.flatMap((p) => [p.left, p.right])]
@@ -452,9 +452,9 @@ function builtInReach(id: string): Way {
 
 const A = (name: string, label: string, axis: Axis, sign: 1 | -1, min: number, max: number): AngleDef => ({ name, label, axis, sign, min, max })
 
-/** W232: the two 말기 of a part reaching this way (left side), 앞뒤 and 옆. 180° makes a half circle of the part. */
+/** W232: the two 벤드 of a part reaching this way (left side), 앞뒤 and 옆. 180° makes a half circle of the part. */
 function curlTurns(way: Way, sided: boolean): [AngleDef, AngleDef] {
-  const turn = (name: (typeof CURL_NAMES)[number], to: string, axis: Axis, sign: 1 | -1): AngleDef => A(name, `${to} 말기`, axis, sign, -180, 180)
+  const turn = (name: (typeof CURL_NAMES)[number], to: string, axis: Axis, sign: 1 | -1): AngleDef => A(name, `${to} 벤드`, axis, sign, -180, 180)
   const side = sided ? '바깥으로' : '왼쪽으로'
   switch (way) {
     case 'up': return [turn('curl', '앞으로', 'x', 1), turn('curl_side', side, 'z', -1)]
@@ -618,7 +618,7 @@ export function holdsPoses(from: BodyPlanRef, to: BodyPlanRef): boolean {
 /**
  * W232: the plan that stands for a body whichever of its parts curl: itself when none do, else the same body with none
  * (its own versions, the app's plans, then the library's), else its own first version. 관절 and 부위 are cut from the
- * body's shape, so turning 「말 수 있게」 on or off must not have them cut again.
+ * body's shape, so turning 「벤드」 on or off must not have them cut again.
  */
 export function plainBody(ref: BodyPlanRef): BodyPlanRef {
   const straight = (plan: MannequinTemplate): boolean => plan.parts.every((part) => !part.curl)

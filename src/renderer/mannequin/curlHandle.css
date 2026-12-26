@@ -1,4 +1,4 @@
-/* W232: the 말기 handle, a bow, so it is not taken for the round 끝 끌기 handle. The doubled class
+/* W232: the 벤드 handle, a bow, so it is not taken for the round 끝 끌기 handle. The doubled class
    wins over the pose screen's own button and output rules. */
 button.mq-curl-handle.mq-curl-handle {
   position: absolute; width: 22px; height: 22px; padding: 0; transform: translate(-50%, -50%); touch-action: none; z-index: 3;

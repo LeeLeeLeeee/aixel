@@ -63,7 +63,7 @@ export function CurlHandle({ def, part, world, pose, at, locked, planeDelta, onP
   const words = curlWords(def, held ?? pose)
   return (
     <>
-      <button type="button" className="mq-curl-handle" data-handle="curl" style={at} aria-label={`${def.label} 말기 · ${words}`} title="끌어서 말기 · 방향키 5°, Shift 15°" aria-disabled={locked}
+      <button type="button" className="mq-curl-handle" data-handle="curl" style={at} aria-label={`${def.label} 벤드 · ${words}`} title="끌어서 휘기 · 방향키 5°, Shift 15°" aria-disabled={locked}
         onPointerDown={(event) => {
           if (event.button !== 0 || locked || edit.current) return
           event.currentTarget.setPointerCapture(event.pointerId)
