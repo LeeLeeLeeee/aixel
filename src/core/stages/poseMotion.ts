@@ -5,6 +5,8 @@
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Vector3 } from 'three'
+import { hasHead, isFlip, sidesWords, turnedBy, wellOver } from '../../shared/bodySides'
+import type { BodyTurn } from '../../shared/bodyTurn'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { cameraFor, partLowest, posedModel, screenBounds, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinFit } from '../../shared/mannequin'
@@ -146,6 +148,13 @@ function curlWords({ model, pose }: PosedFrame): string[] {
   return turn <= -30 ? ['등을 활처럼 뒤로 휨'] : []
 }
 
+/** W232: a body well into the turn neither leans forward nor back: which way it points on the screen instead. */
+function flipWords({ model, pose }: PosedFrame, turn: BodyTurn | undefined, camera: ReturnType<typeof cameraFor>, mirror: boolean): string[] | null {
+  if (!isFlip(turn) || !isSideView(camera.d) || !hasHead(model.template)) return null
+  const turned = turnedBy(model, pose, turn)
+  return wellOver(turned) ? [sidesWords(model.template, turn, turned, camera, mirror)] : null
+}
+
 /** Which way an upright body's trunk leans, in the body's own directions. */
 function leanWords({ model }: PosedFrame): string[] {
   if (model.template.contacts.length !== 2 || !model.world.has('torso')) return []
@@ -235,7 +244,7 @@ export function poseCuts(pose: PlanPose, doc: MotionDoc, frames: PosedFrame[]): 
     }
     if (hitting) words.push(...strikeWords(frames[i], hitting, `때리는 팔(${idle ? '왼손잡이라 ' : ''}${limb(hitting[0], '팔')})`, toward))
     if (idle) words.push(...idleArmWords(frames[i], idle, limb(idle[0], '팔')))
-    if (!gait && !down) words.push(...leanWords(frames[i]))
+    if (!gait && !down) words.push(...flipWords(frames[i], doc.turn, camera, !!pose.mirror) ?? leanWords(frames[i]))
     words.push(...curlWords(frames[i]))
     const planted = main && partSide(main)
     return {

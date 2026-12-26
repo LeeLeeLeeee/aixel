@@ -212,6 +212,6 @@ describe('캐릭터의 모형에서', () => {
     const curled = await prepareSketchDraw(fitOf(2), ask, root, join(temp, 'curled'))
     expect(curled.images).toHaveLength(3)
     expect(curled.prompt).toContain('첨부 3처럼 등을')
-    expect(decodePng(await readFile(curled.images[2])).width).toBe(768)
+    expect(decodePng(await readFile(curled.images[2])).width).toBe(1152)
   })
 })

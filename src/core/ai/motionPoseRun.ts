@@ -11,7 +11,7 @@ import { hashJson } from '../hash'
 import { decodePng } from '../png'
 import { stageAsset } from '../stages/character'
 import { poseContext, previewDirections } from '../stages/motionPose'
-import { sideSheet } from '../stages/motionSketch'
+import { flipNotes, readSketch, sideSheet } from '../stages/motionSketch'
 import { png, type ToolImage, type ToolOutput } from './toolBase'
 import { enlarge, sideBySide } from './view'
 
@@ -100,6 +100,7 @@ export async function characterPreview(root: string, run: PoseRun, doc: MotionDo
     images.push({ label: '시안과 같은 배치의 옆모습 모형', png: png(sideSheet(session.fit, doc)) })
     const turned = turnMismatch(doc)
     if (turned) text.push(`${turned}. 사람이 고른 방향이 먼저입니다`)
+    text.push(...flipNotes(session.fit, doc, (await readSketch(asset, run.sketch))?.sketch.cuts ?? []))
     doc.cuts.forEach((cut, i) => { if (cut.air && !((cutPose(doc, i)['root.y'] ?? 0) > FLOOR_TOLERANCE)) text.push(`${cut.id} 뜬 컷인데 root.y가 0입니다`) })
   }
   for (const d of directions) {
