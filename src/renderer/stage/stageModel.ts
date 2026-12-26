@@ -554,7 +554,7 @@ export function acceptedCleanRun(stage: StageView, runs: RunView[]): RunView | u
  * A canceled run goes with a version of any of the task's stages (fix9 리뷰 4).
  */
 export function taskStopped(task: Pick<CharacterTaskView, 'stageIds'>, stages: readonly StageView[], runs: RunView[]): RunView | null {
-  const mine = runs.filter((run) => task.stageIds.includes(run.target.stageId) && run.task.kind !== 'check' && run.task.kind !== 'motionDraft')
+  const mine = runs.filter((run) => task.stageIds.includes(run.target.stageId) && run.task.kind !== 'check' && run.task.kind !== 'motionDraft' && run.task.kind !== 'motionSketch')
     .sort((a, b) => b.number - a.number)[0]
   const stage = mine && stages.find(({ def }) => def.id === mine.target.stageId)
   const stopped = stage ? lastStoppedRun(stage, runs) : null

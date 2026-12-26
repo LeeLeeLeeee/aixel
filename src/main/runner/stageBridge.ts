@@ -95,6 +95,8 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
     /** A drawing run: how many PNGs it leaves as `out/candidate-1.png` … (an agy run's pictures are copied there). */
     draws?: number
     generationLimit?: number
+    /** W228: the AI draws with its own picture tool, outside 01. */
+    design?: true
   } | null>
   completeStageCli?(prepared: P, runDir: string, message: string | null, guard: () => void, first?: string | null, runId?: string, note?: (text: string) => void,
     /** The run's stop and a progress line, for work done after the CLI answered (W99 k4: the shared pixel step). */
@@ -180,6 +182,7 @@ export function taskText(task: RunTask): string {
   if (task.kind === 'bodySketch') throw new Error('몸 그림 실행은 단계 실행이 아닙니다.')
   if (task.kind === 'valueCandidates') throw new Error('값 후보 실행은 단계 실행이 아닙니다.')
   if (task.kind === 'motionDraft') return `동작 「${task.name}」의 모형 자세 초안을 씁니다. 그림은 고치지 않습니다.`
+  if (task.kind === 'motionSketch') return `동작 「${task.name}」의 8컷 시안 한 장을 그립니다.`
   if (task.kind === 'poseNote') return '지은 동작의 자세 그림을 보고 답합니다. 작업본은 고치지 않습니다.'
   if (task.kind === 'motionPlan') return '동작의 컷 계획만 답합니다. 그림은 그리지 않습니다.'
   // Method-owned tasks get their prompt from DrawingMethod.runs.prepare.

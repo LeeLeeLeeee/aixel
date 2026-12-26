@@ -1,6 +1,7 @@
 import { poseDirectionFit } from '../../shared/motionPose'
 import type { MannequinDocView } from '../../shared/mannequinLibrary'
-import { cutPose, type MotionDoc } from '../../shared/mannequinMotion'
+import { reverseTurn, turnMismatch } from '../../shared/bodyTurn'
+import { cutPose, FLOOR_TOLERANCE, type MotionDoc } from '../../shared/mannequinMotion'
 import { motionGround } from '../../shared/bodyMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import { projectMotion } from '../../shared/motionPoseChecks'
@@ -8,6 +9,7 @@ import { hashJson } from '../hash'
 import { decodePng } from '../png'
 import { stageAsset } from '../stages/character'
 import { poseContext, previewDirections } from '../stages/motionPose'
+import { sideSheet } from '../stages/motionSketch'
 import { png, type ToolImage, type ToolOutput } from './toolBase'
 import { enlarge, sideBySide } from './view'
 
@@ -18,9 +20,49 @@ export interface PoseRun {
   pythonPath?: string
   base: MannequinDocView
   edits: MannequinDocView[]
+  /** W228: the sketch the poses are read from. Its cuts, times and turn were settled by the person. */
+  sketch?: string
 }
 
 export const currentPose = (run: PoseRun) => run.edits.at(-1) ?? run.base
+
+/** A cut the person fixed whose words, key or pose would change. */
+function changedHeldCut(before: MotionDoc, after: MotionDoc): string | null {
+  for (const [i, cut] of before.cuts.entries()) {
+    if (!cut.held) continue
+    const same = (doc: MotionDoc) => hashJson([doc.cuts[i], doc.keys[cut.id], cutPose(doc, i)])
+    if (!after.cuts[i] || same(before) !== same(after)) return cut.id
+  }
+  return null
+}
+
+/** A part moved off its joint: the picture's own proportions would stretch the body, and it changes size between cuts. */
+function movedPart(before: MotionDoc, after: MotionDoc): string | null {
+  for (const [id, { pose }] of Object.entries(after.keys)) {
+    const key = Object.keys(pose).find((name) => /\.[xyz]$/.test(name) && !name.startsWith('root.') && pose[name] !== (before.keys[id]?.pose[name] ?? 0))
+    if (key) return `${id} ${key}`
+  }
+  return null
+}
+
+function sketchReadProblem(before: MotionDoc, after: MotionDoc): string | null {
+  const settled = (doc: MotionDoc) => hashJson([doc.cuts.map(({ id, label, ms, air }) => [id, label, ms, air]), Object.keys(doc.keys).sort(), doc.loop, doc.turn, doc.travel])
+  if (settled(before) !== settled(after)) return '시안의 컷 수, 순서, 시간, 사이 컷과 도는 방향은 사람이 정했습니다. 키 컷의 자세만 고쳐 주세요.'
+  const moved = movedPart(before, after)
+  if (moved) return `${moved}: 부위 위치는 옮기지 않습니다. 몸 비율은 캐릭터의 것이니 각도와 root 값만 고쳐 주세요.`
+  const floating = after.cuts.find((cut) => cut.support?.length && ((after.keys[cut.id]?.pose['root.y'] ?? 0) > FLOOR_TOLERANCE || cut.air))
+  return floating ? `${floating.id}은 뜬 컷이라 디딤발을 넣지 않습니다.` : null
+}
+
+/** What the run leaves. The person's turn comes before the AI's: a motion that turns the other way is turned back when that is enough. */
+export function finishedPose(run: PoseRun): { document: MotionDoc; notice?: string } | null {
+  const document = run.edits.at(-1)?.document
+  if (document?.kind !== 'motion') return null
+  if (!turnMismatch(document)) return { document }
+  const reversed = reverseTurn(document)
+  if (turnMismatch(reversed) || changedHeldCut(document, reversed)) return { document }
+  return { document: reversed, notice: 'AI가 반대쪽으로 돌려서 고른 방향으로 바꿨습니다.' }
+}
 
 export function stagePose(run: PoseRun, hash: string, document?: MotionDoc, reason?: string) {
   const view = currentPose(run)
@@ -30,11 +72,10 @@ export function stagePose(run: PoseRun, hash: string, document?: MotionDoc, reas
     return currentPose(run)
   }
   const before = view.document as MotionDoc
-  for (const [i, cut] of before.cuts.entries()) {
-    if (!cut.held) continue
-    const same = (doc: MotionDoc) => hashJson([doc.cuts[i], doc.keys[cut.id], cutPose(doc, i)])
-    if (!document.cuts[i] || same(before) !== same(document)) throw new Error(`${cut.id}은 사람이 고친 컷입니다. 잠금을 풀기 전에는 고칠 수 없습니다.`)
-  }
+  const held = changedHeldCut(before, document)
+  if (held) throw new Error(`${held}은 사람이 고친 컷입니다. 잠금을 풀기 전에는 고칠 수 없습니다.`)
+  const sketched = run.sketch && sketchReadProblem(before, document)
+  if (sketched) throw new Error(sketched)
   const next = { ...view, hash: hashJson(document), document, undoReason: reason ?? null }
   if (next.hash !== hash) run.edits.push(next)
   return next
@@ -47,6 +88,12 @@ export async function characterPreview(root: string, run: PoseRun, doc: MotionDo
   const directions = draft ? await previewDirections(asset, session, doc, run) : session.directions
   const images: ToolImage[] = []
   const text: string[] = []
+  if (run.sketch) {
+    images.push({ label: '시안과 같은 배치의 옆모습 모형', png: png(sideSheet(session.fit, doc)) })
+    const turned = turnMismatch(doc)
+    if (turned) text.push(`${turned}. 사람이 고른 방향이 먼저입니다`)
+    doc.cuts.forEach((cut, i) => { if (cut.air && !((cutPose(doc, i)['root.y'] ?? 0) > FLOOR_TOLERANCE)) text.push(`${cut.id} 뜬 컷인데 root.y가 0입니다`) })
+  }
   for (const d of directions) {
     if (d.flip) continue
     const fit = poseDirectionFit(session, d)

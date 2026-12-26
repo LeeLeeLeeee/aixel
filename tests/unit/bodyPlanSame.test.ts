@@ -7,7 +7,7 @@
  * the default-motion list and the walk plans changed, and the wave's plans were added. M12d added the motion plans on a
  * fit with a rest pose (`/keys/plan/`), written on 40fce76, before D6 filled the rest pose in same-plan motions.
  * M29 rewrote it for the first fit kept on the canvas: only the quadruped's side views (e, w) changed, the cases whose
- * first fit ran 986 cells off the 96×96 canvas before.
+ * first fit ran 986 cells off the 96×96 canvas before. W228 rewrote only the two pose-key lists: the whole body bends ±180°.
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'

@@ -24,6 +24,8 @@ import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { poseContext } from './motionPose'
 import { motionDraftRunPrompt } from './motionDraft'
+import { readSketch } from './motionSketch'
+import { sketchAskProblem } from '../../shared/motionSketch'
 import { openAsset, outlineRule, type AssetHandle } from '../asset'
 import { candidateAlphaRule, isAssetInputRef, inputKey } from '../kinds/tileRegistry'
 import { tileStageSpec } from '../kinds/tileRun'
@@ -211,6 +213,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   await refuseHeld(ctx.asset.dir, 'edit')
   if (task.kind === 'body') return prepareBodyRun(request, ctx, options)
   if (task.kind === 'motionDraft') return prepareMotionDraftRun(request, ctx, options)
+  if (task.kind === 'motionSketch') return prepareMotionSketchRun(request, ctx, options)
   if (task.kind === 'stage' && task.tilePack) {
     const { part } = task.tilePack
     const tile = await readTileDrawingRequest(ctx.asset)
@@ -762,13 +765,31 @@ async function prepareMotionDraftRun(request: RunStartRequest, ctx: StageContext
   const resourceRoot = options.resourceRoot ?? process.cwd()
   const session = task.poseId ? await poseContext(ctx.asset, task.poseId) : undefined
   const base = session?.view
-  const poseRun = base ? { assetId: request.target.assetId, resourceRoot, pythonPath: options.pythonPath, base, edits: [] } : undefined
+  const linked = session?.copies.find((copy) => copy.id === task.poseId)?.sketch
+  // A sketch thrown away leaves an ordinary copy.
+  const sketchId = linked && await readSketch(ctx.asset, linked) ? linked : undefined
+  const poseRun = base ? { assetId: request.target.assetId, resourceRoot, pythonPath: options.pythonPath, base, edits: [],
+    ...(sketchId && { sketch: sketchId }) } : undefined
   const prompt = poseRun ? await poseRunPrompt(resourceRoot, task.request)
     : await motionDraftRunPrompt(ctx.asset, task)
   return {
     asset: ctx.asset, ctx, target: request.target, task, worker: request.worker, draft: await readDraft(ctx), baseDocument: null, aiDraft: null,
     inputs: [], latestAtStart: await newestInputs(ctx), spec: await readCharacterSpec(ctx.asset), prompt, resourceRoot, poseRun,
     design: null, pythonPath: options.pythonPath
+  }
+}
+
+/** W228 「8컷 시안 받기」: one picture from the character's 모형; only Codex draws it. */
+async function prepareMotionSketchRun(request: RunStartRequest, ctx: StageContext, options: PrepareStageOptions): Promise<PreparedStageRun> {
+  const { task, worker } = request
+  if (ctx.id !== MANNEQUIN_STAGE || task.kind !== 'motionSketch' || worker.type !== 'cli' || worker.choice.tool !== 'codex') throw new Error('8컷 시안은 캐릭터 모형에서 Codex로 받습니다')
+  const problem = sketchAskProblem(task)
+  if (problem) throw new Error(problem)
+  await poseContext(ctx.asset)
+  return {
+    asset: ctx.asset, ctx, target: request.target, task, worker, draft: await readDraft(ctx), baseDocument: null, aiDraft: null,
+    inputs: [], latestAtStart: await newestInputs(ctx), spec: await readCharacterSpec(ctx.asset), prompt: task.request,
+    resourceRoot: options.resourceRoot ?? process.cwd(), design: null, pythonPath: options.pythonPath
   }
 }
 

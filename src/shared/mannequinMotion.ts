@@ -8,6 +8,7 @@ import {
   otherSidePart, partDef, poseKeys, poseValueProblem,
   type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId
 } from './mannequin'
+import { BODY_TURNS, turnBetween, wrapTurn, type BodyTurn } from './bodyTurn'
 import { walkPoses } from './gaits'
 import { partLowest, posedModel } from './mannequinModel'
 import type { TemplateSource } from './motionTemplates'
@@ -75,6 +76,8 @@ export interface MotionDoc {
   /** Cut id → key. The first cut is always a key. */
   keys: Record<string, MotionKey>
   loop: boolean
+  /** W228: which way the whole body turns, picked by the person. Older motions have none. */
+  turn?: BodyTurn
   ground?: 'floor' | 'none'
   /** Use projected cells for the keyed root height, independent of character scale. */
   rootYCells?: true
@@ -156,11 +159,12 @@ export function motionLength(cuts: readonly MotionCut[]): number {
   return cuts.reduce((sum, cut) => sum + cut.ms, 0)
 }
 
-function blend(a: MannequinPose, b: MannequinPose, u: number): MannequinPose {
+function blend(a: MannequinPose, b: MannequinPose, u: number, turns: Partial<Record<string, number>>): MannequinPose {
   const out: MannequinPose = {}
-  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const value = (a[key] ?? 0) + ((b[key] ?? 0) - (a[key] ?? 0)) * u
-    const rounded = Math.round(value * 1000) / 1000
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b), ...Object.keys(turns)])) {
+    const turn = turns[key]
+    const value = (a[key] ?? 0) + (turn ?? (b[key] ?? 0) - (a[key] ?? 0)) * u
+    const rounded = Math.round((turn === undefined ? value : wrapTurn(value)) * 1000) / 1000
     if (rounded !== 0) out[key] = rounded
   }
   return out
@@ -171,7 +175,7 @@ function blend(a: MannequinPose, b: MannequinPose, u: number): MannequinPose {
  * `step` holds the key before; `smooth` uses 3u² − 2u³ (never past either key). After the last key a loop heads back
  * to the first key at the motion's full length; a motion that does not loop holds the last key.
  */
-export function cutPose(motion: Pick<MotionDoc, 'cuts' | 'keys' | 'loop'>, index: number): MannequinPose {
+export function cutPose(motion: Pick<MotionDoc, 'cuts' | 'keys' | 'loop' | 'turn'>, index: number): MannequinPose {
   const { cuts, keys } = motion
   const cut = cuts[index]
   if (!cut) return {}
@@ -187,7 +191,9 @@ export function cutPose(motion: Pick<MotionDoc, 'cuts' | 'keys' | 'loop'>, index
   const end = after === undefined ? motionLength(cuts) : starts[after]
   const u = (starts[index] - starts[before]) / (end - starts[before])
   if (from.ease === 'step') return from.pose
-  return blend(from.pose, to.pose, from.ease === 'smooth' ? u * u * (3 - 2 * u) : u)
+  const turn = after === undefined ? null : turnBetween(motion, before, after)
+  return blend(from.pose, to.pose, from.ease === 'smooth' ? u * u * (3 - 2 * u) : u,
+    turn ? { 'root.pitch': turn['root.pitch'], 'root.yaw': turn['root.yaw'] } : {})
 }
 
 /** Whether a cut is in the air (its own `air`, else the pose's lowest point above 2% of the height). */
@@ -264,6 +270,7 @@ export function libraryDocProblem(doc: MannequinLibraryDoc): string | null {
   for (const cut of doc.cuts) {
     if (cut.support?.some(id => !template.contacts.includes(id))) return '몸 틀에 없는 디딤발입니다'
   }
+  if (doc.turn !== undefined && !BODY_TURNS.includes(doc.turn)) return '도는 방향을 다시 골라 주세요'
   if (doc.ground !== undefined && doc.ground !== 'floor' && doc.ground !== 'none') return '바닥 맞춤은 바닥 또는 없음입니다'
   for (const name of doc.requires ?? []) {
     if (!template.chains[name] && !template.chainKinds?.some((chain) => chain.name === name)) return `모르는 필수 사슬입니다: ${name}`

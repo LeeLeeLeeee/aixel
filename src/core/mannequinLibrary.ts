@@ -9,6 +9,7 @@ import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { bodyPlanName, latestBodyPlan, type BodyPlanRef } from '../shared/bodyPlan'
 import { basicMotions } from '../shared/basicMotions'
+import { BODY_TURNS } from '../shared/bodyTurn'
 import { bodyMotionDefaults } from '../shared/bodyMotionDefaults'
 import { listBodyPlans } from './bodyPlanLibrary'
 import type { MannequinTemplateId } from '../shared/mannequin'
@@ -114,6 +115,8 @@ export function parseLibraryDoc(value: unknown, what: string): MannequinLibraryD
       const ease = k.ease === 'linear' || k.ease === 'smooth' ? k.ease : 'step'
       return [id, { pose: pose(k.pose, `${what}.keys.${id}.pose`), ease, ...(typeof k.note === 'string' ? { note: k.note } : {}) }]
     }))
+    const turn = BODY_TURNS.find((name) => name === raw.turn)
+    if (raw.turn !== undefined && !turn) throw new Error(`${what}.turn: 모르는 도는 방향입니다`)
     const ground = raw.ground
     if (ground !== undefined && ground !== 'floor' && ground !== 'none') throw new Error(`${what}.ground: 바닥 또는 없음입니다`)
     if (raw.rootYCells !== undefined && raw.rootYCells !== true) throw new Error(`${what}.rootYCells: true만 쓸 수 있습니다`)
@@ -129,7 +132,7 @@ export function parseLibraryDoc(value: unknown, what: string): MannequinLibraryD
     const hit = raw.hit === null || raw.hit === undefined ? null : asRecord(raw.hit, `${what}.hit`)
     doc = {
       kind: 'motion', ...base, cuts, keys, loop: raw.loop === true, travel: typeof raw.travel === 'number' ? raw.travel : 0,
-      ...(ground && { ground }), ...(raw.rootYCells === true && { rootYCells: true }), ...(waves && { waves }), ...(requires && { requires }),
+      ...(turn && { turn }), ...(ground && { ground }), ...(raw.rootYCells === true && { rootYCells: true }), ...(waves && { waves }), ...(requires && { requires }),
       hit: hit ? { cutId: asString(hit.cutId, `${what}.hit.cutId`), chain: asString(hit.chain, `${what}.hit.chain`) } : null,
       ...(raw.swings === undefined ? {} : { swings: asString(raw.swings, `${what}.swings`) }),
       ...(raw.from === undefined ? {} : { from: templateSource(raw.from, `${what}.from`) })

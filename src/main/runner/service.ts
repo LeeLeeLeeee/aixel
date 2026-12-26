@@ -22,6 +22,9 @@ import { writeRegionReferences } from '../../core/stages/regionReference'
 import { DESIGN } from '../../core/stages/character'
 import { actLibraryDocAs } from '../../core/mannequinLibrary'
 import { saveMotionDraft } from '../../core/stages/motionDraft'
+import { poseContext } from '../../core/stages/motionPose'
+import { prepareSketchDraw, prepareSketchRead, saveDrawnSketch } from '../../core/stages/motionSketch'
+import { finishedPose } from '../../core/ai/motionPoseRun'
 import { drawnAfterDocument, drawnFitWarnings } from '../../core/stages/drawnCuts'
 import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
 import { stopStyleRuns } from '../styleRunJobs'
@@ -69,7 +72,14 @@ const pixelRuns = (notify: (target: RunTarget) => void): RunKind<PreparedStageRu
   async prepareStageCli(prepared, runDir) {
     if (prepared.task.kind === 'stage' && prepared.task.tilePack) return prepared.tilePackQuarter ?
       prepareQuarterPack(prepared, runDir, prepared.tilePackQuarter) : prepareTilePackCli(prepared, runDir)
-    if (prepared.task.kind === 'motionDraft') return prepared.poseRun ? { prompt: prepared.prompt, withMcp: true } : { prompt: prepared.prompt, textOnly: true }
+    if (prepared.task.kind === 'motionSketch') return prepareSketchDraw((await poseContext(prepared.asset)).fit, prepared.task, prepared.resourceRoot, runDir)
+    if (prepared.task.kind === 'motionDraft') {
+      const { poseRun } = prepared
+      if (!poseRun) return { prompt: prepared.prompt, textOnly: true }
+      const read = poseRun.sketch && poseRun.base.document.kind === 'motion'
+        ? await prepareSketchRead(prepared.asset, poseRun.sketch, poseRun.base.document, prepared.task.request, prepared.resourceRoot, runDir) : null
+      return { prompt: prepared.prompt, ...read, withMcp: true }
+    }
     if (prepared.ctx.id === DESIGN && prepared.task.kind === 'check') {
       const selected = prepared.baseDocument?.layers[0]
       if (selected?.kind !== 'reference') throw new Error('확인할 시안 그림을 찾을 수 없습니다.')
@@ -92,11 +102,16 @@ const pixelRuns = (notify: (target: RunTarget) => void): RunKind<PreparedStageRu
       notify(prepared.target)
       return null
     }
+    if (prepared.task.kind === 'motionSketch') {
+      await saveDrawnSketch(prepared.asset, prepared.task, runDir, runId ?? '', guard)
+      return null
+    }
     if (prepared.task.kind === 'motionDraft') {
       guard()
       if (prepared.poseRun) {
-        const { base, edits } = prepared.poseRun
-        const result = edits.at(-1)
+        const { base } = prepared.poseRun
+        const result = finishedPose(prepared.poseRun)
+        if (result?.notice) note?.(result.notice)
         if (result) await actLibraryDocAs(prepared.asset.lib, 'motion', base.id, runId ?? 'motion-pose',
           { type: 'edit', hash: base.hash, reason: 'AI 편집', document: result.document }, guard)
         return null

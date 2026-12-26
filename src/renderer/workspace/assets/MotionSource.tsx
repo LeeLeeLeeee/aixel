@@ -16,6 +16,10 @@ import { useLibraryMotions } from '../../mannequin/useLibraryMotions'
 import { MotionPick, type PickCard } from './MotionPick'
 import { hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, poseOrigin, type PoseAction, type PoseSession } from '../../../shared/motionPose'
 import { libraryCardLine, pickedName, pickGroups, twinWords } from '../../stage/pickCards'
+import { bodyPlanFor } from '../../../shared/bodyPlan'
+import type { RunView } from '../../../shared/runs'
+import type { useRunChoice } from '../../common/RunChoice'
+import { useMotionSketch, type MotionSketchWork } from './MotionSketchWork'
 import type { WorkspaceCommand } from '../contract'
 import './motionSource.css'
 
@@ -66,6 +70,8 @@ export interface MotionSourceArgs {
   /** The 새 동작 place is open (a source item is marked picked only there). */
   here: boolean
   reload: () => Promise<unknown>
+  runs: RunView[]
+  pickAI: ReturnType<typeof useRunChoice>
 }
 
 export interface MotionSource {
@@ -78,6 +84,8 @@ export interface MotionSource {
   heldItems: WorkspaceCommand[]
   values: React.ReactNode
   next: WorkspaceCommand
+  /** W228: the 할 일 line while the 8-cut sketches are open. */
+  work?: MotionSketchWork['work']
   state: string
   name: string
   /** The motion's cut count and loop for the path (「· 6컷 · 반복」). */
@@ -111,6 +119,11 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const [choice, setChoice] = useState<Choice | null>(null)
   const [values, setValues] = useState<Record<string, Record<string, number>>>({})
   const [nameOverride, setNameOverride] = useState<string | null>(null)
+  /** W228: the 8-cut sketches are open in the picker's place. */
+  const [sketching, setSketching] = useState(false)
+  // Closed while the pose screen is over it, so the sketches are read again after it.
+  const sketch = useMotionSketch({ open: sketching && !!context && !a.standing && a.here, root, assetId, runs: a.runs, pickAI: a.pickAI,
+    onPose: (session) => { setContext(session); a.onPose(session, false) }, onBack: () => setSketching(false) })
 
   const prepareStanding = (): void => {
     setNameOverride(null)
@@ -286,8 +299,10 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       {words && <small>{words}</small>}
     </div>
   }
+  const sketchWhy = context && ['arm_l', 'arm_r', 'leg_l', 'leg_r'].some((chain) => !bodyPlanFor(context.fit).chains[chain]) ? '팔과 다리가 둘씩 있는 몸에서 씁니다' : undefined
   const pickCards: PickCard[] = [
     { key: 'empty', group: '내 동작', name: '＋ 빈 동작', words: '빈 컷 두 개로 시작', motion: null },
+    { key: 'sketch', group: '내 동작', name: 'AI 그림 8컷으로 시작', words: '설명을 쓰면 AI가 그린 자세로 시작', motion: null, problem: sketchWhy },
     ...cards.map((c): PickCard => ({ key: keyOf(c.choice), group: groupOf(c), name: c.template?.name ?? c.title,
       words: [c.owner?.assetId !== assetId && c.owner?.name, c.otherBody && `맞는 부위 ${c.parts.match}/${c.parts.total}`].filter(Boolean).join(' · '), motion: c.doc, problem: c.problem,
       ...(holding && c.template && isGameMotionName(c.template.name, 'attack') && { tools: strikeTools(c.template.name) }) }))
@@ -298,6 +313,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     action={<button type="button" className="btn" disabled={!!next.disabledWhy} title={next.disabledWhy ?? undefined} onClick={next.run}>
       {copy ? `저장된 「${copy.name}」 자세 열기` : '이 동작으로 자세 만들기'}</button>}
     onPick={(key) => {
+      if (key === 'sketch') return setSketching(true)
       const found = cards.find((c) => keyOf(c.choice) === key)
       if (found) pickCard(found)
       else {
@@ -306,6 +322,8 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       }
       a.onPick(found?.doc.name ?? pickedName('새 동작', context.copies))
     }} /> : undefined
+  if (sketch) return { context, picker: sketch.view, items, heldItems, prepareStanding, words: '', values: null,
+    name: sketch.name, work: sketch.work, state: sketch.state, next: sketch.next }
   return { context, picker, items, heldItems, name, next, prepareStanding, words: poseTemplate ? ` · ${poseTemplate.label}` : '',
     state: context ? copy ? '저장된 사본' : poseTemplate || card ? '캐릭터용 사본으로 시작' : '빈 키 두 개로 시작' : why || '모형 읽는 중',
     values: <>

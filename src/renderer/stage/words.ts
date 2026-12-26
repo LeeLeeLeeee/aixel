@@ -36,7 +36,7 @@ const chip = (tone: ChipTone): Chip => ({ text: CHIP_WORDS[tone], tone })
 export const isEnded = (run: RunView): boolean => run.state === 'done' || run.state === 'failed' || run.state === 'canceled'
 
 export function stageRuns(stage: StageView, runs: RunView[]): RunView[] {
-  return runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check' && run.task.kind !== 'motionDraft')
+  return runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check' && run.task.kind !== 'motionDraft' && run.task.kind !== 'motionSketch')
     .sort((a, b) => b.number - a.number)
 }
 
@@ -210,6 +210,7 @@ function runAction(label: string, run: RunView): string {
   if (run.task.kind === 'check' || run.task.kind === 'poseNote') return '검토 중'
   if (run.task.kind === 'body') return '몸 틀 만드는 중'
   if (run.task.kind === 'motionDraft') return '동작 초안 만드는 중'
+  if (run.task.kind === 'motionSketch') return '8컷 시안 그리는 중'
   if (run.task.kind === 'motionPlan') return '계획 중'
   if (run.task.kind === 'valueCandidates') return '값 후보 만드는 중'
   if (run.worker.type === 'app' && run.worker.job === 'script') return `${label} 계산 중`
@@ -437,6 +438,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     if (task.kind === 'bodySketch') return `몸 그림 ${task.count}장 · 몸 설명에서`
     if (task.kind === 'valueCandidates') return `값 후보 ${task.count}개 · 요청 글에서`
     if (task.kind === 'motionDraft') return `동작 「${task.name}」 모형 자세 초안 · 라이브러리에 저장`
+    if (task.kind === 'motionSketch') return `동작 「${task.name}」 8컷 시안 한 장`
     if (task.kind === 'poseNote') return '자세 검토 · 알림만 남김'
     if (task.kind === 'motionPlan') return '동작 계획 · 그림 없음'
     if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`

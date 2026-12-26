@@ -7,6 +7,7 @@ import { strikingHand } from '../../shared/heldArm'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { projectMotion } from '../../shared/motionPoseChecks'
 import { changedCutOrder, changedCutsMessage, cutFit, drawnWhole, hasWorkedPoseCuts, idleCutsLocked, modelSendNoBase, modelSendRedraw, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, poseDirectionFit, newWalkLook, NEW_WALK_DIRECTIONS, remadeDirections, replacesWalk, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
+import { sketchMotion } from '../../shared/motionSketch'
 import { basisOf, defaultValues, templateById, templateMotion, templatesFor } from '../../shared/motionTemplates'
 import { characterViewpoint, defaultView, type MannequinFit } from '../../shared/mannequin'
 import { DIRECTIONS_STAGE, type Direction } from '../../shared/rig'
@@ -29,6 +30,7 @@ import { planWithDraftTimes } from './plannedMotion'
 import { levelShare, poseSheetPictures, savePoseMotions } from './poseMotion'
 import { draftPictures } from './motionDraftPicture'
 import { characterModel } from './modelOffer'
+import { readSketch } from './motionSketch'
 
 type Target = { root: string; assetId: string }
 type Options = { resourceRoot: string; pythonPath?: string }
@@ -173,11 +175,13 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
       empty.keys = Object.fromEntries(empty.cuts.map(c => [c.id, { pose: {}, ease: 'linear' }]))
     }
   }
-  const doc = old ?? (legacy && (planned || legacy.plan.rows.length) ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit), ...actionMotions(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, strikingHand(input.arm ? { arm: input.arm } : held)), true) : empty))
+  const sketch = input.sketch ? await readSketch(asset, input.sketch) : null
+  if (input.sketch && !sketch) throw new Error('시안을 찾지 못했습니다')
+  const doc = sketch ? sketchMotion(sketch.sketch, fit) : old ?? (legacy && (planned || legacy.plan.rows.length) ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit), ...actionMotions(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, strikingHand(input.arm ? { arm: input.arm } : held)), true) : empty))
   const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...doc, name }, false)
   look.copies.push({ name, id, motionRest: fit.motionRest, ...(legacy ? made?.frontWalk && { frontWalk: true, sideWalk: made.sideWalk } : newWalkLook(doc)),
     // The words of a motion from a library one only say which it was.
-    request: legacy ? legacy.model ? made?.request ?? '' : legacy.request.description : input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), ...(legacy && { legacyStage, redraws: [] }) })
+    request: legacy ? legacy.model ? made?.request ?? '' : legacy.request.description : input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), ...(input.sketch && { sketch: input.sketch }), ...(legacy && { legacyStage, redraws: [] }) })
   await writeJsonAtomic(path(asset), look)
   return id
 }

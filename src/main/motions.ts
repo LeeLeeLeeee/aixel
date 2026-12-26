@@ -2,7 +2,8 @@ import { confirmMotionGroup, motionGroup, reviewMotionGroup } from '../core/stag
 import { writeExportBundle } from '../core/exportBundle'
 import { stageAsset } from '../core/stages/character'
 import { graphLock } from '../core/stages/state'
-import { poseContext, poseSession } from '../core/stages/motionPose'
+import { lookOf, poseContext, poseSession } from '../core/stages/motionPose'
+import { sketchAction } from '../core/stages/motionSketch'
 import type { PoseAction } from '../shared/motionPose'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { rebaseAnyMotion } from '../core/stages/modelMotion'
@@ -123,6 +124,10 @@ export function registerMotionsIpc(): void {
       const sent = await writeExportBundle(asset.lib, target.assetId, options)
       return { ...await poseContext(asset, action.id), modelSentVersion: sent.exportJson.exportVersion }
     })
+  })
+  ipcMain.handle(MOTIONS_IPC.sketch, async (_event, ...[target, action]: Parameters<AixelMotionsApi['sketch']>) => {
+    const asset = await stageAsset(target)
+    return graphLock(asset, async () => sketchAction(asset, (await lookOf(asset)).copies, action))
   })
   // 「그래도 짓기」 is a person's choice on the app screen: only this handler calls it (no AI tool, no CLI command).
   ipcMain.handle(MOTIONS_IPC.buildPastReview, async (event, target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean) =>

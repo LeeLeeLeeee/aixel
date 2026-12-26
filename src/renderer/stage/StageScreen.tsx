@@ -1382,7 +1382,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
   }
   const pastRuns = runs.filter((entry) => entry.target.stageId === stage.def.id && isEnded(entry)
-    && entry.task?.kind !== 'motionDraft' && entry.task?.kind !== 'check'
+    && entry.task?.kind !== 'motionDraft' && entry.task?.kind !== 'motionSketch' && entry.task?.kind !== 'check'
     && entry.runId !== run?.runId && entry.runId !== stopped?.runId && !batch.some(({ runId }) => runId === entry.runId))
   const canvasBar: CanvasBarProps = {
     controls: (directionsWorkspace || inspect && going) && onEditor ? <button className="ws-btn" type="button"

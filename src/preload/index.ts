@@ -318,6 +318,7 @@ const motionsApi: AixelMotionsApi = {
   keepCut: (target, id, hash, stamp) => ipcRenderer.invoke(MOTIONS_IPC.keepCut, target, id, hash, stamp),
   confirm: (target, hash, leavePictureIssues, reason) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash, leavePictureIssues, reason),
   pose: (target, action) => ipcRenderer.invoke(MOTIONS_IPC.pose, target, action),
+  sketch: (target, action) => ipcRenderer.invoke(MOTIONS_IPC.sketch, target, action),
   buildPastReview: async (target, runId, seenDraftHash, skipCutCleanup, onProgress) => {
     const channel = MOTIONS_IPC.buildPastReviewProgress
     const handler = (_event: Electron.IpcRendererEvent, stage: StageTarget, reviewedRunId: string, phase: string): void => {

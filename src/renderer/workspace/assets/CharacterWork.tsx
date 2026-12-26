@@ -767,6 +767,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   }
   const goingNow = read?.list.pick?.jobs.find((j) => j.running) ?? null
   const source = useMotionSource({
+    runs, pickAI: runChoice,
     standing: place?.kind === 'new' && !!place.standing, onBlocks: toBlocks, onPose: (session, details) => setPoses({ session, details }),
     root, assetId, list: read?.list ?? null, seed: place?.kind === 'new' ? place.name : '걷기',
     busy, buildingName: place?.kind === 'new' && place.name === (building?.name ?? goingNow?.name) ? place.name : null, setBusy, setNote: (text) => setNote(text),
@@ -1160,7 +1161,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     }
     const touch = sendOpen ? actions.get('pixel') : tab('pixel')
     if (touch) actions.set('touch', touch)
-    const name = place.kind === 'new' && !sendOpen ? mapWords.newMotion(source?.name || place.name) : undefined
+    const work = place.kind === 'new' && !sendOpen ? source?.work : undefined
+    const name = place.kind === 'new' && !sendOpen ? work?.name ?? mapWords.newMotion(source?.name || place.name) : undefined
     const relevant = motionStage ? stageRuns : runs.filter((r) => {
       if (directStage) return r.target.stageId === directStage
       if (place.kind === 'new') return r === selectedRun
@@ -1185,7 +1187,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     }, goal: { value: goal, set: async (value) => {
       await window.aixelMotions.setGoal({ root, assetId }, value)
       await load()
-    } }, todo: { current, name, keyboardTarget, run, history: runs, running: waiting }, map: steps.flatMap(s => s.id === 'new'
+    } }, todo: { current, name, why: work?.why, done: work?.done, keyboardTarget, run, history: runs, running: waiting }, map: steps.flatMap(s => s.id === 'new'
       ? [s, { ...s, id: importCommand.id, name: importCommand.label, lockedWhy: null }]
       : [s]).map((s) => {
       const action = actions.get(s.id)

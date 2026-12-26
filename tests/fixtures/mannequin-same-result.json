@@ -1,5 +1,5 @@
 {
-  "humanoid/poseKeys": "c34e13f0aff85321",
+  "humanoid/poseKeys": "fe919eca12d64b69",
   "humanoid/defaultPoseSet": "95580c9d93dcd531",
   "humanoid/defaultMotions": "33940a200e3ac692",
   "humanoid/default/e/rest/mask": "42f3571ad78a8d55",
@@ -290,7 +290,7 @@
   "humanoid/max/se-quarter/keys/plan/humanoid-walk/old": "e8f72969e8d3a463",
   "humanoid/max/se-quarter/keys/plan/humanoid-wave/model": "64518921586338a4",
   "humanoid/max/se-quarter/keys/plan/humanoid-wave/old": "b2b967970c21b40d",
-  "quadruped/poseKeys": "e04e601267b7097a",
+  "quadruped/poseKeys": "b463eb245510427d",
   "quadruped/defaultPoseSet": "e057dcfe2e978a58",
   "quadruped/defaultMotions": "7dceb67eae8cd6fb",
   "quadruped/default/e/rest/mask": "66c9d8c32beab48a",

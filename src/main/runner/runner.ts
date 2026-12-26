@@ -1076,7 +1076,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
    * earlier one of its kind, so a stage run and a side run of the same stage go on together.
    */
   // W56a: a 기본 동작's after-review (poseNote) neither cuts nor is cut by the motion's build runs.
-  const sideKind = (task: RunTask): string => task.kind === 'blocks' || task.kind === 'body' || task.kind === 'motionDraft' || task.kind === 'poseNote' ? task.kind : 'stage'
+  const sideKind = (task: RunTask): string => task.kind === 'blocks' || task.kind === 'body' || task.kind === 'motionDraft' || task.kind === 'motionSketch' || task.kind === 'poseNote' ? task.kind : 'stage'
 
   const sameTarget = (a: AnyRunTarget, b: AnyRunTarget, anyConfiguration = false): boolean => {
     if (resolve(a.root) !== resolve(b.root)) return false
@@ -1191,7 +1191,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       token: process.token ?? '',
       write: designRun || stageCli?.write ? [l.workDir] : [],
       commands: command ? [command] : [],
-      design: designRun !== null && !directDesign,
+      design: designRun !== null && !directDesign || !!stageCli?.design,
       draws: designRun?.draws ?? designRun?.count ?? stageCli?.draws,
       standalone,
       imagesOnly: stageCli?.imagesOnly,
@@ -1879,6 +1879,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         return await finishDone(l, '덩어리 결과를 준비했습니다.', 'accepted')
       }
       if (l.record.method) return await finishMethod(l, l.record.method, answer, toolId, generations)
+      // Codex can end without copying the picture it drew.
+      if (request.task.kind === 'motionSketch') await l.codexPictures?.recover(l.workDir, 1)
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
         let outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
         let restored = 0

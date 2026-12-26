@@ -13,6 +13,7 @@ import { EFFECT_FRAMES_STAGE, type FinishChange, type KindFinish, type KindPanel
 import type { CellPoint, DesignRedo, FrameSheet, RedoRequest, StageCheck, StageId, StageView } from './stages'
 import type { Direction, DirectionPicture } from './rig'
 import type { MotionDraftAsk } from './motionDraft'
+import type { MotionSketchAsk } from './motionSketch'
 
 // ── 누가 도나 ──────────────────────────────────────────────
 
@@ -125,6 +126,8 @@ export type RunTask =
   | { kind: 'valueCandidates'; count: number; request: string; reason?: string; from?: string }
   /** W55b 「AI 초안 받기」 on the character's 모형: the AI writes a 모형 동작 from words; it is saved in the library. */
   | ({ kind: 'motionDraft' } & MotionDraftAsk)
+  /** W228 「8컷 시안 받기」: Codex draws one picture of the motion in eight cuts; it is kept beside the character's 모형. */
+  | ({ kind: 'motionSketch' } & MotionSketchAsk)
   /** W56a: the 자세 검토 of a 기본 동작 motion after its cuts were built without it: it only notes, never stops or changes the draft. */
   | { kind: 'poseNote' }
   /** W99 k4 ②안 「계획 요청」: the AI plans an AI-planned motion's cuts (words, times, footing); nothing is drawn. */

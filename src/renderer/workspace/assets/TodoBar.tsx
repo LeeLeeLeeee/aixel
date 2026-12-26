@@ -30,9 +30,10 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
 }): React.JSX.Element {
   const { step, next, run, history = [] } = p
   const aiOptionsId = useId()
-  const [name, why, done] = next?.id === 'open-pose'
+  const [name, stepWhy, stepDone] = next?.id === 'open-pose'
     ? [stepWords[step.kind][0], 'AI 호출 없이 캐릭터의 자세를 직접 편집합니다.', next.label]
     : step.whole ? [stepWords.motion[0], stepWords.motion[1], wholeMotionDone] : stepWords[step.kind]
+  const [why, done] = [p.why ?? stepWhy, p.done ?? stepDone]
   const waiting = (p.running ?? step.running) || next?.id === 'stop'
   const live = run && aiRun(run) && (run.state === 'running' || run.state === 'queued')
   const generation = runGenerationWarning(run)

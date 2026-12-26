@@ -41,3 +41,5 @@
 .mc-cuts p { width:0; min-width:100%; margin:4px 0 0; font-size:12px }
 .mc-cell { flex:none; background-repeat:no-repeat; background-color:#fff }
 .mc-cuts .mc-note { color:#ffd08a }
+.motion-pose .mp-turned { color:#fbb776; margin:4px 0 0 }
+.motion-pose .mp-turned button { margin-left:8px }

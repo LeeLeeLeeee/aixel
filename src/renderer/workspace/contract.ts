@@ -75,6 +75,9 @@ export interface CharacterNavigation {
   todo?: {
     current: string
     name?: string
+    /** Said in place of the step's own reason and end. */
+    why?: string
+    done?: string
     running?: boolean
     run?: RunView
     history?: RunView[]

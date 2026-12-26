@@ -198,7 +198,7 @@ export interface MannequinTemplate {
 
 const ROOT_ANGLES: AngleDef[] = [
   { name: 'yaw', label: '돌기', axis: 'y', sign: 1, min: -180, max: 180 },
-  { name: 'pitch', label: '숙이기', axis: 'x', sign: 1, min: -90, max: 90 },
+  { name: 'pitch', label: '숙이기', axis: 'x', sign: 1, min: -180, max: 180 },
   { name: 'roll', label: '옆으로 눕기', axis: 'z', sign: -1, min: -90, max: 90 }
 ]
 /** Root position ranges: x and z ±2, y (height above the floor) 0–2. */

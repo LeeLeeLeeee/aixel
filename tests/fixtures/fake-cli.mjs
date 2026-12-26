@@ -134,6 +134,8 @@ if (codex && plan.sketch) {
     if (json) await copyFile(json, join(process.cwd(), 'out', `candidate-${i + 1}.json`))
     if (volume) await copyFile(volume, join(process.cwd(), 'out', `candidate-${i + 1}-volume.png`))
   }
+  // W228: an 8-cut motion sketch also leaves the words and times of its cuts.
+  if (plan.moments) await writeFile(join(process.cwd(), 'out', 'moments.json'), JSON.stringify(plan.moments))
   out({ type: 'item.completed', item: { type: 'agent_message', text: plan.message ?? `몸 그림 ${plan.sketch.length}장을 남겼습니다.` } })
   out({ type: 'turn.completed' })
   process.exit(0)
@@ -496,8 +498,10 @@ if (plan.body) {
 }
 
 if (plan.modelPose) {
-  const baseHash = /baseHash\): (\w+)/.exec(await call('mannequin_read', {}))?.[1]
-  match(await call('mannequin_pose', { baseHash, ...plan.modelPose }), /고쳤습니다/)
+  for (const pose of [plan.modelPose].flat()) {
+    const baseHash = /baseHash\): (\w+)/.exec(await call('mannequin_read', {}))?.[1]
+    match(await call('mannequin_pose', { baseHash, ...pose }), /고쳤습니다/)
+  }
   out(codex ? { type: 'turn.completed' } : { type: 'result', subtype: 'success', result: '모형을 맞췄습니다' })
   process.exit(0)
 }
