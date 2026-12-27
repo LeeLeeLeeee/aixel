@@ -106,8 +106,9 @@ export function tilePackRoom(size: number, pictures: ReadonlyMap<string, Rgba>):
   const { cols, rows } = TILE_PACK_ROOM
   const room = blankImage(cols * size, rows * size)
   const fitted = pictures.has('deep-1')
+  const varied = pictures.has('deep-b')
   const base = (x: number, y: number) => {
-    const image = pictures.get(tilePackRoomBase(x, y, fitted))
+    const image = pictures.get(tilePackRoomBase(x, y, varied))
     if (image) paste(room, image, x * size, y * size)
   }
   for (let y = 5; y < rows; y++) for (let x = 0; x < cols; x++) base(x, y)
@@ -119,13 +120,24 @@ export function tilePackRoom(size: number, pictures: ReadonlyMap<string, Rgba>):
   const exposed = (x: number, y: number) => x >= 0 && x < cols && y >= 0 && y < 5 && !ledges.has(y * cols + x)
   const rim = Math.ceil(size / 8) + 1
   for (const [id, x, y, cells] of parts) {
-    if (fitted && cells && y < 5) for (let i = 0; i < cells; i++) base(x + i, y)
+    const cover = !fitted && /^(surface|trim)-/.test(id)
+    if ((fitted || cover) && cells && y < 5) for (let i = 0; i < cells; i++) base(x + i, y)
     const image = pictures.get(id)
     if (!image) {
       for (let i = 0; i < (cells ?? 0); i++) base(x + i, y)
       continue
     }
     paste(room, image, x * size, y * size)
+    // Match Workbench: continuous ground stays flat, with each top color carried up to the cell edge.
+    if (cover) for (let sx = 0; sx < Math.min(image.width, size * Number(id.slice(-1))); sx++) {
+      let first = 0
+      while (first < rim && !image.data[(first * image.width + sx) * 4 + 3]) first++
+      if (first === rim) continue
+      const color = (first * image.width + sx) * 4
+      for (let sy = 0; sy < first; sy++) {
+        room.data.set(image.data.subarray(color, color + 4), ((y * size + sy) * room.width + x * size + sx) * 4)
+      }
+    }
     if (!fitted || !cells) continue
     for (let sy = 0; sy < Math.min(image.height, size); sy++) {
       for (let sx = 0; sx < Math.min(image.width, size * cells); sx++) {

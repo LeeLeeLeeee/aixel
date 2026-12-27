@@ -13,7 +13,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { openStage as readStage, versionRef } from '../../src/core/stages/state'
 import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
-import { TILE_PACK_PARTS } from '../../src/shared/tilePack'
+import { tilePackParts } from '../../src/shared/tilePack'
 import { TILESET_MOTION_STAGE, type TilesetSettings } from '../../src/shared/tileKinds'
 import type { KindFinish } from '../../src/shared/kinds'
 import { spacedDots } from '../materialPatternFixture'
@@ -105,7 +105,7 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
     const sidePack = async (): Promise<Record<string, string>> => {
       const files: Record<string, string> = { 'layout.json': join(work, 'layout.json') }
       await writeFile(files['layout.json'], JSON.stringify({ layout: 'continuous' }))
-      for (const [i, { id, rule }] of TILE_PACK_PARTS.entries()) {
+      for (const [i, { id, rule }] of tilePackParts('continuous').entries()) {
         const tile = blankImage(16, 16)
         const detail = rule && 'cells' in rule
         for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {

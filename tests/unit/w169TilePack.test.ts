@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { checkTilePackPicture, readTilePackPicture, reviewTilePair, tilePackRoom } from '../../src/core/kinds/tilePack'
 import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { fittedRoomParts, fittedSurfaceVariant, fittedSurfaceWidth, TILE_PACK_PARTS, tilePackLimit } from '../../src/shared/tilePack'
+import { fittedRoomParts, fittedSurfaceVariant, fittedSurfaceWidth, TILE_PACK_PARTS, TILE_PACK_ROOM, tilePackLimit, tilePackParts, tilePackRoomBase } from '../../src/shared/tilePack'
 
 import { validTerrainPictureRule } from '../../src/shared/terrainDetail'
 
@@ -57,6 +57,33 @@ describe('W169 AI 타일 한 벌', () => {
     expect(pixelAt(room, 33, 65)).toBe('#75828a')
     expect(pixelAt(room, 65, 97)).toBe('#222034')
     expect(pixelAt(room, 3, 257)).toBe('#222034')
+  })
+
+  it('이어지는 땅의 윗면은 맨 위 색으로 칸 끝까지 메운다', () => {
+    const base = filled(32, 32, '#222034'), top = filled(64, 32, '#75828a')
+    for (let x = 0; x < 64; x++) for (let y = 0; y < (x === 5 ? 10 : 2); y++) setPixel(top, x, y, null)
+    const images = new Map(TILE_PACK_PARTS.filter(({ rule }) => !rule).map(({ id }) => [id, base]))
+    images.set('surface-2', top)
+    const room = tilePackRoom(32, images)
+    for (const [x, y] of [[4 * 32, 5 * 32], [32, 2 * 32]]) {
+      expect(pixelAt(room, x, y)).toBe('#75828a')
+      expect(pixelAt(room, x + 5, y)).toBe('#222034')
+    }
+    expect(pixelAt(room, 32, 2 * 32 - 1)).toBeNull()
+  })
+
+  it('새 이어지는 땅은 속 그림을 섞고, 옛 한 벌과 쌓는 재질은 한 장씩 쓴다', () => {
+    const depths = (layout: Parameters<typeof tilePackParts>[0]) => tilePackParts(layout)
+      .flatMap(({ id, rule }) => rule && 'weight' in rule ? [[id, rule.weight]] : [])
+    expect(depths('continuous')).toEqual([['near', 1], ['deep', 5], ['near-b', 1], ['near-c', 1], ['deep-b', 5], ['deep-c', 5], ['deep-d', 1]])
+    expect(depths('single-depth')).toEqual([['near', 1], ['deep', 1]])
+    expect(depths('assembled')).toEqual([['near', 1], ['deep', 1]])
+    const cells = (varied: boolean) => Array.from({ length: TILE_PACK_ROOM.cols * 3 }, (_, i) =>
+      tilePackRoomBase(i % TILE_PACK_ROOM.cols, 6 + Math.floor(i / TILE_PACK_ROOM.cols), varied))
+    expect(new Set(cells(false).slice(0, 12))).toEqual(new Set(['near']))
+    expect(new Set(cells(false).slice(12))).toEqual(new Set(['deep']))
+    expect(new Set(cells(true).slice(0, 12))).toEqual(new Set(['near', 'near-b', 'near-c']))
+    expect(new Set(cells(true).slice(12))).toEqual(new Set(['deep', 'deep-b', 'deep-c', 'deep-d']))
   })
 
   it('발판의 드러난 모서리는 투명하고 붙은 돌 사이의 줄눈은 남는다', () => {

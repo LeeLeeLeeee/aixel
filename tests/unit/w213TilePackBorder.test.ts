@@ -45,7 +45,7 @@ it.skipIf(!pythonPath)('AI 마루의 새 바탕, 부분 재시도, 예전 확정
   const out = join(options.workRoot, 'out')
   await mkdir(out)
   await writeFile(join(out, 'layout.json'), '{"layout":"continuous"}')
-  for (const { id } of tilePackParts(false)) {
+  for (const { id } of tilePackParts('continuous')) {
     await writeFile(join(out, `${id}.png`), encodePng(tile(/^base-[234]$/.test(id), Number(id.slice(-1)) + 2)))
   }
   const prepare = (part: string | null, seenDraftHash: string | null) => prepareStageRun({ target, seenDraftHash,
@@ -72,6 +72,18 @@ it.skipIf(!pythonPath)('AI 마루의 새 바탕, 부분 재시도, 예전 확정
   expect(pixelAt(retried, 1, 7)).toBe(colors[1])
   expect(await picture(partial.document, 'base-3')).toEqual(await picture(old, 'base-3'))
   expect(partial.document.finish).toEqual(old.finish)
+
+  // A pack saved with one near and one deep tile keeps them when a single part is drawn again.
+  const pack = full.document.finish
+  if (pack?.kind !== 'material' || !pack.terrainPack) throw new Error('AI 타일 한 벌이 없습니다.')
+  const places = (doc: typeof full.document) => doc.finish?.kind === 'material'
+    ? doc.finish.terrainPack?.pictures.flatMap(({ id, rule }) => 'weight' in rule ? [`${id}:${rule.weight}`] : []) : []
+  expect(places(full.document)).toEqual(['near:1', 'deep:5', 'near-b:1', 'near-c:1', 'deep-b:5', 'deep-c:5', 'deep-d:1'])
+  const single = structuredClone(old)
+  single.finish = { ...pack, terrainPack: { ...pack.terrainPack, pictures: pack.terrainPack.pictures.filter(({ id }) => !/^(near|deep)-[bcd]$/.test(id))
+    .map(picture => picture.id === 'deep' ? { ...picture, rule: { place: 'deep', weight: 1 } } : picture) } }
+  const redrawn = await completeTilePackCli({ ...retry, baseDocument: single, task: { kind: 'stage', tilePack: { part: 'deep' } } }, options.workRoot)
+  expect(places(redrawn.document)).toEqual(['near:1', 'deep:1'])
 
   const view = await openStage(target)
   expect(view.checks?.checks.find(row => row.id === TILE_PACK_BORDER_CHECK && row.frameId === 'base-3')).toMatchObject({ level: 'notice', ok: false, cellCount: edge.length })
