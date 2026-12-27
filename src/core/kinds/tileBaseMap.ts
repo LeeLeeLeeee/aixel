@@ -2,7 +2,7 @@ import { TILE_PACK_BASES } from '../../shared/tilePack'
 import { tilePackRoom } from './tilePack'
 import { quarterPartName, quarterRoom, quarterParts } from './quarterTiles'
 /**
- * W82 T3: 바탕과 장식 kept in the material's own folder (`basemap.json`). The four base tiles are the material's own
+ * W82 T3: 바탕과 장식 kept in the material's own folder (`basemap.json`). The base tiles are the material's own
  * variants (its 마무리 frames: 변형 1 = 메인); this file adds the ratio, the seed, the pinned cells and the decoration
  * layer. Tileset finishing copies confirmed terrain rules and their image blobs.
  */
@@ -58,10 +58,17 @@ async function baseMaterial(asset: AssetHandle): Promise<{ doc: PixelDocument | 
 
 const paletteOf = (doc: PixelDocument | null) => new Set(doc?.palette.map(color => color.toLowerCase()))
 
+function baseCount(doc: PixelDocument | null): number {
+  if (!doc?.frames.length) return 1
+  const limit = doc.finish?.kind === 'tileset' || (doc.finish?.kind === 'material' && doc.finish.terrainPack)
+    ? TILE_PACK_BASES.length : BASE_VARIANT_LIMIT
+  return Math.min(doc.frames.length, limit)
+}
+
 async function variantsOf(asset: AssetHandle) {
   const { doc, from } = await baseMaterial(asset)
   if (!doc || !doc.frames.length) return { variants: [], ids: [], from: null, palette: paletteOf(doc) }
-  const frames = doc.frames.slice(0, 4)
+  const frames = doc.frames.slice(0, baseCount(doc))
   const variants = await Promise.all(frames.map(async ({ id }) => pngUrl(encodePng(decodePng(await framePng(asset, doc, id))))))
   return { variants, ids: frames.map(({ id }) => id), from, palette: paletteOf(doc), doc }
 }
@@ -138,7 +145,7 @@ export async function saveBaseMap(root: string, assetId: string, next: BaseMapFi
   const asset = await openAsset(await openLibrary(root), assetId)
   await materialOf(asset)
   const { doc } = await baseMaterial(asset)
-  const count = Math.min(doc?.frames.length || 1, 4)
+  const count = baseCount(doc)
   const problem = baseMapFileProblem(next, count)
   if (problem) throw new Error(problem)
   for (const deco of next.decos) if (!(await asset.blobs.has(deco.picture))) throw new Error(`장식 그림이 없습니다. ${deco.name}`)

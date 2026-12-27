@@ -128,22 +128,23 @@ describe('W82 T3 장식 · 처음 도입 규칙과 파일 확인', () => {
 })
 
 describe('W82 T3 저장 · 재질 폴더', () => {
-  it('변형 네 장을 읽고, basemap.json에 저장하고, 옛 판에서 온 저장과 없는 장식 그림은 거절', async () => {
+  it.each([4, 5])('변형 %i장을 읽고, basemap.json에 저장하고, 옛 판에서 온 저장과 없는 장식 그림은 거절', async (variants) => {
     registerBuiltinMethods()
     const dir = await mkdtemp(join(tmpdir(), 'aixel-basemap-'))
     try {
       const lib = await createLibrary(join(dir, 'lib'), '시험')
       const { asset } = await createKindAsset({ root: lib.root, name: '풀밭', request: '풀밭', gameId: null,
-        settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 4 } } })
+        settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants } } })
       // Before 마무리 has variants: a map with one variant, nothing to draw yet.
       const empty = (await readBaseMap(lib.root, asset.meta.assetId))!
       expect(empty.variants).toEqual([])
       expect(empty.map.weights).toEqual([100])
 
-      const sheet = pixelDocument(16, 16, ['#438575', '#5fa35a', '#e7d36b', '#7a5a3a'])
+      const colors = ['#438575', '#5fa35a', '#e7d36b', '#7a5a3a', '#ea7257'].slice(0, variants)
+      const sheet = pixelDocument(16, 16, colors)
       const layer = sheet.layers[0]
       if (layer.kind !== 'pixel') throw new Error('몸 레이어가 없습니다.')
-      for (const [n, color] of ['#438575', '#5fa35a', '#e7d36b', '#7a5a3a'].entries()) {
+      for (const [n, color] of colors.entries()) {
         const image = blankImage(16, 16)
         for (let i = 0; i < 256; i++) setPixel(image, i % 16, Math.floor(i / 16), color)
         sheet.frames[n] = { id: `v${n}`, durationMs: 100 }
@@ -153,9 +154,9 @@ describe('W82 T3 저장 · 재질 폴더', () => {
       await new StageStore<PixelDocument>(asset, '05-material').createDraft(sheet, 'human')
 
       const first = (await readBaseMap(lib.root, asset.meta.assetId))!
-      expect(first.variants).toHaveLength(4)
+      expect(first.variants).toHaveLength(variants)
       expect(first.variantsFrom).toBe('마무리 작업본')
-      expect(first.map).toMatchObject({ cols: 16, rows: 10, weights: [70, 15, 10, 5], revision: 0 })
+      expect(first.map).toMatchObject({ cols: 16, rows: 10, weights: variants === 5 ? [65, 15, 10, 5, 5] : [70, 15, 10, 5], revision: 0 })
 
       const png = join(dir, '자갈.png')
       const stone = blankImage(16, 16)
@@ -163,12 +164,13 @@ describe('W82 T3 저장 · 재질 폴더', () => {
       await writeFile(png, encodePng(stone))
       const { picture, paletteProblem } = await importBaseDeco(lib.root, asset.meta.assetId, png)
       expect(paletteProblem).toBe('게임 팔레트 밖 1픽셀 (#a0a0a0)')
-      const next = baseChanged(first.map, { pins: { 4: 2 }, decos: [deco('gravel', { picture })], deco: { 7: 'gravel' } })
+      const next = baseChanged(first.map, { pins: { 4: variants - 1 }, decos: [deco('gravel', { picture })], deco: { 7: 'gravel' } })
       const saved = await saveBaseMap(lib.root, asset.meta.assetId, next, first.map)
       expect(saved.revision).toBe(1)
-      expect(JSON.parse(await readFile(join(asset.dir, BASE_MAP_FILE), 'utf8'))).toMatchObject({ pins: { 4: 2 }, deco: { 7: 'gravel' } })
+      expect(JSON.parse(await readFile(join(asset.dir, BASE_MAP_FILE), 'utf8'))).toMatchObject({ pins: { 4: variants - 1 }, deco: { 7: 'gravel' } })
       expect(Object.keys((await readBaseMap(lib.root, asset.meta.assetId))!.decoPictures)).toEqual(['gravel'])
       const reopening = (await readBaseMap(lib.root, asset.meta.assetId))!
+      expect(reopening.map.pins[4]).toBe(variants - 1)
       expect(reopening.decoPaletteProblems[picture.hash]).toBe(paletteProblem)
       const rules: TerrainPictureRule[] = [
         { place: 'near', weight: 1 },
