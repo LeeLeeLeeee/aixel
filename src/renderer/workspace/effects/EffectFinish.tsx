@@ -1,8 +1,7 @@
-import { useEffect, useState, type ComponentProps, type CSSProperties } from 'react'
-import type { StageMotion } from '../../../shared/effectStage'
+import { useState, type ComponentProps, type CSSProperties } from 'react'
+import { hitOffset, type StageMotion } from '../../../shared/effectStage'
 import type { KindFinish } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
-import { loadImage, pixels } from '../../common/images'
 import { clamp, DragHandle } from '../../scene/DragHandle'
 import type { GameScene } from '../../../shared/gameScene'
 import { heroLabel, SceneMenu, type useGameScene } from '../../library/GameScene'
@@ -15,8 +14,6 @@ import '../assets/finishDirect.css'
 import './effectFinish.css'
 
 export type EffectFinishValue = Extract<KindFinish, { kind: 'effect' }>
-/** Where a hit lands on the character: a little above the middle of its height. */
-const HIT_HEIGHT = 0.45
 /** The side of the square the character is shown in, in screen pixels. */
 const HIT_BOX = 240
 
@@ -62,7 +59,8 @@ export function EffectFinishCanvas({ preview, floor, scene, inScene, hit, showHe
         else setDrag({ base: finish, at: next })
       }} cancel={() => setDrag(null)}>+</DragHandle>
   </>
-  const groundY = at.y + (hit ? Math.round(scene.scene.snapshot.height * (1 - HIT_HEIGHT)) : 0)
+  const offset = hitOffset(character, scene.scene.snapshot.height)
+  const groundY = at.y + (hit ? offset : 0)
   const anchor = inScene ? { x: hit ? at.x : width / 2 - 54, y: groundY } : at
   const hero = scene.scene.pictures.hero
   const target = character ? { ...character, body: character.frames[0]?.image } : hero && {
@@ -70,7 +68,7 @@ export function EffectFinishCanvas({ preview, floor, scene, inScene, hit, showHe
   }
   return <EffectFloor {...floor} zoom={zoom} groundY={groundY} heroX={hit ? flip ? width - at.x : at.x : undefined} scene={inScene ? scene.scene : undefined} hero={showHero}>
     <EffectPreviewCanvas {...preview} frames={{ ...preview.frames, anchor }} mark={mark} beside={<>
-      {!inScene && target ? <HitPreview character={target} name={characterName ?? heroLabel(scene.scene)} src={current.preview} width={width} height={height} anchor={at} flip={flip} /> : null}
+      {!inScene && target ? <HitPreview offset={offset} character={target} name={characterName ?? heroLabel(scene.scene)} src={current.preview} width={width} height={height} anchor={at} flip={flip} /> : null}
       <HandleTags of="anchor" first={['anchor']} held={drag ? 'anchor' : null} disabled={locked} tags={[{ key: 'anchor', label: '기준점', numbers: [
         { name: 'X', value: at.x, min: 0, max: width, save: (x) => place({ ...at, x: Math.round(x) }) },
         { name: 'Y', value: at.y, min: 0, max: height, save: (y) => place({ ...at, y: Math.round(y) }) }
@@ -80,29 +78,16 @@ export function EffectFinishCanvas({ preview, floor, scene, inScene, hit, showHe
       <button type="button" aria-pressed={inScene} onClick={() => onBoard(false)}>장면에서 보기</button>
       <button type="button" aria-pressed={!inScene} onClick={() => onBoard(true)}>그림판</button>
     </div>}
-    {inScene && <SceneMenu state={scene} busy={locked} sun={false} />}
+    {inScene && <SceneMenu state={scene} busy={locked} />}
   </EffectFloor>
 }
 
-function HitPreview({ character, name, src, width, height, anchor, flip }: {
+function HitPreview({ offset, character, name, src, width, height, anchor, flip }: {
+  offset: number
   character: Pick<StageMotion, 'width' | 'height' | 'foot'> & { body: string }; name: string | null; src: string; width: number; height: number; anchor: CellPoint; flip: boolean
 }): React.JSX.Element {
-  const { body } = character
-  const [top, setTop] = useState<{ body: string; y: number } | null>(null)
-  useEffect(() => {
-    if (!body) return
-    let live = true
-    void loadImage(body).then((image) => {
-      const { data, width: w } = pixels(image)
-      let first = 0
-      while (first < data.length && data[first + 3] === 0) first += 4
-      if (live) setTop({ body, y: first < data.length ? Math.floor(first / 4 / w) : 0 })
-    }, () => undefined)
-    return () => { live = false }
-  }, [body])
-  const { foot } = character
-  const head = top?.body === body ? top.y : 0
-  const hit = { x: foot.x, y: head + (foot.y - head) * HIT_HEIGHT }
+  const { body, foot } = character
+  const hit = { x: foot.x, y: foot.y - offset }
   // Everything the effect covers around the character, at the largest whole zoom that fits the box.
   const left = Math.min(0, hit.x - anchor.x), above = Math.min(0, hit.y - anchor.y)
   const wide = Math.max(character.width, hit.x - anchor.x + width) - left

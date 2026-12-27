@@ -58,6 +58,11 @@ export interface StageMotion {
   heightCells: number
 }
 
+/** 맞은 자리는 보이는 키의 위에서 45% 지점이다. 발에서부터의 거리를 돌려준다. */
+export function hitOffset(character: Pick<StageMotion, 'heightCells'> | null, heroHeight: number): number {
+  return Math.round((character?.heightCells ?? heroHeight) * 0.55)
+}
+
 /** 바닥으로 고를 수 있는 타일셋 에셋: 한 타일 그림. 쿼터뷰 타일은 마름모라 반 칸씩 엇갈려 깝니다. */
 export interface StageTileset {
   assetId: string

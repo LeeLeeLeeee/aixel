@@ -60,6 +60,13 @@ it('시안과 픽셀은 요청 글 전체를 보존하고 첫 순간만 그리�
   expect(effectOpening('푸른 불꽃 6컷')).toContain('푸른 불꽃 6컷')
 })
 
+it('두 컷으로 한 번 터지는 이펙트는 마지막 컷이 커도 다시 그리지 않는다', async () => {
+  await effect(false, 2)
+  const { run, answer } = await drawing()
+  await answer(1, 24)
+  expect(await run.followUp()).toBeNull()
+})
+
 it('마지막 컷의 칠한 칸 수를 가장 큰 앞 컷과 비교한다', async () => {
   await effect(false, 3)
   const { prepared, folder, run, answer } = await drawing()

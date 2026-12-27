@@ -8,9 +8,7 @@ import { TOUCH } from '../stages/character'
 import { base, withCanvas } from './registry'
 import type { TileKindStages } from './tileRegistry'
 
-export function isTileKind(kind: string): kind is TileKind {
-  return kind === 'material' || kind === 'tileset' || kind === 'wall' || kind === 'door'
-}
+export { isTileKind } from '../../shared/tileKinds'
 
 export function tileInputSlots(settings: TileKindSettings): AssetInputSlot[] {
   // A door always takes its wall set. Its leaf can come from a confirmed material or a design run.

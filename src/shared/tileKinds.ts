@@ -20,6 +20,10 @@ import { parseQuarterSides, type QuarterSides } from './quarterSides'
 /** The kinds M6b makes. Same ids as core `ASSET_KINDS` and shared `KindId`. */
 export type TileKind = 'material' | 'tileset' | 'wall' | 'door'
 
+export function isTileKind(kind: string): kind is TileKind {
+  return kind === 'material' || kind === 'tileset' || kind === 'wall' || kind === 'door'
+}
+
 /** Same three views as props (`PropView`). A profile's `side` is `side`, `top` is `top-down`; `quarter` is picked by hand. */
 export type TileView = 'side' | 'top-down' | 'quarter'
 
@@ -249,6 +253,13 @@ export type TileKindSettings =
   | { kind: 'tileset'; tileset: TilesetSettings }
   | { kind: 'wall'; wall: WallSettings }
   | { kind: 'door'; door: DoorSettings }
+
+export function tileUsesLight(settings: TileKindSettings): boolean {
+  if (settings.kind === 'tileset') return tilesetDrawsPack(settings.tileset)
+  if (settings.kind === 'wall') return !isBoxWall(settings.wall) || settings.wall.material.source === 'words'
+  if (settings.kind === 'door') return !settings.door.leaf
+  return false
+}
 
 // ── 마무리 값 (문서의 `finish`) ──────────────────────────────
 

@@ -18,7 +18,7 @@ import { EFFECT_LAYERED_START, effectLayeredRequestFor, EffectTemplatePanel, Eff
 import { boardForHeight, type CharacterSize, type LibraryDesign, type RigBody } from '../../shared/stageSetup'
 import { wordRo } from '../../shared/korean'
 import { exitSetClash, type ExitSetRow } from '../../shared/exitSets'
-import { boxWallWords, isBoxWall, joinedTilesetWords, MATERIAL_FINISH_STAGE, tilesetJoinsMaterials, tilesetJoinsShape, tilesetDrawsPack, type CoverPlan, type TileKindSettings } from '../../shared/tileKinds'
+import { boxWallWords, isBoxWall, isTileKind, joinedTilesetWords, MATERIAL_FINISH_STAGE, tilesetJoinsMaterials, tilesetJoinsShape, tilesetDrawsPack, tileUsesLight, type CoverPlan, type TileKindSettings } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, RunPopover, saveTool, useRunChoice } from '../common/RunChoice'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
@@ -38,7 +38,7 @@ import { DesignInput, DesignPicture, NewStyleField, pictureFromBlob, PicturePick
 import { assetViewpoint } from '../../shared/mannequin'
 import type { CharacterComposition } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
-import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tileKind, tilesetMaterials, wallGameView, wallView, type TilesetRemake } from './TileFields'
+import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tilesetMaterials, wallGameView, wallView, type TilesetRemake } from './TileFields'
 import { goalWords, nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import type { SceneView } from '../../shared/scene'
@@ -55,7 +55,7 @@ import { CharacterStage } from './direct/CharacterStage'
 import { KindIcon } from './direct/icons'
 import { EffectSetStage, EffectStage, ValueEffectStage } from './direct/EffectStage'
 import { ItemStage } from './direct/ItemStage'
-import { SceneMenu, useGameScene } from './GameScene'
+import { SceneLight, SceneMenu, useGameScene } from './GameScene'
 import { PropStage } from './direct/PropStage'
 import { MaterialStage } from './direct/MaterialStage'
 import { TilesetStage } from './direct/TilesetStage'
@@ -372,7 +372,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const design = background ? null : selectedDesign?.propPicture && !acceptsPropPicture ? null : selectedDesign
   const hasStartingPicture = !!(design || pasted)
   const designOutputs = acceptsPropPicture ? outputs : outputs.filter((row) => row.kind !== 'prop' || row.version?.stageId !== PROP_FINISH_STAGE)
-  const pick = useRunChoice(painting || tileKind(kind) ? 'none' : 'pair')
+  const pick = useRunChoice(painting || isTileKind(kind) ? 'none' : 'pair')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [setupRetry, setSetupRetry] = useState(0)
@@ -837,7 +837,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : pixelCharacter ? sourceName ?? numberedName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
   const typed = sizeFrom(size, ownHeight && (!pixelCharacter || !portrait))
   const sizeBase = chosen ?? NO_PROFILE_DEFAULTS
-  const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
+  const tile = isTileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
   const tileset = tile?.settings.kind === 'tileset' ? tile.settings.tileset : null
   const nativeTileset = !!tileset
   const aiTileset = !!tileset && tilesetDrawsPack(tileset)
@@ -1025,7 +1025,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     try {
       if (layersEffect && other && effectPick.layered) {
         const made = await window.aixelStageSetup.createAsset({
-          root, plannedAs, scene, ...assetView, assetInputs: [], name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          root, plannedAs, ...assetView, assetInputs: [], name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
           settings: other.settings, ...(palette.ref === undefined ? {} : { palette: palette.ref }), layered: effectPick.layered
         })
         if (!made.ok) {
@@ -1040,7 +1040,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       if (valueEffect && other) {
         const description = request.trim()
         const made = await window.aixelStageSetup.createAsset({
-          root, plannedAs, scene, ...assetView, name: madeName, request: description, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          root, plannedAs, ...assetView, name: madeName, request: description, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
           settings: other.settings, method: EFFECT_VALUES_METHOD, palette: palette.ref, startShapeId: chosenShape?.id
         })
         if (!made.ok) {
@@ -1055,7 +1055,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       }
       if (uiSet) {
         const made = await window.aixelStageSetup.createAsset({
-          root, plannedAs, scene, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          root, plannedAs, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
           settings: uiSettings, method: UI_METHOD, palette: palette.ref
         })
         if (!made.ok) {
@@ -1090,7 +1090,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           create: (entry) => createOne(entry, coverMaterialSettings(materialFirst), {
             tileSize: materialFirst.tileSize, view: materialFirst.view, layout: materialFirst.layout, ...(materialFirst.motion && { motion: materialFirst.motion }),
             ...(join ? { journey: 'join-materials' as const, join } : aiTileset ? { journey: 'ai-tile' as const } : {}),
-            scene, name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
+            ...(aiTileset && { scene }), name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
             ...(chosen?.profileVersion === undefined ? {} : { profileVersion: chosen.profileVersion }),
             ...(palette.ref === undefined ? {} : { palette: palette.ref })
           }),
@@ -1376,6 +1376,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : defaultName ? `비우면 「${defaultName}」${wordRo(defaultName)} 지음` : '예: 고블린 정찰병'
   const goalHint = pixelCharacter && !portrait && goal === 'move' && !modelable ? '모형 단계에는 몸 틀이 필요합니다. 아래 그림에서 몸 틀을 고르세요.' : null
   const sceneMenu = chosen?.gameId ? <SceneMenu state={sceneState} busy={busy} /> : null
+  const showLight = normal && !!scene && !background && kind !== 'character' && (!tile || tileUsesLight(tile.settings))
   const corner = <div className="new-corner">
     {kind === 'effect' ? <>
       <button type="button" className="new-chip" popoverTarget="new-effect-modes" aria-label="만드는 법" disabled={busy}>{EFFECT_MODES.find(([id]) => id === effectMode)?.[1]} ▾</button>
@@ -1404,6 +1405,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         })}
       </div>
     </> : null}
+    {showLight && <SceneLight state={sceneState} busy={busy} />}
   </div>
   const stage = { sel, onSel: setSel, busy }
   const picture = pixelCharacter

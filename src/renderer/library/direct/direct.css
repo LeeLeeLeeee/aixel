@@ -20,7 +20,7 @@
 
 .new-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; background: #161616 radial-gradient(#2c2c2c 1px, transparent 1px) 0 0 / 16px 16px; }
 .new-stage-svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; }
-.new-stage-svg text { font-size: 12px; font-weight: 600; fill: #d4d4d4; pointer-events: none; }
+.new-stage-svg text, .new-tag text { font-size: 12px; font-weight: 600; fill: #d4d4d4; pointer-events: none; }
 .new-stage-svg :focus { outline: none; }
 .new-pixels { image-rendering: pixelated; }
 .new-clear { fill: transparent; }

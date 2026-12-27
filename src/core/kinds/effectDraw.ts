@@ -59,7 +59,7 @@ async function effectCuts({ asset, task }: PreparedStageRun, document: PixelDocu
       stills: drawn.map((index) => ({
         id: frames[index].id, name: `${index + 1}번 컷(${startOf(index)}ms부터 ${frames[index].durationMs}ms 동안)`,
         limit, floats: true, guide: guides?.[index] ?? resize(base, base.width * zoom, base.height * zoom, true),
-        ...(!loop && index === frames.length - 1 && { check: (image, results) => {
+        ...(!loop && frames.length > 2 && index === frames.length - 1 && { check: (image, results) => {
           const previous = results.slice(0, -1).flatMap(({ png }) => png ? [painted(decodePng(png))] : [])
           return fadedLess(image, Math.max(...kept, ...previous))
         } })

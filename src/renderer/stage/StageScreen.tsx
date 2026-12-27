@@ -69,7 +69,7 @@ import { DIRECTION_WORDS, sceneCheckWords } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
 import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { CONFIRM_REASON_LIMIT, DOOR_FINISH_STAGE, DOOR_ROOM_LABEL, LEGACY_DOOR_ROOM_LABEL, isBoxWall, takenPastCheck, type MaterialEdge } from '../../shared/tileKinds'
+import { CONFIRM_REASON_LIMIT, DOOR_FINISH_STAGE, DOOR_ROOM_LABEL, LEGACY_DOOR_ROOM_LABEL, isBoxWall, isTileKind, takenPastCheck, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
 import { SavedAreaConfirm } from '../workspace/tiles/SavedTileAreas'
 import { compareSavedAreas, loadTilePictures, type AreaPictures } from '../workspace/tiles/savedAreaPictures'
@@ -524,7 +524,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id))
     .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
   // M12e: agy draws new pictures only: 01 시안 (with 둘 다). 07 방향, 06 상태, 06 자세 and 04 프레임 are painted on the grid (W166, W174, W175).
-  const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign && !nativeTileset && kind !== 'material' && kind !== 'wall' && kind !== 'door' ? 'pair'
+  const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign && !isTileKind(kind) ? 'pair'
     : 'none', lastChoice)
   const backdrop = useCanvasBackground()
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')

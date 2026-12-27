@@ -5,6 +5,11 @@ import { writeJsonAtomic } from '../../src/core/fsx'
 import { createPalette, savePalette } from '../../src/core/palette'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { gameScene } from '../../src/core/scene'
+import { StageStore } from '../../src/core/stage'
+import { createCharacter } from '../../src/core/stages/character'
+import { pictureStageOf } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { hitOffset } from '../../src/shared/effectStage'
 import { scenePrompt } from '../../src/shared/gameScene'
 import { DARK, RED, tempLibrary } from './helpers'
 
@@ -23,6 +28,9 @@ it('uses the visible hero height and scene colors without editing the profile or
   expect(first.screen).toEqual({ width: 480, height: 270 })
   expect(first.snapshot).toMatchObject({ height: 48, colors: [RED], light: 'upperLeft' })
   await gameScene(root, 'game', { light: 'right' })
+  expect(JSON.parse(await readFile(join(root, 'scenes/game.json'), 'utf8'))).toEqual({
+    background: null, floor: null, hero: null, light: 'right'
+  })
   const { snapshot } = await gameScene(root, 'game')
   const defaults = { scene: snapshot, palette: [DARK, RED] }
   expect(scenePrompt('prop', defaults)).toContain('오른쪽에서')
@@ -30,6 +38,31 @@ it('uses the visible hero height and scene colors without editing the profile or
   expect(scenePrompt('item', { ...defaults, scene: first.snapshot })).toContain('왼쪽 위에서')
   expect(scenePrompt('item', { palette: [DARK] })).toBe('')
   expect(await readFile(file)).toEqual(before)
+})
+
+it('keeps following new confirmations after a light change until a hero is chosen', async () => {
+  const { root } = await tempLibrary('game')
+  const confirm = async (name: string) => {
+    const { asset } = await createCharacter(root, { name, request: name, gameId: 'game' })
+    const store = new StageStore(asset, await pictureStageOf(asset))
+    const image = blankImage(16, 16)
+    setPixel(image, 8, 8, RED)
+    const doc = pixelDocument(16, 16, [DARK, RED], await asset.blobs.put(encodePng(image), 'png'))
+    await store.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    await store.commitVersion('human')
+    return asset.meta.assetId
+  }
+  const first = await confirm('하나')
+  expect((await gameScene(root, 'game', { light: 'right' })).snapshot.hero).toBe(first)
+  const second = await confirm('둘')
+  expect((await gameScene(root, 'game')).snapshot.hero).toBe(second)
+  await gameScene(root, 'game', { hero: first })
+  expect((await gameScene(root, 'game', { light: 'top' })).snapshot.hero).toBe(first)
+})
+
+it('places the hit on the selected character and falls back to the scene hero', () => {
+  expect(hitOffset({ heightCells: 96 }, 48)).toBe(53)
+  expect(hitOffset(null, 48)).toBe(26)
 })
 
 it('uses the 64px model when the game has no character', async () => {
@@ -71,6 +104,7 @@ it('keeps a legacy hero across profile versions but asks again after removal', a
   await writeJsonAtomic(join(dir, 'game.json'), { ...profile, characters: characters.slice(1) })
   expect((await gameScene(root, 'game')).snapshot.hero).toBeNull()
   await gameScene(root, 'game', { light: 'right' })
+  expect(JSON.parse(await readFile(join(root, 'scenes/game.json'), 'utf8')).hero).toBe('profile:game/v2/characters/tol.png')
   expect((await gameScene(root, 'game')).snapshot.hero).toBeNull()
 })
 

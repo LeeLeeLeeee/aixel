@@ -150,6 +150,14 @@ describe('M54 두 재질로 타일셋', () => {
     expect(tilesetBandWidth({ tileSize: 8 } as TilesetSettings)).toBe(2)
   })
 
+  it('두 재질을 합친 타일셋에서는 agy로 경계 다듬기를 시작할 수 없다', async () => {
+    const { asset } = await tileset({}, STONE, true)
+    const joined = (await openStage(target(asset))).design!.candidates[0]
+    const worker = { type: 'cli' as const, choice: { tool: 'agy' as const, account: null, model: null, effort: null } }
+    await expect(prepareStageRun({ target: target(asset), worker, task: bandTask(joined.id), seenDraftHash: null },
+      { pythonPath, agyDraw: true })).rejects.toThrow('Codex 또는 Claude')
+  })
+
   it('경계 다듬기는 한 칸 크기의 섬과 띠 마스크를 보내고 칠한 칸만 받는다', async () => {
     const { asset, settings } = await tileset({}, STONE, true)
     const joined = (await openStage(target(asset))).design!.candidates[0]

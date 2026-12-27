@@ -56,7 +56,6 @@ export async function gameScene(root: string, gameId: string, change?: Partial<S
   const warnings = []
   if (broken) warnings.push('장면 파일을 읽지 못해 기본 장면을 엽니다. 새로 고르면 이전 파일을 따로 보관합니다.')
   const wanted = { ...(sceneChoice(saved) ? saved : {}), ...change }
-  if (wanted.hero) wanted.hero = heroId(wanted.hero)
   const sources: Record<ScenePart, Source[]> = { background: [], floor: [], hero: [] }
   for (const entry of profile.characters) {
     const image = await profilePicture(lib, entry).then((bytes) => visible(decodePng(bytes))).catch(() => null)
@@ -110,7 +109,8 @@ export async function gameScene(root: string, gameId: string, change?: Partial<S
   const palette = new Set(profileColors.map((color) => parseInt(color.slice(1), 16)))
   const picture = async (part: ScenePart): Promise<ScenePicture | null> => {
     const rows = sources[part].sort((a, b) => b.date.localeCompare(a.date))
-    const row = rows.find(({ id }) => id === wanted[part]) ?? (part === 'hero' && (wanted.hero || rows.length > 1) ? null : rows[0])
+    const selected = part === 'hero' && wanted.hero ? heroId(wanted.hero) : wanted[part]
+    const row = rows.find(({ id }) => id === selected) ?? (part === 'hero' && (wanted.hero || (hasHero && rows.length > 1)) ? null : rows[0])
     options[part] = rows.map(({ id, name }) => ({ id, name }))
     if (!row) return null
     const image = await row.read().catch(() => null)
@@ -131,6 +131,8 @@ export async function gameScene(root: string, gameId: string, change?: Partial<S
   const colors = profileColors.filter((color) => used.has(parseInt(color.slice(1), 16)))
   const screen = pixelScreen(height) ?? { width: Math.round(height * 16 / 9), height }
   if (change && broken) await copyFile(file, file + '.broken-' + randomUUID())
-  if (change) await writeJsonAtomic(file, { ...choice, hero: choice.hero ?? wanted.hero ?? null })
+  if (change) await writeJsonAtomic(file, {
+    background: wanted.background ?? null, floor: wanted.floor ?? null, hero: wanted.hero ?? null, light: choice.light
+  } satisfies SceneChoice)
   return { warning: warnings.join(' ') || undefined, snapshot: { ...choice, height: hero?.height ?? 64, colors }, screen, options, pictures: { background, floor, hero } }
 }

@@ -38,7 +38,7 @@ import { wordJosa } from '../../shared/korean'
 import { defaultPropCollision, kindSettingsProblem } from '../../shared/kinds'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
-import { TILESET_MOTION_STAGE, isBoxWall, tilesetDrawsPack, type CoverPlan, type TileKindFinish } from '../../shared/tileKinds'
+import { TILESET_MOTION_STAGE, isBoxWall, tilesetDrawsPack, tileUsesLight, type CoverPlan, type TileKindFinish } from '../../shared/tileKinds'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, PROP_STATES_STAGE, WEAPON_POSES, propCanvas, withoutPropShadow, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
 import { gameLabel, type StageCheck, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
 import { EFFECT_VALUES_METHOD } from '../../shared/effects/editor'
@@ -218,7 +218,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const palette = await chosenPalette(lib, input.palette, base)
     const shape = input.startShapeId ? await readStartShape(lib, input.startShapeId) : null
     const asset = await createEffectValues(lib, {
-      name, description: request, scene: input.scene, profile, palette, viewpoint, startShape: input.startShape, plannedAs: input.plannedAs,
+      name, description: request, profile, palette, viewpoint, startShape: input.startShape, plannedAs: input.plannedAs,
       document: shape ? { layers: shape.layers } : undefined
     })
     return { asset, defaults: withPalette(base, palette) }
@@ -229,7 +229,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const base = defaultsFor(profile)
     const palette = await chosenPalette(lib, input.palette, base)
     const { parts } = input.settings.ui
-    return { asset: await createUiAsset(lib, { name, request, scene: input.scene, parts, profile, palette, plannedAs: input.plannedAs }), defaults: withPalette(base, palette) }
+    return { asset: await createUiAsset(lib, { name, request, parts, profile, palette, plannedAs: input.plannedAs }), defaults: withPalette(base, palette) }
   }
   const layered = input.layered ? layeredRequest(input.layered, input.settings) : undefined
   // M38 3-1: a layered effect keeps only the canvas of the effect settings; the frame fields are fixed.
@@ -279,7 +279,10 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     : KIND_STAGES[settings.kind].defaults(settings, profile, method.id)
   const kindDefaults: StageDefaults & Pick<KindAssetRequest, 'scene'> = viewpoint ? withViewpoint(drawingDefaults, viewpoint) : drawingDefaults
   const propColors = settings.kind === 'prop' && input.propPalette ? await readPropPalette(lib, input.propPalette) : null
-  if (input.scene) kindDefaults.scene = input.scene
+  const usesScene = settings.kind === 'tileset' || settings.kind === 'wall' || settings.kind === 'door'
+    ? tileUsesLight(settings)
+    : settings.kind !== 'background' && !(settings.kind === 'effect' && layered)
+  if (input.scene && usesScene) kindDefaults.scene = input.scene
   const palette = propColors ? { colors: propColors } : await chosenPalette(lib, input.palette, kindDefaults) ?? (materialColors?.length ? { colors: materialColors } : null)
   const defaults = propColors ? { ...kindDefaults, palette: propColors, maxColors: propColors.length } : withPalette(kindDefaults, palette)
   const madeFor = settings.kind === 'item' ? settings.item.madeFor : settings.kind === 'wall' ? settings.wall.actor : null

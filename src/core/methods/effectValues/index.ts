@@ -13,7 +13,6 @@ import type { GameProfile } from '../../profile'
 import { StageStore } from '../../stage'
 
 export interface CreateEffectValuesInput {
-  scene?: import('../../../shared/gameScene').SceneSnapshot
   viewpoint?: AssetMeta['viewpoint']
   name: string
   description?: string
@@ -34,7 +33,7 @@ export async function createEffectValues(lib: Library, input: CreateEffectValues
     profile: profile && { gameId: profile.gameId, version: profile.version }
   }, async (staged) => {
     const description = input.description ?? input.document?.description ?? ''
-    await writeJsonAtomic(join(staged.dir, 'kind-request.json'), { schemaVersion: 1, request: description, profile, palette, scene: input.scene })
+    await writeJsonAtomic(join(staged.dir, 'kind-request.json'), { schemaVersion: 1, request: description, profile, palette })
     const layers = input.document?.layers ?? (input.startShape ? [newEffectLayer('layer-1', TEMPLATES[input.startShape])] : [])
     const document: EffectFile = { ...input.document, version: 2, id: `effect-${staged.meta.assetId}`, name, description, layers }
     for (const { reference } of document.touches ?? []) {

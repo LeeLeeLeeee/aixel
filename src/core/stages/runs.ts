@@ -469,6 +469,9 @@ async function refuseRequest(ctx: StageContext, request: RunStartRequest, option
   if (worker.type === 'cli' && worker.choice.tool === 'agy' && !options.agyDraw) {
     throw new Error('설정에서 「그림 요청에 agy 쓰기」를 켠 뒤 다시 실행해 주세요')
   }
+  if (family === 'design' && task.kind !== 'check' && isTileKind(ctx.asset.meta.kind) && !drawsWithCode(worker)) {
+    throw new Error('타일 그림은 Codex 또는 Claude로 그려 주세요.')
+  }
   return { family, worker, workerOverride, tile, tileFinish, kindRequest }
 }
 

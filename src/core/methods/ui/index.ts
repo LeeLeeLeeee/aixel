@@ -91,14 +91,13 @@ export async function readUiRequest(asset: AssetHandle): Promise<string> {
 }
 
 /** A new UI asset starts with the built-in pictures of the parts asked for, in the asset's palette. */
-export async function createUiAsset(lib: Library, { name, request, parts, profile, palette, plannedAs, scene }: {
-  scene?: import('../../../shared/gameScene').SceneSnapshot
+export async function createUiAsset(lib: Library, { name, request, parts, profile, palette, plannedAs }: {
   name: string; request: string; parts: readonly UiPart[]; profile: GameProfile | null; palette: AssetPaletteSnapshot | null; plannedAs?: AssetMeta['plannedAs']
 }): Promise<AssetHandle> {
   return createAsset(lib, {
     kind: 'ui', method: UI_METHOD, name, plannedAs, profile: profile && { gameId: profile.gameId, version: profile.version }
   }, async (staged) => {
-    await writeJsonAtomic(requestPath(staged), { schemaVersion: 1, request, scene, settings: { kind: 'ui', ui: { parts } }, profile, ...(palette && { palette }) })
+    await writeJsonAtomic(requestPath(staged), { schemaVersion: 1, request, settings: { kind: 'ui', ui: { parts } }, profile, ...(palette && { palette }) })
     const basic = basicUiParts(palette?.colors ?? null)
     const picked = Object.fromEntries(parts.map((part) => [part, basic[part]]))
     await new StageStore<UiDocument>(staged, UI_STAGE).createDraft({ version: 1, parts: changedParts({}, picked) }, 'human')

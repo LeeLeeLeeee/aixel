@@ -17,7 +17,7 @@ export function SceneBackdrop({ scene, W, foot, px }: {
   const { width, height } = scene.screen
   const { background, floor } = scene.pictures
   const [pan, setPan] = useState(0)
-  const drag = useRef({ start: 0, offset: 0 })
+  const drag = useRef({ start: 0, offset: 0, scale: 1 })
   const max = Math.max(0, (background?.width ?? 0) - width)
   const offset = Math.min(pan, max)
   const ground = sceneGround(height)
@@ -38,11 +38,11 @@ export function SceneBackdrop({ scene, W, foot, px }: {
         onPointerDown={(event) => {
           event.stopPropagation()
           event.currentTarget.setPointerCapture(event.pointerId)
-          drag.current = { start: event.clientX, offset }
+          drag.current = { start: event.clientX, offset, scale: event.currentTarget.getBoundingClientRect().width / width }
         }}
         onPointerMove={(event) => {
           if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
-          setPan(clamp(Math.round(drag.current.offset + (drag.current.start - event.clientX) / px), 0, max))
+          setPan(clamp(drag.current.offset + (drag.current.start - event.clientX) / drag.current.scale, 0, max))
         }} />
       <Tag x={left + 76} y={top + 22} text="↔ 배경 끌기" />
     </>}
