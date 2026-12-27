@@ -120,7 +120,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
   const [transformLimit, setTransformLimit] = useState<string | null>(null)
   const [selectionPreview, setSelectionPreview] = useState<HTMLCanvasElement | null>(null)
   const [manual, setManual] = useState(false)
-  const [seam, setSeam] = useState(false)
+  const [seam, setSeam] = useState<'가로' | '세로' | null>(null)
   const seamPicture = useRef<HTMLCanvasElement>(null)
   const [compare, setCompare] = useState(false)
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
@@ -220,13 +220,14 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
       layerId: layer.id, view: { zoom, scrollLeft: pan.x, scrollTop: pan.y } })
   }, [workScreen, target, layer?.id, zoom, pan])
 
+  const showLayers = !!loaded && !!view?.background && (!manual || view.document.schemaVersion === 2)
   useLayoutEffect(() => {
     const box = workspaceRef.current
     if (!box) return
     const observer = new ResizeObserver(([entry]) => setWorkspace({ width: entry.contentRect.width, height: entry.contentRect.height }))
     observer.observe(box)
     return () => observer.disconnect()
-  }, [workScreen])
+  }, [workScreen, showLayers])
 
   useEffect(() => {
     if (!compare || !view) return
@@ -296,7 +297,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
     for (const mark of [...loaded.view.checks.flatMap(({ marks }) => marks), ...(preview?.clipped ?? [])]) {
       ctx.fillRect(mark.x, mark.y, mark.width, mark.height)
     }
-  }, [loaded, doc, layer, preview, selected, selectionPreview, showMask, revision, compare, comparingRun, seam])
+  }, [loaded, doc, layer, preview, selected, selectionPreview, showMask, revision, compare, comparingRun, seam, showLayers])
 
   async function edit(reason: string, snapshot: PaintEditorView, changes: PaintChange[]) {
     if (!changes.length) return
@@ -603,10 +604,12 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
   ).map(([value, label]) => (
     <IconButton key={value} icon={TOOL_ICONS[value]} label={label} tip="right" pressed={tool === value} onClick={() => chooseTool(value)} />
   ))
+  const seamWidth = (doc?.canvas.width ?? 0) * (seam === '가로' ? 2 : 1)
+  const seamHeight = (doc?.canvas.height ?? 0) * (seam === '세로' ? 2 : 1)
   useLayoutEffect(() => {
     if (!seamPicture.current || !doc || !loaded) return
     const ctx = context(seamPicture.current)
-    ctx.clearRect(0, 0, doc.canvas.width * 2, doc.canvas.height)
+    ctx.clearRect(0, 0, seamWidth, seamHeight)
     ctx.save()
     for (let copy = 0; copy < 2; copy++) {
       for (const layer of doc.layers) {
@@ -614,12 +617,16 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
         ctx.globalAlpha = layer.opacity / 255
         drawTiles(ctx, layer.tiles, loaded.images)
       }
-      ctx.translate(doc.canvas.width, 0)
+      ctx.translate(seamWidth - doc.canvas.width, seamHeight - doc.canvas.height)
     }
     ctx.restore()
-  }, [doc, loaded, seam])
-  const seamButton = view?.background && <button className="ws-btn" type="button" aria-pressed={seam} disabled={busy || !doc}
-    onClick={() => { setCompare(false); setSeam(!seam) }}>{seam ? '편집으로 돌아가기' : '가로 이음새 보기'}</button>
+  }, [doc, loaded, seamWidth, seamHeight])
+  const seamButton = view?.background && (seam
+    ? <button className="ws-btn" type="button" aria-pressed onClick={() => setSeam(null)}>편집으로 돌아가기</button>
+    : <span className="pe-work-field">이음새
+        {(['가로', '세로'] as const).map(axis => <button key={axis} aria-label={axis + ' 이음새 보기'} aria-pressed={false}
+          className="ws-btn" type="button" disabled={busy || !doc} onClick={() => { setCompare(false); setSeam(axis) }}>{axis}</button>)}
+      </span>)
   const canvas = (
     <div className="pe-view" ref={workspaceRef}>
       {comparingRun ? result?.beforePreview && result.afterPreview ?
@@ -630,8 +637,8 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
         compare ? before && comparison ? <Slider before={before.png} beforeLabel={before.label}
         after={comparison.after} afterLabel="지금 작업본" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>{comparison ? '비교할 판 없음' : '비교할 그림 읽는 중…'}</p> :
           doc && seam ? <canvas className="pe-seam" aria-label="배경 두 장을 이은 미리 보기" ref={seamPicture}
-            width={doc.canvas.width * 2} height={doc.canvas.height}
-            style={{ width: Math.min(workspace.width, workspace.height * doc.canvas.width * 2 / doc.canvas.height) }} /> :
+            width={seamWidth} height={seamHeight}
+            style={{ width: Math.min(workspace.width, workspace.height * seamWidth / seamHeight) }} /> :
           doc ? <><canvas className="pe-canvas" aria-label="2D 그림 캔버스" ref={display} width={doc.canvas.width} height={doc.canvas.height}
             style={{ width: doc.canvas.width * scale, height: doc.canvas.height * scale, translate: `calc(-50% + ${pan.x}px) calc(-50% + ${pan.y}px)`,
               cursor: tool === 'pan' || tool === 'transform' ? 'grab' : 'crosshair' }}
@@ -784,7 +791,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
       {redrawPanel}
     </section>
   )
-  if (loaded && view?.background && (!manual || view.document.schemaVersion === 2)) {
+  if (showLayers) {
     return <BackgroundLayers key={view.document.schemaVersion} target={target} view={view} images={loaded.images} run={run} busy={busy}
       message={error} why={confirmWhy} confirm={() => void confirm()} back={onBack} stage={onStage ?? onBack}
       history={history} paint={() => setManual(true)} perform={perform} refresh={publish}
@@ -801,7 +808,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
           disabledWhy: goToBackground ? backgroundWhy : confirmWhy,
           run: goToBackground ?? (() => void confirm()) }}
       bar={<>
-        {view?.background && <button className="ws-btn" onClick={() => setManual(false)}>겹으로 나누기</button>}
+        {view?.background && <button className="ws-btn" onClick={() => { setSeam(null); setManual(false) }}>겹으로 나누기</button>}
         {onStage && <button className="ws-btn" type="button" onClick={onStage}>단계 화면으로</button>}
         {!comparingRun && <>
           <label className="pe-work-field">붓 크기
