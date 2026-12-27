@@ -101,6 +101,12 @@ export async function weaponlessMotion(asset: AssetHandle, name: string, doc: Pi
     paste(body, cut.body, i * width, 0)
     paste(hand, cut.hand, i * width, 0)
   }
-  const encode = (image: Rgba) => encodePng(finishImage(image, doc.palette, asset.meta.finish, doc)).toString('base64')
-  return { name, cuts, sheets: { body: encode(body), hand: encode(hand) } }
+  // Finish once. Outlining the hand alone would draw a seam across the sleeve.
+  const finished = finishImage(body, doc.palette, asset.meta.finish, doc)
+  if (finished !== body) {
+    for (let i = 0; i < hand.data.length; i += 4) {
+      if (hand.data[i + 3]) hand.data.set(finished.data.subarray(i, i + 4), i)
+    }
+  }
+  return { name, cuts, sheets: { body: encodePng(finished).toString('base64'), hand: encodePng(hand).toString('base64') } }
 }
