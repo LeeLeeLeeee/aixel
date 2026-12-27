@@ -20,7 +20,7 @@ import {
 import { strokeCells } from '../../src/shared/effects/stroke'
 import { parseEffect } from '../../src/shared/effects/validate'
 import type { EffectFile } from '../../src/shared/effects/types'
-import { stampPoint, timingLine, workToDraft, newWork } from '../../src/renderer/effects/pathDraft'
+import { reverseWork, stampPoint, timingLine, workToDraft, newWork } from '../../src/renderer/effects/pathDraft'
 import { phaseStageEffect, sequenceParts } from '../../src/renderer/effects/setSequence'
 import { gwPixels, gwPlan } from '../fixtures/gwPathEffectPixels'
 import { tempLibrary } from './helpers'
@@ -271,6 +271,17 @@ describe('M33e 붙이기', () => {
 })
 
 describe('M33e 화면 계산', () => {
+  it('닫힌 모양은 첫 점을 두고, 열린 선은 끝에서부터 뒤집는다', () => {
+    const a = { x: -3, y: 19 }, b = { x: -14, y: 1 }, c = { x: 7, y: -8 }, d = { x: 2, y: 15 }
+    const ordered = (points: typeof a[]) => points.map((point, tMs) => ({ ...point, tMs }))
+    const work = { ...newWork('effectShape'), closed: true, points: ordered([a, b, c, d]) }
+    const reversed = reverseWork(work)
+    expect(reversed.points).toEqual(ordered([a, d, c, b]))
+    expect(reverseWork(reversed)).toEqual(work)
+    expect(reverseWork({ ...work, closed: false }).points).toEqual(ordered([d, c, b, a]))
+    expect(work.points).toEqual(ordered([a, b, c, d]))
+  })
+
   it('시점 줄과 컷마다 찍기', () => {
     expect(timingLine([100, 100, 100, 100, 100], 3, 150)).toBe('시점: 동작 컷 3에서 시작 · 컷 4에서 끝남')
     expect(timingLine([100, 100, 100], 2, 280)).toBe('시점: 동작 컷 2에서 시작 · 동작이 끝난 뒤 80ms 더 감')
