@@ -18,6 +18,7 @@ import {
   serializeMethodScript, type MethodScriptResult, type PreparedMethodScript
 } from '../../core/stages/methodScript'
 import { completeLayerSplit, prepareLayerSplit } from '../../core/stages/layerSplit'
+import { completeFaceRun, prepareFaceCli } from '../../core/stages/faceRun'
 import { completeRigStageCli, prepareRigStageCli } from '../../core/stages/rigStageCli'
 import { writeRegionReferences } from '../../core/stages/regionReference'
 import { DESIGN } from '../../core/stages/character'
@@ -74,6 +75,7 @@ const pixelRuns = (notify: (target: RunTarget) => void): RunKind<PreparedStageRu
   async prepareStageCli(prepared, runDir) {
     if (prepared.task.kind === 'stage' && prepared.task.tilePack) return prepared.tilePackQuarter ?
       prepareQuarterPack(prepared, runDir, prepared.tilePackQuarter) : prepareTilePackCli(prepared, runDir)
+    if (prepared.task.kind === 'face') return prepareFaceCli(prepared, runDir)
     if (prepared.task.kind === 'motionSketch') return prepareSketchDraw((await poseContext(prepared.asset)).fit, prepared.task, prepared.resourceRoot, runDir)
     if (prepared.task.kind === 'motionDraft') {
       const { poseRun } = prepared
@@ -102,6 +104,10 @@ const pixelRuns = (notify: (target: RunTarget) => void): RunKind<PreparedStageRu
       await stages.saveTilePack(prepared, result, runId ?? '', guard)
       for (const { text } of result.checks) note?.(text)
       notify(prepared.target)
+      return null
+    }
+    if (prepared.task.kind === 'face') {
+      await completeFaceRun(prepared, runDir, runId ?? '', guard, note)
       return null
     }
     if (prepared.task.kind === 'motionSketch') {

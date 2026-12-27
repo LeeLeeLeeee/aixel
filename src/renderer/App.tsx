@@ -43,6 +43,7 @@ import { EffectSetNavContext, type EffectSetNav } from './effects/effectSetNav'
 import { EffectSetScreen } from './effects/EffectSetScreen'
 import { StartShapesScreen } from './effects/StartShapesScreen'
 import { OptionLabNavContext } from './lab/optionLabNav'
+import { FaceWork } from './workspace/face/FaceWork'
 import { OptionLabScreen } from './lab/OptionLabScreen'
 import type { NewAssetRequest, OpenRequest } from '../shared/openRequest'
 import { rememberSentGame } from './stage/useSendGameName'
@@ -93,6 +94,8 @@ type Screen =
   | { kind: 'startShapes' }
   /** W108 옵션 확인, opened from the settings. */
   | { kind: 'optionLab' }
+  /** W245 표정. */
+  | { kind: 'faces'; assetId: string }
 
 export function App(): React.JSX.Element {
   return <StageSettingsProvider><Screens /></StageSettingsProvider>
@@ -435,6 +438,8 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
     }
     return editorMenu(<EffectSetScreen key={setId} root={library.root} setId={setId} onBack={toLibrary} onEdit={edit} onMoved={dropOpen} onOpenSet={(id) => setScreen({ kind: 'effectSet', setId: id })} />, 'assets')
   }
+  if (library && screen.kind === 'faces') return <FaceWork key={`${library.root}/${screen.assetId}`} root={library.root} assetId={screen.assetId} assetName={nameOf(screen.assetId)}
+    onLibrary={toLibrary} onStage={(stageId) => setScreen({ kind: 'stage', assetId: screen.assetId, stageId, note: null })} />
   if (library && screen.kind === 'optionLab') return <OptionLabScreen root={library.root} onBack={toLibrary} />
   if (library && screen.kind === 'startShapes') {
     return editorMenu(<StartShapesScreen root={library.root} onBack={toLibrary} />, 'assets')
@@ -693,6 +698,7 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
           ? editorFrom(screen, stageId, { method, note, start })
           : { kind: 'editor', assetId, stageId, method, note, start, classic: screen.classic, fromTask: screen.fromTask })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
+        onFaces={() => setScreen({ kind: 'faces', assetId })}
         // B7 review 4: back from the 몸 틀 editor to the same stage screen, with its way back to the task.
         onOpenBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId, classic: screen.classic, fromTask: screen.fromTask } })}
       />

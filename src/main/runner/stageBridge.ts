@@ -89,6 +89,8 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
     reviewRetry?: 1 | 2
     /** W166: the AI draws with its own code and looks at it with `command`. */
     direct?: true
+    /** W245: asked after each answer until null: the next part of the work, sent into the same conversation before `followUp`. */
+    next?(): Promise<string | null>
     /** Asked once after the first answer: what to mend, sent into the same conversation; null when nothing is off. */
     followUp?(): Promise<string | null>
     saveFirstReview?(answer: string | null, guard: () => void): Promise<void>
@@ -183,6 +185,7 @@ export function taskText(task: RunTask): string {
   if (task.kind === 'valueCandidates') throw new Error('값 후보 실행은 단계 실행이 아닙니다.')
   if (task.kind === 'motionDraft') return `동작 「${task.name}」의 모형 자세 초안을 씁니다. 그림은 고치지 않습니다.`
   if (task.kind === 'motionSketch') return `동작 「${task.name}」의 8컷 시안 한 장을 그립니다.`
+  if (task.kind === 'face') return '상반신의 표정을 만듭니다. 손질 작업본은 고치지 않습니다.'
   if (task.kind === 'poseNote') return '지은 동작의 자세 그림을 보고 답합니다. 작업본은 고치지 않습니다.'
   if (task.kind === 'motionPlan') return '동작의 컷 계획만 답합니다. 그림은 그리지 않습니다.'
   // Method-owned tasks get their prompt from DrawingMethod.runs.prepare.

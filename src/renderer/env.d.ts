@@ -43,6 +43,7 @@ declare global {
     aixelExport: AixelExportApi
     aixelMotions: AixelMotionsApi
     aixelTrail: import('../shared/trail').AixelTrailApi
+    aixelFaces: import('../shared/faceApi').AixelFacesApi
     aixelSequence: AixelSequenceApi
     aixelScene: AixelSceneApi
     aixelMannequin: AixelMannequinApi

@@ -143,6 +143,8 @@ export interface StageScreenProps {
   /** `fromTask`: opened from 자세 확인, so the 모형 editor goes back there instead of confirming the 모형 alone. */
   onEditor: (stageId: string, method: string | undefined, note?: string, start?: EditorStart, fromTask?: boolean) => void
   onMotions: () => void
+  /** W245: the expressions made from a confirmed upper body or face. */
+  onFaces?: () => void
   onPixelConfirmed?: (next: PixelConfirmNext) => void
   /** M12d: opens the 몸 틀 drafted from this character's 06 (「몸 틀 열기」), coming back to this stage. */
   onOpenBody: (id: string, stageId: string) => void
@@ -1917,9 +1919,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         // M20 3: 게임에 보내기 is the last orange button of 「할 일」, not a card fixed at the bottom.
         const { version: sendable, motionFirst, oldMotions } = step
         const sent = otherGame ? (sentHere(sendable.exportVersion) ? 1 : null) : step.sent
+        const faces = graph.faces && p.onFaces
         if (graph.pngOnly) return (
-          <NextAction title="PNG 내보내기" text={`${sendable.version}판을 PNG로 저장합니다.`}>
-            <button type="button" className="btn-primary" disabled={p.busy} onClick={() => void sendToGame()}>PNG 내보내기</button>
+          <NextAction title={faces ? '표정 만들기' : 'PNG 내보내기'} text={faces ? `${sendable.version}판을 평온으로 두고 움직이는 표정을 만듭니다.` : `${sendable.version}판을 PNG로 저장합니다.`}>
+            {faces && <button type="button" className="btn-primary" disabled={p.busy} onClick={faces}>표정 만들기</button>}
+            <button type="button" className={faces ? 'btn' : 'btn-primary'} disabled={p.busy} onClick={() => void sendToGame()}>PNG 내보내기</button>
             {sendError?.version === sendable.version && <p className="hint hint-warn" role="alert">{sendError.text}</p>}
           </NextAction>
         )

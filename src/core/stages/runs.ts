@@ -25,6 +25,7 @@ import { layerNames, LAYERS_STAGE, REDRAW_LIMIT } from '../../shared/characterLa
 import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { poseContext } from './motionPose'
 import { motionDraftRunPrompt } from './motionDraft'
+import { assertFaceJob } from './faceRun'
 import { readSketch } from './motionSketch'
 import { sketchAskProblem } from '../../shared/motionSketch'
 import { openAsset, outlineRule, type AssetHandle } from '../asset'
@@ -215,6 +216,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   if (task.kind === 'body') return prepareBodyRun(request, ctx, options)
   if (task.kind === 'motionDraft') return prepareMotionDraftRun(request, ctx, options)
   if (task.kind === 'motionSketch') return prepareMotionSketchRun(request, ctx, options)
+  if (task.kind === 'face') return prepareFaceRun(request, ctx, options)
   if (task.kind === 'stage' && task.tilePack) {
     const { part } = task.tilePack
     const tile = await readTileDrawingRequest(ctx.asset)
@@ -798,6 +800,18 @@ async function prepareMotionSketchRun(request: RunStartRequest, ctx: StageContex
   return {
     asset: ctx.asset, ctx, target: request.target, task, worker, draft: await readDraft(ctx), baseDocument: null, aiDraft: null,
     inputs: [], latestAtStart: await newestInputs(ctx), spec: await readCharacterSpec(ctx.asset), prompt: task.request,
+    resourceRoot: options.resourceRoot ?? process.cwd(), design: null, pythonPath: options.pythonPath
+  }
+}
+
+/** W245 표정: one AI step beside the confirmed 손질; the 손질 draft is not touched. */
+async function prepareFaceRun(request: RunStartRequest, ctx: StageContext, options: PrepareStageOptions): Promise<PreparedStageRun> {
+  const { task, worker } = request
+  if (ctx.id !== TOUCH) throw new Error('표정은 손질에서 만듭니다')
+  await assertFaceJob({ asset: ctx.asset, worker, task })
+  return {
+    asset: ctx.asset, ctx, target: request.target, task, worker, draft: await readDraft(ctx), baseDocument: null, aiDraft: null,
+    inputs: [], latestAtStart: await newestInputs(ctx), spec: await readCharacterSpec(ctx.asset), prompt: '',
     resourceRoot: options.resourceRoot ?? process.cwd(), design: null, pythonPath: options.pythonPath
   }
 }

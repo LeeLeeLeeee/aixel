@@ -253,7 +253,8 @@ async function pendingPublication(asset: AssetHandle, pending: PendingExport, nu
  */
 export async function writeExportBundle(lib: Library, assetId: string, options?: ExportOptions, version?: number): Promise<ExportWritten> {
   const asset = await openAsset(lib, assetId)
-  if (isPortrait(asset.meta.composition)) throw new Error('상반신과 얼굴 그림은 PNG로 내보낼 수 있습니다')
+  // W245: a portrait goes as a bundle once it has 표정; without one it is a PNG.
+  if (isPortrait(asset.meta.composition) && !Object.keys(asset.meta.motions).length) throw new Error('상반신과 얼굴 그림은 PNG로 내보낼 수 있습니다')
   if (!options?.migration) await refuseHeld(asset.dir, 'export')
   return withStageLock(join(asset.dir, '.export-lock'), () => writeLocked(lib, assetId, options, version))
 }
@@ -350,6 +351,10 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
     foldedNames.add(name.toLowerCase())
     stages[stage.stageId] = latest.version
     motions.push({ ...item, ...(direct.olderSource ? direct : await olderInput(latest) ?? direct) })
+  }
+  // W245: an expression starts and ends on the picture sent with it.
+  if (isPortrait(asset.meta.composition)) for (const { settings, exclusion, olderSource } of motions) {
+    if (!exclusion && olderSource) blockers.push(`「${settings.request.name}」 표정이 지금 손질과 다른 그림에서 시작합니다. 얼굴 자리를 다시 읽어 주세요`)
   }
   const set = directions?.document.directions
   for (const item of motions) {

@@ -297,6 +297,15 @@ const trailApi: AixelTrailApi = {
 }
 contextBridge.exposeInMainWorld('aixelTrail', trailApi)
 
+import { FACE_IPC, type AixelFacesApi } from '../shared/faceApi'
+
+const facesApi: AixelFacesApi = {
+  act: (target, action) => ipcRenderer.invoke(FACE_IPC.act, target, action),
+  saveGif: (target, ask) => ipcRenderer.invoke(FACE_IPC.gif, target, ask)
+}
+
+contextBridge.exposeInMainWorld('aixelFaces', facesApi)
+
 import { MOTIONS_IPC, type AixelMotionsApi } from '../shared/motions'
 import type { StageTarget } from '../shared/stages'
 

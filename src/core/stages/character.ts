@@ -1,5 +1,6 @@
 import { configurationRoot } from '../asset'
 import { DIRECTIONS_MODEL_WHY } from '../../shared/characterTasks'
+import { takesFaces } from '../../shared/face'
 import { isArmPose, isPortrait, readCharacterComposition, readInitialPose } from '../../shared/initialPose'
 import { readFile, realpath } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
@@ -50,7 +51,7 @@ export function characterGraph(asset: AssetHandle): StageGraph {
   const { kind, method, partRig, directionSet } = asset.meta
   if (kind !== 'character' || method !== 'pixel') return { kind, method, stages: [] }
   const graph = structuredClone(stages)
-  if (isPortrait(asset.meta.composition)) return { kind, method, stages: graph, directionSet: null, pngOnly: true }
+  if (isPortrait(asset.meta.composition)) return { kind, method, stages: graph, directionSet: null, pngOnly: true, ...(takesFaces(asset.meta.composition) && { faces: true as const }) }
   // W233: a choice beside the other stages, made from 04 alone; no stage is made from it.
   graph.push({ id: LAYERS_STAGE, label: '레이어', branch: 'base', runner: 'ai', inputs: [TOUCH], candidates: false, editable: true, autoNext: null })
   // M10a: the 모형 stage sits between 04 and 05 for a part character with a body plan that chose it (M11b: any plan,

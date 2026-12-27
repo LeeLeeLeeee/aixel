@@ -2,6 +2,7 @@ import type { SkippedCuts } from './motionPlan'
 import type { ErrorCode } from './errors'
 import type { LayerRedraw } from './characterLayers'
 import type { CutLayersJob } from './cutLayers'
+import type { FaceJob } from './face'
 import type { TileMotionView } from './tileKinds'
 import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
 /**
@@ -130,6 +131,8 @@ export type RunTask =
   | ({ kind: 'motionDraft' } & MotionDraftAsk)
   /** W228 「8컷 시안 받기」: Codex draws one picture of the motion in eight cuts; it is kept beside the character's 모형. */
   | ({ kind: 'motionSketch' } & MotionSketchAsk)
+  /** W245 표정: one AI step of an upper body's expressions, kept beside its 손질; the draft is not touched. */
+  | { kind: 'face'; job: FaceJob }
   /** W56a: the 자세 검토 of a 기본 동작 motion after its cuts were built without it: it only notes, never stops or changes the draft. */
   | { kind: 'poseNote' }
   /** W99 k4 ②안 「계획 요청」: the AI plans an AI-planned motion's cuts (words, times, footing); nothing is drawn. */

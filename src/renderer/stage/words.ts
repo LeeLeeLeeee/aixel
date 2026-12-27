@@ -441,6 +441,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     if (task.kind === 'valueCandidates') return `값 후보 ${task.count}개 · 요청 글에서`
     if (task.kind === 'motionDraft') return `동작 「${task.name}」 모형 자세 초안 · 라이브러리에 저장`
     if (task.kind === 'motionSketch') return `동작 「${task.name}」 8컷 시안 한 장`
+    if (task.kind === 'face') return '표정 · 손질 확정 판에서'
     if (task.kind === 'poseNote') return '자세 검토 · 알림만 남김'
     if (task.kind === 'motionPlan') return '동작 계획 · 그림 없음'
     if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`

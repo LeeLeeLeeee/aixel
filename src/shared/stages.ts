@@ -86,6 +86,8 @@ export interface StageGraph {
   method: string
   stages: StageDef[]
   pngOnly?: true
+  /** W245: expressions can be made from its confirmed 손질. */
+  faces?: true
   /** A tileset drawn or assembled at the saved tile size. */
   nativeTiles?: true
   outline?: boolean

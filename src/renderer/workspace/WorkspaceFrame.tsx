@@ -50,6 +50,8 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   task?: string
   /** Tool values and view toggles of the second line, between 「하는 일」 and the state. */
   bar?: React.ReactNode
+  /** W245: the kind's own 지도 and 지금 할 일 lines, in the place of the character's. */
+  header?: React.ReactNode
   /** The reason of a picked check shows on the picture: the list closes. */
   closeChecksOnPick?: boolean
   canvasBar?: CanvasBarProps
@@ -141,7 +143,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   const background = useCanvasBackground()
   const canvasBackground = p.showCanvasBackground ? background : undefined
   const issue = useBlocksIssue(p.next?.id === 'retry-blocks' ? null : p.root)
-  const character = !!(p.map && p.todo)
+  const character = !!(p.map && p.todo) || !!p.header
   const canvasBar = character ? p.canvasBar : undefined
   const frame = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -216,7 +218,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
           {variantTask && menu('asset-task', '할 일', [variantTask])}
         </TopBar>
       </div>
-      {p.map && p.todo ? <StepMap asset={asset} onAdd={(id) => toggle(`add:${id}`)} goal={p.goal} goalOpen={open === 'goal'} toggleGoal={() => toggle('goal')}
+      {p.header ? p.header : p.map && p.todo ? <StepMap asset={asset} onAdd={(id) => toggle(`add:${id}`)} goal={p.goal} goalOpen={open === 'goal'} toggleGoal={() => toggle('goal')}
         map={p.map} todo={p.todo} state={p.state} detail={p.stateDetail}
         next={p.next} showBlock={() => {
           const first = p.checks?.find((check) => check.level === 'block')

@@ -361,7 +361,7 @@ export async function readExportPreview(lib: Library, assetId: string, selected?
   const first = await openAsset(lib, assetId)
   return withStageLock(join(first.dir, '.stage-graph-lock'), () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await openAsset(lib, assetId)
-    if (isPortrait(asset.meta.composition)) throw new Error('상반신과 얼굴 그림은 PNG로 내보낼 수 있습니다')
+    if (isPortrait(asset.meta.composition) && !Object.keys(asset.meta.motions).length) throw new Error('상반신과 얼굴 그림은 PNG로 내보낼 수 있습니다')
     const baseStageId = await exportStageOf(asset)
     const target = await exportTargetId(asset, selected)
     const [version, published] = await Promise.all([

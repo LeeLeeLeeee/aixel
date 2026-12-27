@@ -50,6 +50,7 @@ import { methodContext, prepareMethod, registeredRuns, verifyMethodInputs, type 
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import { claudeLimit, codexCleanupJudge, directChoice, generationReader, generationStop, generationWarning, pictureRun, splitLines, STOP_GRACE_MS } from './pictureRun'
 import { createRunResults, type RunResultRecord, type RunResultSource } from './runResults'
+import { faceChoice } from '../../shared/face'
 import { MotionReviewReadError } from '../../core/stages/motionRuns'
 import { motionStageId } from '../../core/stages/motions'
 import { paintedArea, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
@@ -808,6 +809,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const effort = previous?.worker.type === 'cli' && previous.worker.choice.tool === worker.choice.tool ? previous.worker.choice.effort : null
       request = { ...request, worker: { type: 'cli', choice: { ...worker.choice, effort: runEffort({ tool: worker.choice.tool, effort }) } } }
     }
+    // W245: filled in here, so the record says what the run really uses from the start.
+    if (task.kind === 'face' && worker.type === 'cli') request = { ...request, worker: { type: 'cli', choice: faceChoice(task.job, worker.choice) } }
     let prepared: P
     try {
       prepared = await opts.bridge.prepare({ ...request, target })
@@ -1053,7 +1056,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const inBatch = libraryRuns(previous.view.target.root).some(({ record }) => record.view.companionOf === previous.view.runId) || !!previous.view.companionOf
     if (libraryRuns(previous.view.target.root).some(({ record }) =>
       !(inBatch && batchOf(record.view) === batchOf(previous.view) && toolOf(record.view) !== toolOf(previous.view)) &&
-      sameTarget(record.view.target, previous.view.target) && (!ended(record.view.state) ||
+      sameTarget(record.view.target, previous.view.target) && !besides(record.view.task, previous.view.task) && (!ended(record.view.state) ||
         (record.view.number > previous.view.number && record.view.task.kind === previous.view.task.kind && !ownCheck(record.view)))
     )) return refuse('이 단계에 더 최근 요청이 있습니다. 그 실행을 확인해 주세요.')
     retrying.add(runId)
@@ -1076,7 +1079,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
    * earlier one of its kind, so a stage run and a side run of the same stage go on together.
    */
   // W56a: a 기본 동작's after-review (poseNote) neither cuts nor is cut by the motion's build runs.
-  const sideKind = (task: RunTask): string => task.kind === 'blocks' || task.kind === 'body' || task.kind === 'motionDraft' || task.kind === 'motionSketch' || task.kind === 'poseNote' ? task.kind : 'stage'
+  // W245: expressions are drawn side by side, one run for each.
+  const sideKind = (task: RunTask): string => task.kind === 'face' ? `face ${'id' in task.job ? task.job.id : ''}` : task.kind === 'blocks' || task.kind === 'body' || task.kind === 'motionDraft' || task.kind === 'motionSketch' || task.kind === 'poseNote' ? task.kind : 'stage'
+
+  const besides = (a: RunTask, b: RunTask): boolean => (a.kind === 'face' || b.kind === 'face') && sideKind(a) !== sideKind(b)
 
   const sameTarget = (a: AnyRunTarget, b: AnyRunTarget, anyConfiguration = false): boolean => {
     if (resolve(a.root) !== resolve(b.root)) return false
@@ -1348,10 +1354,20 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           })
           if (l.cancelRequested) return finishCanceled(l)
           startProcess(answer)
-        } : stageCli?.followUp && !l.mending ? async (answer: string | null) => {
+        } : (stageCli?.next || stageCli?.followUp) && !l.mending ? async (answer: string | null) => {
+          const next = await stageCli.next?.()
+          if (next) {
+            if (!session) throw new Error('이어서 시킬 대화를 찾지 못했습니다.')
+            if (l.cancelRequested) return false
+            note(l, '다음 일을 이어서 시킵니다.')
+            Object.assign(spec, { prompt: next, resume: session, images: undefined })
+            startProcess()
+            return true
+          }
+          if (!stageCli.followUp) return false
           note(l, '그린 컷을 재는 중')
           emit(l)
-          const prompt = await stageCli.followUp!()
+          const prompt = await stageCli.followUp()
           if (!prompt || !session) return false
           const drawn = join(l.workDir, 'out-first')
           await cp(join(l.workDir, 'out'), drawn, { recursive: true })
@@ -1880,7 +1896,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
       if (l.record.method) return await finishMethod(l, l.record.method, answer, toolId, generations)
       // Codex can end without copying the picture it drew.
-      if (request.task.kind === 'motionSketch') await l.codexPictures?.recover(l.workDir, 1)
+      if (request.task.kind === 'motionSketch' || (request.task.kind === 'face' && request.task.job.type === 'concept')) await l.codexPictures?.recover(l.workDir, 1)
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
         let outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir, unreadableDesign(l))
         let restored = 0
