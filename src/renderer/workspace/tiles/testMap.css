@@ -108,8 +108,8 @@
 
 .tw-pack-parts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
   padding: 8px;
 }
 
@@ -117,7 +117,11 @@
   display: flex;
   flex-direction: column;
   height: auto;
-  padding: 4px;
+  padding: 3px 2px;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: normal;
+  word-break: keep-all;
 }
 
 .tw-pack-parts .ws-btn[aria-pressed="true"] {
@@ -127,7 +131,7 @@
 
 .tw-pack-parts img {
   width: 100%;
-  height: 32px;
+  height: 28px;
   object-fit: contain;
   image-rendering: pixelated;
 }

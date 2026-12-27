@@ -1,5 +1,6 @@
 """W169 app-owned preview for a tile pack at final cell resolution."""
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -72,7 +73,7 @@ def main():
     assembled = layout == "assembled"
     pictures = {}
     for part in spec["parts"]:
-        if part.get("assembledOnly") and not assembled:
+        if part.get("assembledOnly") and not assembled or part.get("continuousOnly") and assembled:
             continue
         src = Path("out") / f'{part["id"]}.png' if part["draw"] else Path(part.get("previous", ""))
         if src.is_symlink() or not src.is_file():
@@ -102,14 +103,20 @@ def main():
         return 0 <= x < room["cols"] and 0 <= y < 5 and (x, y) not in ledges
 
     for part, x, y, *cells in room["pieces"]:
-        if assembled and cells and y < 5:
+        cover = not assembled and part.startswith(("surface-", "trim-"))
+        if (assembled or cover) and cells and y < 5:
             for i in range(cells[0]):
                 paint(room["backdrop"][y][x + i], x + i, y)
         if part in pictures:
             paint(part, x, y)
+            image = pictures[part]
+            if cover:
+                for sx in range(min(image.width, size * int(part[-1]))):
+                    first = next((sy for sy in range(min(rim, image.height)) if image.getpixel((sx, sy))[3]), 0)
+                    for sy in range(first):
+                        board.putpixel((x * size + sx, y * size + sy), image.getpixel((sx, first)))
             if not assembled or not cells:
                 continue
-            image = pictures[part]
             end = x + cells[0]
             for sy in range(min(image.height, size)):
                 for sx in range(min(image.width, size * cells[0])):
@@ -124,7 +131,7 @@ def main():
                 paint(room["backdrop"][y][x + i], x + i, y)
     board.resize((board.width * 2, board.height * 2), Image.Resampling.NEAREST).save(view / "room.png")
 
-    parts = Image.new("RGBA", (size * 17, size * (6 if assembled else 5)), "#16161f")
+    parts = Image.new("RGBA", (size * 17, size * (6 if assembled else 8 if "deep-b" in pictures else 5)), "#16161f")
     for i, part in enumerate(spec["parts"]):
         if part["id"] in pictures:
             parts.alpha_composite(pictures[part["id"]], (i % 5 * size * 17 // 5, i // 5 * size * 3 // 2))
@@ -138,12 +145,38 @@ def main():
             if image:
                 seams.alpha_composite(image, (x * size, y * size))
     for part, start in (("near", 5), ("deep", 7)):
-        image = pictures.get(part)
-        if image:
+        images = [pictures[name] for name in (part, f"{part}-b", f"{part}-c", f"{part}-d") if name in pictures]
+        if images:
             for y in range(start, start + 2):
                 for x in range(4):
-                    seams.alpha_composite(image, (x * size, y * size))
+                    seams.alpha_composite(images[(x + (y - start) * 2) % len(images)], (x * size, y * size))
     seams.resize((seams.width * 2, seams.height * 2), Image.Resampling.NEAREST).save(view / "seams.png")
+
+    if "deep-b" in pictures and not assembled:
+        rules = {part["id"]: part.get("rule") or {} for part in spec["parts"]}
+        mix = random.Random(1)
+        depth = Image.new("RGBA", (size * 24, size * 13), "#16161f")
+
+        def lay(names, x, y):
+            names = [name for name in names if name in pictures]
+            if names:
+                name = mix.choices(names, [rules[name].get("weight", 1) for name in names])[0]
+                depth.alpha_composite(pictures[name], (x * size, y * size))
+
+        # 가운데 구덩이(가로 10~13칸, 세로 8칸)로 벽 옆의 속도 보인다
+        for y in range(13):
+            for x in range(24):
+                pit = max(10 - x, 0, x - 13) + max(y - 7, 0)
+                deep = min(y + 1, pit)
+                if deep:
+                    lay([f"base-{n}" for n in range(1, 5)] if deep == 1 else ["near", "near-b", "near-c"] if deep == 2
+                        else ["deep", "deep-b", "deep-c", "deep-d"], x, y)
+        for x in range(0, 24, 2):
+            top = 8 if 10 <= x < 14 else 0
+            for y, name in enumerate(("surface-2", "inside-2")):
+                if name in pictures and (y == 0 or x % 6):
+                    depth.alpha_composite(pictures[name].crop((0, 0, size * 2, size)), (x * size, (top + y) * size))
+        depth.resize((depth.width * 2, depth.height * 2), Image.Resampling.NEAREST).save(view / "depth.png")
 
 
 if __name__ == "__main__":

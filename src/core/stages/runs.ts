@@ -251,7 +251,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
         current?.finish?.kind === 'material' && !!current.finish.terrainPack
       if (part && (!current || !existingPack || current.width !== size || current.height !== height ||
           hashJson(current.palette) !== hashJson(palette))) throw new Error('바뀐 설정으로 먼저 한 벌을 그려 주세요.')
-      if (parts?.some(id => /^deep-[123]$/.test(id) &&
+      if (parts?.some(id => /^(deep-[123]|(near|deep)-[bcd])$/.test(id) &&
         (current?.finish?.kind !== 'material' || !current.finish.terrainPack?.pictures.some(picture => picture.id === id)))) {
         throw new Error('지금 타일 한 벌에 있는 깊은 속 조각을 골라 주세요.')
       }

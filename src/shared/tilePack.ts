@@ -29,11 +29,20 @@ const deepPieces: TilePackPart[] = [1, 2, 3].map(width => ({
   id: `deep-${width}`, name: `깊은 속 ${width}칸`,
   rule: { place: 'inside', depth: 'deep', cells: [width, 1], offset: [0, 0], chance: 100 }
 }))
-export const TILE_PACK_ALL_PARTS = [...TILE_PACK_PARTS, ...deepPieces]
-export const tilePackParts = (assembled: boolean) => assembled
-  ? TILE_PACK_ALL_PARTS.map(part => part.id.startsWith('inside-') && part.rule && 'cells' in part.rule
+/** Extra depth tiles of a new continuous pack. The last deep one is a rare detail. Older packs keep their single tiles. */
+export const DEPTH_VARIANTS: readonly TilePackPart[] = [
+  ...['b', 'c'].map((letter, i) => ({ id: `near-${letter}`, name: `경계 가까운 속 ${i + 2}`, rule: { place: 'near', weight: 1 } as const })),
+  ...['b', 'c', 'd'].map((letter, i) => ({ id: `deep-${letter}`, name: `깊은 속 ${i + 2}`, rule: { place: 'deep', weight: letter === 'd' ? 1 : 13 } as const }))
+]
+export const TILE_PACK_ALL_PARTS = [...TILE_PACK_PARTS, ...deepPieces, ...DEPTH_VARIANTS]
+export type TilePackLayout = 'assembled' | 'continuous' | 'single-depth'
+const continuousParts = [...TILE_PACK_PARTS.map(part => part.id === 'deep' ? { ...part, rule: { place: 'deep', weight: 13 } as const } : part), ...DEPTH_VARIANTS]
+export function tilePackParts(layout: TilePackLayout): readonly TilePackPart[] {
+  if (layout === 'single-depth') return TILE_PACK_PARTS
+  if (layout === 'continuous') return continuousParts
+  return [...TILE_PACK_PARTS, ...deepPieces].map(part => part.id.startsWith('inside-') && part.rule && 'cells' in part.rule
     ? { ...part, rule: { ...part.rule, chance: 100 } } : part)
-  : TILE_PACK_PARTS
+}
 
 export const deepPair = (id: string) => /^inside-[123]$/.test(id) ? id.replace('inside-', 'deep-') :
   /^deep-[123]$/.test(id) ? id.replace('deep-', 'inside-') : undefined
@@ -45,13 +54,18 @@ export const TILE_PACK_ROOM = { cols: 12, rows: 9 }
 export const TILE_PACK_ROOM_PARTS: [id: string, x: number, y: number, cells?: number][] = [
   ['surface-1', 0, 5], ['trim-3', 1, 5], ['surface-2', 4, 5], ['surface-3', 6, 5], ['trim-2', 9, 5], ['surface-1', 11, 5],
   ['inside-2', 0, 6], ['inside-3', 3, 6], ['inside-1', 7, 6], ['inside-3', 9, 6],
-  ['inside-3', 1, 7], ['inside-2', 6, 7], ['inside-1', 10, 7],
   ['surface-2', 1, 2, 2], ['trim-2', 3, 2, 2], ['surface-1', 5, 2, 1],
   ['surface-3', 8, 3, 3], ['decoration', 2, 3], ['decoration', 9, 4]
 ]
 
-export const tilePackRoomBase = (x: number, y: number, fitted = false): string =>
-  y >= (fitted ? 7 : 8) ? 'deep' : y >= 6 ? 'near' : `base-${(x * 3 + y * 5 + Math.floor(x / 3)) % 4 + 1}`
+/** Depth starts two rows below the surface, as in Workbench. */
+export function tilePackRoomBase(x: number, y: number, varied = false): string {
+  if (y < 6) return `base-${(x * 3 + y * 5 + Math.floor(x / 3)) % 4 + 1}`
+  const pick = (x * 5 + y * 3 + Math.floor(x / 4)) % 7
+  if (y === 6) return varied ? ['near', 'near-b', 'near-c'][pick % 3] : 'near'
+  if (!varied) return 'deep'
+  return x === 9 && y === 7 ? 'deep-d' : ['deep', 'deep-b', 'deep-c'][pick % 3]
+}
 
 // Keep the stagger on long rows and use wide stones in the gaps left at their ends.
 export function fittedSurfaceWidth(x: number, rowOffset: number, open: (x: number, width: number) => boolean): number {

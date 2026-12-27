@@ -7,7 +7,7 @@ import { tileClasses, tilesetComposed } from '../../src/core/kinds/tileReference
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { assetPaths, openAsset } from '../../src/core/asset'
 import { gameExportDir } from '../../src/core/gameExport'
-import { TILE_PACK_PARTS } from '../../src/shared/tilePack'
+import { tilePackParts } from '../../src/shared/tilePack'
 import { libraryPaths, listAssetIds } from '../../src/core/library'
 import { framePng } from '../../src/core/kinds/run'
 import { exportTileFiles } from '../../src/core/kinds/tileExport'
@@ -760,7 +760,7 @@ for (const camera of ['side', 'top-down'] as const) test(`W180 · ${camera} 타�
     const files = dirname(root)
     const tilePackFiles: Record<string, string> = { 'layout.json': join(files, 'layout.json') }
     await writeJsonAtomic(tilePackFiles['layout.json'], { layout: 'continuous' })
-    for (const [i, { id, rule }] of TILE_PACK_PARTS.entries()) {
+    for (const [i, { id, rule }] of tilePackParts('continuous').entries()) {
       const tile = blankImage(16, 16)
       const detail = rule && 'cells' in rule
       for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
