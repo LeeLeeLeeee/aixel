@@ -46,10 +46,10 @@ export async function polishDirections(asset: Omit<StageTarget, 'stageId'>, sess
 }
 
 /** W126: asks one sheet for each direction without a picture, except where one is being drawn or waits to be taken. */
-export async function drawDirections(asset: Omit<StageTarget, 'stageId'>, session: PoseSession, worker: RunWorker) {
+export async function drawDirections(asset: Omit<StageTarget, 'stageId'>, directions: PoseSession['directions'], worker: RunWorker) {
   const runs = await window.aixelRuns.assetRuns(asset.root, asset.assetId)
   if (worker.type === 'cli') saveTool(worker.choice.tool)
-  const errors = await Promise.all(session.directions.map(async ({ dir, stageId, redrawn, drawn }) => {
+  const errors = await Promise.all(directions.map(async ({ dir, stageId, redrawn, drawn }) => {
     if (!stageId || !redrawn || drawn || runs.some((r) => r.target.stageId === stageId && (!isEnded(r) || r.decision === 'waiting'))) return
     const result = await window.aixelRuns.startRun({ target: { ...asset, stageId }, worker, seenDraftHash: null, task: { kind: 'stage' } })
     return result.ok ? undefined : `${DIRECTION_WORDS[dir]} · ${result.error}`

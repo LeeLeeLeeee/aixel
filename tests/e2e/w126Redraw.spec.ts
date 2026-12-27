@@ -17,7 +17,15 @@ requirePrereqs('python')
 
 const SIZES = [{ width: 1440, height: 900 }, { width: 1280, height: 760 }]
 
+test('W282: 오른쪽만 그리고 확정한 그림을 남은 두 방향에 보낸다', async ({}, testInfo) => {
+  await drawWalk(testInfo, true)
+})
+
 test('W126: 부위 없이 자세를 정하고, AI가 새로 그린 컷을 모형과 견줘 받고, 컷 하나를 다시 그린다', async ({}, testInfo) => {
+  await drawWalk(testInfo, false)
+})
+
+async function drawWalk(testInfo: import('@playwright/test').TestInfo, single: boolean) {
   test.setTimeout(180_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('W126')
@@ -34,6 +42,10 @@ test('W126: 부위 없이 자세를 정하고, AI가 새로 그린 컷을 모형
   for (const tool of ['codex', 'claude', 'agy']) {
     await writeFile(join(bin, tool), `#!/bin/sh
 if [ -f "$PWD/job.json" ]; then
+  if [ -f "$PWD/first-direction.png" ]; then
+    cp "$PWD/first-direction.png" "${join(dir, 'sample.png')}"
+    cat "$PWD/prompt.txt" >> "${join(dir, 'references.log')}"
+  fi
   printf 'x\\n' >> "${join(dir, 'draws.log')}"
   node "${resolve('tests/fixtures/fake-pose-cuts.mjs')}" "$@" "$PWD" 2>> "${join(dir, 'draw-errors.log')}" || exit 1
   echo '{"type":"turn.completed"}'
@@ -82,14 +94,15 @@ FAKE_PLAN='${answer}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
     const spec = JSON.parse(await readFile(join(published.dir, 'asset.json'), 'utf8'))
     expect(spec.motions['걷기']).toMatchObject({ pictureSource: 'model', strides: expect.arrayContaining([expect.any(Number)]) })
     await shots('01a-model-sent')
-    await pose.getByText('방향 나란히').click()
+    if (single) await pose.getByRole('button', { name: /^오른쪽 ·/ }).click()
+    else await pose.getByText('방향 나란히').click()
     await pose.getByText('▶ 원래 속도').click()
-    const draw = pose.getByRole('button', { name: /자세 정하고 그리기/ })
+    const draw = pose.getByRole('button', { name: single ? /자세 정하고 그리기.*오른쪽.*1방향/ : /3방향 모두 그리기/ })
     await expect(draw).toBeEnabled({ timeout: 20_000 })
     // W166: agy, the 기본 AI here, cannot draw a motion; the screen says who does.
     await expect(pose).toContainText('agy는 큰 그림만 만들 수 있어 쓰지 않습니다. 이번에는 Codex(gpt-6.2-sol)로 그립니다.')
     await pose.getByText('■ 멈춤').click()
-    await shots('01-pose')
+    await shots(single ? 'steps-one' : '01-pose')
     await draw.click()
 
     const compare = page.locator('.motion-compare')
@@ -101,7 +114,28 @@ FAKE_PLAN='${answer}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
     await expect(compare).toHaveCount(0, { timeout: 30_000 })
     await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 30_000 })
     await expect(page.locator('.ws-next')).not.toContainText('그림 만들기')
-    await shots('03-received')
+    await shots(single ? 'steps-one-result' : '03-received')
+    if (single) {
+      const calls = async () => (await readFile(join(dir, 'draws.log'), 'utf8')).trim().split('\n').length
+      expect(await calls()).toBe(1)
+      const asset = await openAsset(fixture.library, assetId)
+      const right = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기-e'])
+      await right.commitVersion('human')
+      await page.getByRole('button', { name: '자세', exact: true }).first().click()
+      const rest = pose.getByRole('button', { name: /남은 2방향/ })
+      await expect(rest).toBeVisible()
+      if (await rest.isDisabled()) await pose.getByRole('button', { name: /먼저 한 주기 보기/ }).click()
+      await expect(rest).toBeEnabled({ timeout: 20_000 })
+      await expect(pose).toContainText('오른쪽 · 그림 있음')
+      await expect(pose).toContainText('먼저 확정한 방향의 그림을 참고합니다.')
+      await shots('steps-rest')
+      await rest.click()
+      await expect(compare.getByRole('button', { name: '6컷 받기' })).toBeEnabled({ timeout: 40_000 })
+      await expect.poll(calls, { timeout: 30_000 }).toBe(3)
+      expect((await readFile(join(dir, 'references.log'), 'utf8')).match(/first-direction\.png는 같은 동작에서 먼저 확정한 오른쪽/g)).toHaveLength(2)
+      expect((await readFile(join(dir, 'sample.png'))).length).toBeGreaterThan(100)
+      return
+    }
     // W148: the other directions wait to be taken, so they are taken from here, not drawn again.
     await expect(page.locator('.ws-todo')).toContainText('자세 → 그림 → 특징 확인 → 검토 → 확정')
     await page.getByRole('button', { name: '자세', exact: true }).first().click()
@@ -126,7 +160,7 @@ FAKE_PLAN='${answer}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
     await app.close()
     await fixture.dispose()
   }
-})
+}
 
 /** 「고른 컷만 다시 요청」 of the shown cut. */
 async function oneCut(page: Page): Promise<void> {
