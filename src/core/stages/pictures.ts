@@ -55,14 +55,14 @@ export async function frameChanges(asset: AssetHandle, base: PixelDocument | nul
   const cut = (source: PixelDocument | null, i: number) => source?.frames[i]
     ? renderFrame(source, asset, source.frames[i].id, PREVIEW_KINDS) : blankImage(1, 1)
   let changed = 0
-  let changedFrames = 0
+  const cuts: number[] = []
   for (let i = 0; i < count; i++) {
     const cells = changedCells(await cut(base, i), await cut(doc, i)).length
     if (!cells) continue
     changed += cells
-    changedFrames++
+    cuts.push(i + 1)
   }
-  return { changedCells: changed, changedFrames }
+  return { changedCells: changed, cuts }
 }
 
 /** The size of `sheetPreview(doc)`. */

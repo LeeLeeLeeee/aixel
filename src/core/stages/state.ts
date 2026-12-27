@@ -288,16 +288,26 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
       continue
     }
     const [before, after] = await Promise.all([readPinned(ctx.asset, used), readPinned(ctx.asset, latest)])
-    const compareFinish = ctx.id === PROP_FINISH_STAGE && used.stageId === PROP_LAYERS_STAGE
-    const [a, b] = await Promise.all([before, after].map(({ document }) => comparePicture(ctx.asset, document, compareFinish)))
     const times = (doc: PixelDocument): number[] => doc.frames.map(({ durationMs }) => durationMs)
     const frameTimes = { before: times(before.document), after: times(after.document) }
-    const resized = a.width !== b.width || a.height !== b.height
+    const change = { key: inputKey(used), stageId: used.stageId, used, latest,
+      ...(hashJson(frameTimes.before) === hashJson(frameTimes.after) ? {} : { frameTimes }) }
+    const resize = (a: { width: number; height: number }, b: { width: number; height: number }) =>
+      a.width === b.width && a.height === b.height ? null : { from: { width: a.width, height: a.height }, to: { width: b.width, height: b.height } }
+    if (FRAME_SHEET_STAGES.includes(used.stageId)) {
+      const resized = resize(before.document, after.document)
+      const difference = resized ? { resized }
+        : { frameDiff: { ...await frameChanges(ctx.asset, before.document, after.document), sheet: frameSheet(after.document) } }
+      changes.push({ ...change, changedCells: [], ...difference })
+      continue
+    }
+    const compareFinish = ctx.id === PROP_FINISH_STAGE && used.stageId === PROP_LAYERS_STAGE
+    const [a, b] = await Promise.all([before, after].map(({ document }) => comparePicture(ctx.asset, document, compareFinish)))
+    const resized = resize(a, b)
     const cells = resized ? [] : changedCells(a, b)
-    changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: cells,
+    changes.push({ ...change, changedCells: cells,
       ...(ctx.id === PROP_STATES_STAGE && !resized && !cells.length && { note: '그림은 같고 기준점이나 영역 같은 마무리 값만 바뀌었습니다' }),
-      ...(resized && { resized: { from: { width: a.width, height: a.height }, to: { width: b.width, height: b.height } } }),
-      ...(hashJson(frameTimes.before) === hashJson(frameTimes.after) ? {} : { frameTimes }),
+      ...(resized && { resized }),
       ...(compareFinish && { pictures: { used: pngUrl(encodePng(a)), latest: pngUrl(encodePng(b)) } }) })
   }
   return changes
@@ -1098,7 +1108,10 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     if (!ready || ctx.id === DESIGN) return { changedCells: 0 }
     const base = activeTaskBase ?? poseSource?.touch.document ?? (startedFrom && startedFrom.stageId !== DESIGN ? await pinnedDocument(startedFrom) : null)
     if (lostInput && !base) return { changedCells: 0 }
-    if (sheet) return frameChanges(ctx.asset, base, ready.document)
+    if (sheet) {
+      const { changedCells, cuts } = await frameChanges(ctx.asset, base, ready.document)
+      return { changedCells, changedFrames: cuts.length }
+    }
     const image = await body(ctx.asset, ready.document)
     const start = base ? await body(ctx.asset, base) : blankImage(image.width, image.height)
     return { changedCells: changedCells(start, image).length }

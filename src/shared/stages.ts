@@ -191,6 +191,8 @@ export interface UpstreamChange {
   latest: InputVersionRef
   /** Cells that differ between the two input versions (shown as orange squares). */
   changedCells: CellPoint[]
+  /** Effect sheets use one-based cut numbers and a total instead of sending every changed cell across IPC. */
+  frameDiff?: { cuts: number[]; changedCells: number; sheet: FrameSheet }
   /** Frame times (ms, in cut order) of the two input versions, when they differ: a new version may change only times. */
   frameTimes?: { before: number[]; after: number[] }
   /** M10f: said instead of the cell count, e.g. an 08's direction the new 07 no longer draws. */

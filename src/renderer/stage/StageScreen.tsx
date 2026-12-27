@@ -100,7 +100,7 @@ import { wordJosa } from '../../shared/korean'
 import {
   frameTimeChange, mapWords,
   brushCells, cellKey, elapsedText, firstTask, isEnded, paintWaitsFor, queueWaitText, redoBlock, redoTask, runFailureWords, scopeText, stageChip,
-  sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, taskReturnLabel, workerFor, workerLabel, workerScope, oldMotionsText, type RedoForm
+  sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, taskReturnLabel, upstreamCellCount, workerFor, workerLabel, workerScope, oldMotionsText, type RedoForm
 } from './words'
 import './stage.css'
 import { DesignWorkspace } from './tasks/DesignWorkspace'
@@ -1565,7 +1565,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       const used = c.pictures?.used ?? inputPreview(stages, stage.def.id, c.stageId, c.used.version)
       const fresh = c.pictures?.latest ?? inputPreview(stages, stage.def.id, c.stageId, c.latest.version)
       const name = p.labels.get(c.stageId) ?? c.stageId
-      const marks = c.changedCells.slice(0, 40).map((cell, i) => ({ key: `u${i}`, cell, label: null, strong: false }))
+      const frames = c.frameDiff
+      const marks = frames ? frames.cuts.flatMap((cut) => {
+        const { frameIds, width, height } = frames.sheet
+        if (cut > frameIds.length) return []
+        const cell = sheetCell(frames.sheet, frameIds[cut - 1], { x: 0, y: 0 })!
+        return [{ key: `cut${cut}`, cell, width, height, label: null, strong: false }]
+      }) : c.changedCells.slice(0, 40).map((cell, i) => ({ key: `u${i}`, cell, label: null, strong: false }))
       return pair({
         before: used, after: fresh, beforeLabel: `쓴 판 · ${name} ${c.used.version}판`,
         afterLabel: `새 판 · ${name} ${c.latest.version}판`, marks,
@@ -1633,10 +1639,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       const c = internalUpstream
       const name = p.labels.get(c.stageId) ?? c.stageId
       const times = frameTimeChange(c)
+      const cuts = c.frameDiff?.cuts ?? []
+      const changed = cuts.length ? ` · ${cuts.slice(0, 6).join('·')}컷${cuts.length > 6 ? ` 외 ${cuts.length - 6}컷` : ''}` : ''
       return traits.paint || scene
         ? `${name} ${c.used.version}판과 새 ${c.latest.version}판 비교`
         : c.note ?? (c.resized ? `${name} ${c.used.version}판과 ${c.latest.version}판은 크기가 다름(${c.resized.from.width}×${c.resized.from.height} → ${c.resized.to.width}×${c.resized.to.height})`
-          : `${name} ${c.used.version}판과 ${c.latest.version}판이 다른 칸 ${c.changedCells.length.toLocaleString()}개`) + (times ? ` · ${times}` : '')
+          : `${name} ${c.used.version}판과 ${c.latest.version}판이 다른 칸 ${upstreamCellCount(c)}개${changed}`) + (times ? ` · ${times}` : '')
     }
     if (stage.def.candidates && !reviewEdit) {
       const list = stage.design?.candidates ?? []
