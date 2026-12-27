@@ -6,6 +6,7 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import type { GameProfile } from '../../src/core/profile'
 import { listAssetIds } from '../../src/core/library'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
@@ -622,5 +623,65 @@ test('두 재질 자동 진행 · 시안은 요청할 때만 받고 마무리 �
       expect(await fixture.calls()).toHaveLength(2)
       await shot(page, 'pair-tiles')
     })
+  } finally { await fixture.dispose() }
+})
+
+test('W282 두 재질을 잇는 동안 칸 크기, 키, 시점과 화풍이 바뀌면 쓰는 항목만 확인한다', async () => {
+  const fixture = await lnFixture('W282 새 물길')
+  const { root } = fixture.library
+  const gameId = 'reed-port'
+  const profile: GameProfile = { schemaVersion: 1, gameId, name: '여울길', version: 2, view: 'top', camera: 'top-down',
+    tileSize: { width: 16, height: 16 }, referenceHeight: 24, palette: null, style: null, characters: [], items: [] }
+  const write = (patch: Partial<typeof profile>) =>
+    writeFile(join(root, 'profiles', gameId + '.json'), JSON.stringify({ ...profile, ...patch }))
+  try {
+    await mkdir(join(root, 'profiles'), { recursive: true })
+    await write({})
+    const { asset } = await createKindAsset({ root, name: '물가 이끼', request: '푸른 이끼', gameId, profileVersion: 2,
+      settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } },
+      coverPlan: { name: '이끼와 모래', request: '물가', gameId, profileVersion: 2, tileSize: 16, view: 'top-down',
+        layout: 16, journey: 'join-materials', join: { side: 'upper', other: '여울 모래' } } })
+    await confirmMaterial(asset, flat([83, 139, 77]))
+    await write({ version: 3, tileSize: { width: 32, height: 32 } })
+    await fixture.run(async (page) => {
+      await page.getByRole('button', { name: '물가 이끼', exact: true }).click()
+      await openStage(page, '마무리')
+      const next = page.getByRole('button', { name: '다음 재질 만들기' })
+      await next.click()
+      await expect(page.getByRole('dialog')).toContainText('16×16px → 32×32px')
+      await expect(page.getByText('새 값으로 이어 가기')).toHaveCount(0)
+      await shot(page, 'steps-size')
+      await page.getByRole('button', { name: '닫기', exact: true }).click()
+      await write({ version: 4, referenceHeight: 32 })
+      await next.click()
+      await expect(page.locator('body')).toContainText('여울 모래')
+      await expect(currentStage(page)).toHaveText('디자인')
+      await shot(page, 'steps-after')
+    }, 1280)
+    const assets = async () => Promise.all((await listAssetIds(fixture.library)).map(id => openAsset(fixture.library, id)))
+    const sand = (await assets()).find(a => a.meta.name === '여울 모래')!
+    expect(sand.meta.profile?.version).toBe(4)
+    expect((await readCoverPlan(sand))?.profileVersion).toBe(4)
+    await confirmMaterial(sand, flat([218, 191, 123]))
+    await write({ version: 5, view: 'side', camera: 'side', style: '물감', palette: ['#538b4d', '#dabf7b'] })
+    await fixture.run(async page => {
+      await page.getByRole('button', { name: '여울 모래', exact: true }).click()
+      await openStage(page, '마무리')
+      const next = page.getByRole('button', { name: '두 재질 합치기' })
+      await next.click()
+      const dialog = page.getByRole('dialog')
+      await expect(dialog).toContainText('탑다운 → 옆모습')
+      await expect(dialog).toContainText('물감')
+      await expect(dialog).toContainText('#dabf7b')
+      await shot(page, 'steps-change')
+      await dialog.getByText('취소').click()
+      expect(await readCoverPlan(sand)).toBeTruthy()
+      await next.click()
+      await dialog.getByText('새 값으로 이어 가기').click()
+      await expect(currentStage(page)).toHaveText('맵 칠하기')
+      await shot(page, 'steps-joined')
+    }, 1280)
+    const tiles = (await assets()).find(a => a.meta.kind === 'tileset')!
+    expect(await readTileRequest(tiles)).toMatchObject({ profile: { version: 5, style: '물감' }, settings: { tileset: { view: 'side' } } })
   } finally { await fixture.dispose() }
 })

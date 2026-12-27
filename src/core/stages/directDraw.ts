@@ -167,15 +167,28 @@ export function onGrey(image: Rgba): Rgba {
   return image
 }
 
-/** Another confirmed motion of the same direction drawn from the same 기준 그림 (걷기 first), its cuts in a row. */
-export async function otherMotion(asset: AssetHandle, stageId: string, settings: MotionSettings): Promise<{ name: string; picture: Buffer } | null> {
-  const same = (await findMotions(asset)).filter(({ stage, settings: other, latest }) =>
-    stage.stageId !== stageId && latest?.inputs[0] && other.dir === settings.dir && sameSource(latest.inputs[0], settings.source))
+/** Use confirmed cuts from another action in this direction and the first direction of this action. */
+export async function motionExamples(asset: AssetHandle, stageId: string, settings: MotionSettings) {
+  const motions = (await findMotions(asset)).filter(({ stage, latest }) => stage.stageId !== stageId && latest?.inputs[0])
+  const same = motions.filter(({ settings: other, latest }) =>
+    other.dir === settings.dir && sameSource(latest!.inputs[0], settings.source))
   const found = same.find(({ settings: { of, request } }) => walkName.test(of ?? request.name)) ?? same[0]
-  if (!found) return null
-  const { document } = found.latest!
-  const cuts = await Promise.all(document.frames.slice(0, 6).map(({ id }) => renderFrame(document, { blobs: asset.blobs }, id, PREVIEW_KINDS)))
-  return { name: found.settings.of ?? found.settings.request.name, picture: inRow(cuts, 2000) }
+  const pose = settings.aiPlan?.pose
+  const directions = motions.filter(({ settings: other, latest }) => pose && other.dir !== settings.dir &&
+    other.aiPlan?.pose?.motionId === pose.motionId && sameSource(latest!.inputs[0], other.source))
+  const ordered = await Promise.all(directions.map(async m => ({
+    ...m, first: (m.latest!.version === 1 ? m.latest! : await m.stage.readVersion(1)).committedAt
+  })))
+  const first = ordered.sort((a, b) => a.first.localeCompare(b.first))[0]
+  async function picture(motion: typeof motions[number]) {
+    const { document } = motion.latest!
+    const cuts = await Promise.all(document.frames.slice(0, 6).map(({ id }) => renderFrame(document, { blobs: asset.blobs }, id, PREVIEW_KINDS)))
+    return inRow(cuts, 2000)
+  }
+  return {
+    other: found && { name: found.settings.of ?? found.settings.request.name, picture: await picture(found) },
+    direction: first && { dir: first.settings.dir, picture: await picture(first) }
+  }
 }
 
 /** Pictures side by side without the empty canvas around them all, enlarged to about `wide` dots. */

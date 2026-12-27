@@ -421,14 +421,20 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   })
   const runOf = (d: PoseDirection) => runs.find(r => r.target.stageId === d.stageId && (!isEnded(r) || r.decision === 'waiting'))
   // The same directions `drawDirections` asks for: one being drawn or waiting to be taken is not asked again (W148).
-  const undrawn = directions.filter(d => !d.flip && d.drawable && !d.drawn && !runOf(d)).length
+  const pending = directions.filter(d => !d.flip && !d.kept && d.drawable && !d.drawn && !runOf(d))
+  const undrawn = pending.length
+  const drawOne = pending.find(d => d.dir === source.dir)
+  const hasPicture = directions.some(d => d.drawn)
+  const together = hasPicture || directions.some(runOf) ? `남은 ${undrawn}방향 그리기` : `${undrawn}방향 모두 그리기`
   const waitingStage = directions.find(d => !d.drawn && runOf(d)?.decision === 'waiting')?.stageId
   const drawnStage = whole ? source.stageId ?? directions[0].stageId : undefined
-  const draw = () => run(async () => {
+  const draw = (only?: PoseDirection) => run(async () => {
     const asset = { root, assetId }
     const data = await window.aixelMotions.pose(asset, { type: 'draw', id: view.id, hash: view.hash })
-    const stageId = data.directions.find(d => d.dir === source.dir)?.stageId ?? data.directions[0].stageId
-    onPolish(stageId!, await drawDirections(asset, data, worker))
+    const requested = only ? [only] : pending
+    const targets = data.directions.filter(d => requested.some(p => p.dir === d.dir))
+    const stageId = targets.find(d => d.dir === source.dir)?.stageId ?? targets[0]?.stageId ?? drawnStage
+    onPolish(stageId!, await drawDirections(asset, targets, worker))
     return data
   })
   const sendModel = () => {
@@ -484,9 +490,10 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
             </button>
             <span aria-hidden="true">→</span>
           </>}
-          <RunButton pick={pickAI} className={waitingStage || lack ? '' : 'primary'} label="자세 정하고 그리기" generations={undrawn}
-            note="「자세 잡기」와 컷 그리기에 씁니다."
-            disabled={busy || !!workerWhy || !seen} title={!seen ? '원래 속도로 한 주기를 재생하세요' : workerWhy ?? undefined} onClick={() => void draw()} />
+          <RunButton pick={pickAI} className={waitingStage || lack ? '' : 'primary'} label={drawOne ? `자세 정하고 그리기 · ${DIRECTION_WORDS[drawOne.dir]} 1방향` : together}
+            generations={drawOne ? 1 : undrawn} note="한 방향을 먼저 확정하면 나머지를 그릴 때 그 그림을 참고합니다."
+            disabled={busy || !!workerWhy || !seen} title={!seen ? '원래 속도로 한 주기를 재생하세요' : workerWhy ?? undefined} onClick={() => void draw(drawOne)} />
+          {drawOne && undrawn > 1 && <button type="button" disabled={busy || !!workerWhy || !seen} onClick={() => void draw()}>{together}</button>}
         </span>
           : waitingStage && confirmed ? null : <button className={waitingStage ? '' : 'primary'} disabled={busy || confirmed || !seen}
             title={!seen ? '원래 속도로 한 주기를 재생하세요' : undefined} onClick={() => void draw()}>{confirmed ? '자세 정함' : '바뀐 자세 정하기'}</button>}
@@ -503,10 +510,13 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
     </header>
     {lack && <p role="status" className="mp-lack">모형이나 무기가 캔버스 밖으로 나갑니다. 그리기 전에 넓혀 주세요. 발 위치는 그대로입니다.{' '}
       <button className="primary" disabled={busy} onClick={() => void request({ type: 'widen', id: view.id }, `캔버스 넓힘 · ${roomWords(lack)}`)}>캔버스 넓히기 · {roomWords(lack)}</button></p>}
-    {whole && undrawn > 0 && pickAI.fromAgy && <p role="status">{AGY_NO_MOTION} 이번에는 {RUN_TOOL_LABELS[pickAI.choice.tool]}({pickAI.choice.model ?? PIXELIZATION_MODELS[pickAI.choice.tool]})로 그립니다.</p>}
+    {whole && undrawn > 0 && (pickAI.fromAgy || hasPicture) && <p role="status">
+      {hasPicture && '먼저 확정한 방향의 그림을 참고합니다. 확정 전의 수정은 반영되지 않습니다. '}
+      {pickAI.fromAgy && <>{AGY_NO_MOTION} 이번에는 {RUN_TOOL_LABELS[pickAI.choice.tool]}({pickAI.choice.model ?? PIXELIZATION_MODELS[pickAI.choice.tool]})로 그립니다.</>}
+    </p>}
     <nav>
       {directions.map(d => <button key={d.dir} aria-pressed={dir === d.dir} onClick={() => choose(d.dir)}>
-        {DIRECTION_WORDS[d.dir]} · {d.flip ? `${DIRECTION_WORDS[d.flip]} 뒤집기` : d.kept ? '지금 그림 유지' : whole ? !d.drawable ? '방향 그림 없음' : d.registered ? '자세 끝' : '자세' : !d.ready ? '부위 판 없음' : d.registered ? '자세 끝' : '자세'}</button>)}
+        {DIRECTION_WORDS[d.dir]} · {d.flip ? `${DIRECTION_WORDS[d.flip]} 뒤집기` : d.kept ? '지금 그림 유지' : whole ? !d.drawable ? '방향 그림 없음' : d.drawn ? '그림 있음' : d.registered ? '자세 끝' : '자세' : !d.ready ? '부위 판 없음' : d.registered ? '자세 끝' : '자세'}</button>)}
       {!(whole ? source.drawable : source.ready) && <button disabled={busy} onClick={() => onDirection(source === directions[0])}>
         {source === directions[0] ? '부위 만들기' : '방향 만들기'}</button>}
       <button aria-pressed={parallel} onClick={() => compare(!parallel)}>방향 나란히</button>

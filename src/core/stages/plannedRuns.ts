@@ -38,7 +38,7 @@ import { DIRECTION_WORDS } from '../../shared/rig'
 import { isGait, isSideView } from './poseMotion'
 import { cutAreas, directPoseZoom, drawingHead, drawPoses, headTilt, limbDepthPairs, poseFrames, poseSheet, sheetZoom, type CutArea, type HiddenFar } from './poseSheet'
 import { fill, readWords } from './drawCode'
-import { AREA_SPARE, directRequest, feetRow, fileNames, measureDirect, otherMotion, placeDirect, readDirectHands, rotatedHead, wrongLines, type DirectCut, type DirectJob } from './directDraw'
+import { AREA_SPARE, directRequest, feetRow, fileNames, measureDirect, motionExamples, placeDirect, readDirectHands, rotatedHead, wrongLines, type DirectCut, type DirectJob } from './directDraw'
 import { runRecordPath, type RunRecord } from './planRecord'
 import { grown, roomOf, widened } from './planCanvas'
 import { referenceHead } from './referenceHead'
@@ -277,7 +277,8 @@ async function directCli(prepared: PlannedPrepared, pose: PlanPose, folder: stri
   { targets, neighbours, reason }: { targets: string[]; neighbours: string[]; reason: string }): Promise<PlannedCli> {
   const { settings, resourceRoot, asset } = prepared
   const { job, cuts, posed, shortFeet } = await directJob(prepared, pose, base)
-  const other = await otherMotion(asset, prepared.stage.stageId, settings)
+  const { other, direction } = await motionExamples(asset, prepared.stage.stageId, settings)
+  if (direction) await writeFile(join(folder, 'first-direction.png'), direction.picture)
   if (other) await writeFile(join(folder, 'other.png'), other.picture)
   const words = await readWords(resourceRoot, 'motion-direct.md')
   const { kind, ...told } = poseWords(prepared, pose, words, cuts, posed)
@@ -287,6 +288,7 @@ async function directCli(prepared: PlannedPrepared, pose: PlanPose, folder: stri
     motion: job.still ? fill(words['대기 움직임'], { still: words[job.still.picture ? '대기 그림' : '대기 첫 컷'], feet: String(feetRow(base)) }) : words[`${kind} 움직임`],
     poseGiven: words['인형'], poseRule: words['인형 따르기'],
     given: [
+      direction ? fill(words['첫 방향'], { direction: direction.dir ? DIRECTION_WORDS[direction.dir] : '기준 방향' }) : '',
       other ? fill(words['다른 동작'], { other: other.name }) : '',
       targets.length ? fill(words['지금 컷'], { targets: fileNames(targets) }) : '',
       neighbours.length ? fill(words['이웃 컷'], { neighbours: fileNames(neighbours) }) : ''

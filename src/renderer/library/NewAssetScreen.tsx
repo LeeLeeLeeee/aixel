@@ -1339,7 +1339,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         openPathEditor({
           use: 'effectShape', target: {
             kind: 'valueLayer', assetId: null, name: madeName,
-            newEffect: { gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion, palette: palette.ref, request: request.trim(), plannedAs, ...assetView }
+            newEffect: { profile: chosen ?? undefined, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion, palette: palette.ref, request: request.trim(), plannedAs, ...assetView }
           }
         })
       }}>선으로 모양 그리기</button>

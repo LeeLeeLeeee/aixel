@@ -999,7 +999,14 @@ async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>):
 
 export async function viewStage(ctx: StageContext, reading = false, poseKeptTouch?: InputRef): Promise<StageView> {
   const view = await viewUnheld(ctx, reading, poseKeptTouch)
-  if (ctx.asset.meta.kind === 'material') view.coverPlan = await readCoverPlan(ctx.asset)
+  if (ctx.asset.meta.kind === 'material') {
+    view.coverPlan = await readCoverPlan(ctx.asset)
+    const profile = (await readTileRequest(ctx.asset))?.profile
+    if (profile) {
+      const { view: side, camera, tileSize, palette, paletteRef, style, styleRef } = profile
+      view.materialProfile = { view: side, camera, tileSize, palette, paletteRef, style, styleRef }
+    }
+  }
   if (ctx.id === DESIGN && (ctx.asset.meta.kind === 'wall' || ctx.asset.meta.kind === 'door')) {
     const tile = await readTileRequest(ctx.asset)
     const candidates = await readCandidates(ctx.asset)

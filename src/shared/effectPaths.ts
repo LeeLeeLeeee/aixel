@@ -25,7 +25,7 @@ export interface PathListItem {
  */
 export type PathTarget =
   | { kind: 'valueLayer'; assetId: string; layerId?: string; name: string }
-  | { kind: 'valueLayer'; assetId: null; name: string; newEffect?: Pick<KindAssetRequest, 'gameId' | 'profileVersion' | 'palette' | 'request' | 'viewpoint' | 'plannedAs'> }
+  | { kind: 'valueLayer'; assetId: null; name: string; newEffect?: Pick<KindAssetRequest, 'gameId' | 'profileVersion' | 'palette' | 'request' | 'viewpoint' | 'plannedAs'> & { profile?: import('./stages').DrawingProfile } }
   | { kind: 'frameGuide'; assetId: string; name: string }
   | { kind: 'setTravel'; setId: string; name: string }
 

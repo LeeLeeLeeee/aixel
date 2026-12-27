@@ -1,3 +1,4 @@
+import { useProfileStep } from '../library/useProfileStep'
 /**
  * M33e 경로 그리기(설계 3-7절). 쓰임 셋(무기 끝 길, 투사체 길, 이펙트 모양), 그리는 법 셋(끌어서 그리기, 컷마다 찍기, 리그 무기 끝
  * 따라가기), 「이 경로 사용」 셋(베기 궤적, 밑그림, 날아감 길). 다른 화면에서 열면 머리에 「저장하고 ○○에 붙이기」가 있습니다.
@@ -633,12 +634,18 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
       setBusy(false)
     }
   }
+  const profileStep = useProfileStep(root)
   const attach = (to: PathTarget, next = work): void => {
     setBusy(true)
     setMessage('')
     void (async () => {
       const ref = await ensureSaved(next)
       if (!ref) return
+      if (to.kind === 'valueLayer' && to.assetId === null && to.newEffect) {
+        const update = await profileStep.review(to.newEffect, to.newEffect.profile)
+        if (!update) return
+        to = { ...to, newEffect: { ...to.newEffect, ...update } }
+      }
       let result: PathAttached
       if (to.kind === 'setTravel') {
         const r = await window.aixelEffectSets.setTravelPath(root, to.setId, ref)
@@ -674,6 +681,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
       { label: '라이브러리', onClick: close }, { label: '경로', onClick: close }, { label: name }
     ], root }}>
       <main className="page path-page">
+        {profileStep.dialog}
         <div className="path-bar">
           <button type="button" className="btn btn-sm" disabled={!history.past.length || busy} onClick={undo}>되돌리기</button>
           <button type="button" className="btn btn-sm" disabled={!history.future.length || busy} onClick={redo}>다시 하기</button>
