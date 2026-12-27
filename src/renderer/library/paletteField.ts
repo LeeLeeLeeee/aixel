@@ -2,6 +2,11 @@ import type { PaletteListItem, PaletteRef } from '../../shared/palettes'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import type { InputVersionRef, StageDefaults } from '../../shared/stages'
 
+export function paletteUseLabel(item: PaletteListItem): string {
+  if (!item.variantCount) return `쓰는 에셋 ${item.assetCount}`
+  return `연결 에셋 ${item.assetCount} · 색을 복사한 변형 ${item.variantCount}`
+}
+
 /** One choice of the new-asset form's 팔레트 box (M26 D1). */
 export interface PaletteOption {
   value: string
@@ -48,7 +53,7 @@ export function paletteOptions(profile: StageDefaults | null, palettes: PaletteL
   for (const p of palettes) {
     if (p === linked) continue
     const twins = same(p)
-    const label = twins.length > 1 ? `${named(p)} · ${p.colors.length}색 · 쓰는 에셋 ${p.assetCount}개 · 같은 이름 중 ${twins.indexOf(p) + 1}번째` : named(p)
+    const label = twins.length > 1 ? `${named(p)} · ${p.colors.length}색 · ${paletteUseLabel(p)}개 · 같은 이름 중 ${twins.indexOf(p) + 1}번째` : named(p)
     options.push({ value: `lib:${p.paletteId}`, label, ref: { paletteId: p.paletteId, version: p.version },
       colors: p.colors, note: null, short: `팔레트 ${label}`, uses: game === null ? 0 : p.gamesUsing?.[game] ?? 0 })
   }

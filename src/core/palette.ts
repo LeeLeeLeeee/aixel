@@ -6,6 +6,8 @@ import {
 } from '../shared/palettes'
 import { DIRECTIONS_STAGE } from '../shared/rig'
 import { configurationNumbers, configurationRoot, openAsset, type AssetHandle } from './asset'
+import { renderVariantArt } from './colorVariantArt'
+import { readColorVariant } from './colorVariantFiles'
 import { readJson, writeFileAtomic, writeJsonAtomic, type WriteHooks } from './fsx'
 import { asArray, asInt, asRecord, asString } from '../shared/json'
 import { libraryPaths, listAssetIds, listProfiles, type Library } from './library'
@@ -225,6 +227,12 @@ async function readPaletteUses(lib: Library): Promise<Map<string, PaletteUsage>>
   }
   for (const assetId of assetIds) {
     const asset = await openAsset(lib, assetId).catch(() => null)
+    const record = asset?.meta.variantOf ? await readColorVariant(asset).catch(() => null) : null
+    if (record?.palette && record.colors) {
+      const usage = usageFor(uses, record.palette.paletteId)
+      usage.variants ??= []
+      usage.variants.push({ assetId, name: asset?.meta.name ?? assetId, version: record.palette.version, colors: [...new Set(Object.values(record.colors))] })
+    }
     const folders = asset ? configurationNumbers(asset.meta).map(number => configurationRoot(asset, number)) : [libraryPaths.asset(lib.root, assetId)]
     const used = new Set<string>()
     for (const folder of folders) {
@@ -254,10 +262,10 @@ export async function listPalettes(lib: Library): Promise<{ palettes: PaletteLis
   if (!readable.length) return { palettes: [], unreadable: unreadable.sort() }
   const uses = await readPaletteUses(lib)
   const palettes = readable.map((palette) => {
-    const { assets, profiles } = usageFor(uses, palette.paletteId)
+    const { assets, profiles, variants } = usageFor(uses, palette.paletteId)
     const gamesUsing: Record<string, number> = {}
     for (const { gameId } of assets) if (gameId) gamesUsing[gameId] = (gamesUsing[gameId] ?? 0) + 1
-    return { ...palette, assetCount: assets.length, profiles, gamesUsing }
+    return { ...palette, assetCount: assets.length, ...(variants && { variantCount: variants.length }), profiles, gamesUsing }
   }).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
   return { palettes, unreadable: unreadable.sort() }
 }
@@ -331,6 +339,12 @@ export async function paletteUsage(lib: Library, id: string): Promise<PaletteCol
       }
     }
     for (const color of colors) colorAssetCounts[color] = (colorAssetCounts[color] ?? 0) + 1
+  }
+  // A replacement may be absent when every pixel kept its original color.
+  for (const variant of usage.variants ?? []) {
+    // One variant that cannot be drawn must not hide the use of the others: its recorded colors stay.
+    const art = await openAsset(lib, variant.assetId).then(renderVariantArt).catch(() => null)
+    if (art) variant.colors = variant.colors.filter(color => art.colors.has(color))
   }
   return { ...usage, colorAssetCounts }
 }

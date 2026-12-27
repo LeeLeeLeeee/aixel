@@ -1,10 +1,33 @@
 import type { ColorVariantEdits } from '../shared/colorVariant'
 import { applyVariantColors, rgbaColor } from '../shared/colorVariant'
 import type { AssetHandle } from './asset'
+import { renderPixelExport, selectExportPreview } from './exportBundle'
+import { kindExporter } from './kinds/export'
+import { readProfile } from './library'
+import { StageStore } from './stage'
+import { exportStageOf } from './stages/kinds'
 import type { BlobRef } from './blobs'
 import type { PixelDocument, RigPartLayer } from './methods/pixel/document'
 import { currentCutCleanup, cutCleanupSource } from './methods/pixel/render'
 import { decodePng, encodePng } from './png'
+
+export async function renderVariantArt(asset: AssetHandle) {
+  const stage = new StageStore<PixelDocument>(asset, await exportStageOf(asset))
+  const version = await stage.latestVersion()
+  if (!version) throw new Error('그림을 확정한 뒤 색 변형을 만들 수 있습니다.')
+  const profile = asset.meta.profile ? await readProfile(asset.lib, asset.meta.profile.gameId).catch(() => null) : null
+  const kind = kindExporter(asset, { exportGameId: profile?.gameId })
+  const selection = kind ? null : await selectExportPreview(asset, version)
+  const out = kind ? await kind(asset, version)
+    : await renderPixelExport(asset, selection!, { blobs: asset.blobs })
+  const colors = new Set<string>()
+  const pictures = out.files.filter(({ path }) => path.endsWith('.png')).map(({ path, bytes }) => {
+    const picture = decodePng(bytes)
+    for (let i = 0; i < picture.data.length; i += 4) if (picture.data[i + 3]) colors.add(rgbaColor(picture.data, i))
+    return { path, bytes, width: picture.width, height: picture.height }
+  })
+  return { version, profile, selection, out, colors, pictures }
+}
 
 /** Frame coordinates are relative to the document, before any cel offset. */
 export type KeptFrames = Map<string, Set<number>>
