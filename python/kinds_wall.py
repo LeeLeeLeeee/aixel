@@ -635,14 +635,14 @@ def box_bands(size, count):
     return rim, foot
 
 
-def box_guides(size, count, quarter=False):
+def box_guides(size, count, quarter=False, image=None):
     """Guide lines for 손질: where the rim ends and where the foot begins in every piece, as [x1, y1, x2, y2] between
     cell corners of the atlas."""
     from kinds_tileset import mask_spans
     lines = {}
     if quarter:
         import quarter_box_synthesis as q
-        labels, _ = q.masks(size, count)
+        labels, _ = q.masks(size, count, image)
         bands = ((labels == q.RIM) | (labels == q.LIP), labels == q.FOOT)
     else:
         bands = box_bands(size, count)
@@ -735,7 +735,7 @@ def quarter_checks(image, size, count, *, level="block", skips=None, material=No
     import box_wall
     import quarter_box_synthesis as q
     from stage import check
-    bands, joins = q.masks(size, count)
+    bands, joins = q.masks(size, count, image)
     rows = []
     lights = q.face_lights(image, bands, size, count)
     dark = (image[bands == q.FOOT, :3] @ box_wall.LUMA).max()
@@ -777,7 +777,7 @@ def box_alpha(image, settings, fits):
     if settings["view"] != "quarter" or not fits:
         return image[..., 3] != 255
     import quarter_box_synthesis as q
-    bands, _ = q.masks(settings["tileSize"], settings.get("variants", q.box.RULES["variants"]["max"]))
+    bands, _ = q.masks(settings["tileSize"], settings.get("variants", q.box.RULES["variants"]["max"]), image)
     return image[..., 3] != (bands > 0) * 255
 
 
@@ -850,7 +850,7 @@ def run_box(folder, settings, colors, args, review, skips):
         return unfit
 
     if args.get("guidesOnly"):
-        return [], {"guides": box_guides(size, count, quarter)}
+        return [], {"guides": box_guides(size, count, quarter, source)}
     if args.get("roomOnly"):
         if fits:
             samples()
