@@ -34,9 +34,10 @@ def elevation(role, size, low, u, v, *, stepped=False):
     height = high
     if low and role in RULES["transition"]:
         a, b = (u, v) if "top" in sides else (v, u)
-        if outer and not stepped:
-            # Finish the tall wall vertically. Only the last sample against the front wall is low.
-            height = np.where((b >= n - .25) & (a >= .25), front, high)
+        if not stepped:
+            # Keep the full tall strip at an inner turn. Only an outer tip needs a low contact sample.
+            front_part = ((b >= n - .25) & (a >= .25)) if outer else b < n - w
+            height = np.where(front_part, front, high)
             return np.where(inside, height, 0).astype(int)
         if outer:
             # The two contacts are perpendicular. Keep the first sample (.25) along each
@@ -106,10 +107,10 @@ def projection(role, size, low, *, stepped=False):
     return Projection(band, along, depth, gain, join)
 
 
-def layers(size, count, *, stepped=False):
+def layers(size, count, *, stepped=()):
     for bank, name in enumerate(RULES["banks"]):
         for col, role in enumerate(box.ROLES):
-            tile = projection(role, size, name == "low", stepped=stepped)
+            tile = projection(role, size, name == "low", stepped=role.startswith(stepped))
             for variant in range(count):
                 row = bank * count + variant
                 yield (slice(row * size * 2, (row + 1) * size * 2), slice(col * size, (col + 1) * size)), tile, variant
@@ -124,13 +125,14 @@ def _masks(size, count, stepped):
 
 
 def masks(size, count, image=None):
-    bands, joins = _masks(size, count, stepped=False)
-    # Earlier sheets have stepped outer corners. Accept them only if the entire old silhouette matches.
+    bands, joins = _masks(size, count, stepped=())
     if image is None or np.array_equal(image[..., 3], (bands > 0) * 255):
         return bands, joins
-    old_bands, old_joins = _masks(size, count, stepped=True)
-    if np.array_equal(image[..., 3], (old_bands > 0) * 255):
-        return old_bands, old_joins
+    # Earlier sheets stepped either the inner turns or both kinds. Match the entire silhouette.
+    for stepped in (("inner",), ("inner", "outer")):
+        old_bands, old_joins = _masks(size, count, stepped)
+        if np.array_equal(image[..., 3], (old_bands > 0) * 255):
+            return old_bands, old_joins
     return bands, joins
 
 
