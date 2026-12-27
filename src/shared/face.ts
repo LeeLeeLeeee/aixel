@@ -58,7 +58,7 @@ export const FACE_PART_LABELS: Record<FacePart, string> = {
 /** `pictures`: drawn cuts of one expression. `cuts`: cuts it plays, the reused ones too. `colors`: 평온 and every expression. */
 export const FACE_LIMITS = { pictures: 24, cuts: 48, ms: 40, colors: 48, name: 20, request: 200 } as const
 
-export const FACE_TIMINGS = ['smile', 'laugh', 'angry', 'sad', 'contempt'] as const
+export const FACE_TIMINGS = ['smile', 'laugh', 'angry', 'sad', 'contempt', 'surprise'] as const
 /** Whose timing an expression plays with. */
 export type FaceTiming = (typeof FACE_TIMINGS)[number]
 export const FACE_STARTERS: readonly { timing: FaceTiming; name: string; request: string }[] = [
@@ -68,6 +68,18 @@ export const FACE_STARTERS: readonly { timing: FaceTiming; name: string; request
   { timing: 'sad', name: '슬픔', request: '눈썹 안쪽이 올라가고 눈물이 고인 슬픈 얼굴' },
   { timing: 'contempt', name: '경멸', request: '눈을 반쯤 내리깔고 한쪽 입꼬리만 올린 깔보는 얼굴' }
 ]
+
+export const FACE_MOVES = [...FACE_STARTERS, { timing: 'surprise', name: '놀람' }] as const
+
+export function suggestedTiming(name: string): FaceTiming {
+  const word = name.trim()
+  if (/놀라|놀람|깜짝|당황|경악|충격/.test(word)) return 'surprise'
+  if (/폭소|빵 터|깔깔/.test(word)) return 'laugh'
+  if (/화남|화난|분노|짜증|성난/.test(word)) return 'angry'
+  if (/슬픔|슬픈|울음|눈물|우울/.test(word)) return 'sad'
+  if (/경멸|비웃|무시/.test(word)) return 'contempt'
+  return 'smile'
+}
 
 /** One cut as it plays. `same`: shows that drawn cut's picture again; a drawn cut has none. */
 export interface FaceCut { id: string; ms: number; same?: string }

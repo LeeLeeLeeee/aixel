@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { faceChoice, FACE_LIMITS, FACE_TIMINGS, type FaceValues } from '../../src/shared/face'
+import { faceChoice, FACE_LIMITS, FACE_TIMINGS, suggestedTiming, FACE_STARTERS, type FaceValues } from '../../src/shared/face'
 import { changedParts, earLength, earTip, faceArea, faceCurve, insetEar, swingEar, tiltHead } from '../../src/shared/faceShape'
 import { drawnCut, dropCut, earJump, EAR_STEP, faceMotion, moveEdge, splitCut, suddenTears } from '../../src/shared/faceTiming'
 import faces from '../fixtures/faces.json'
@@ -10,6 +10,15 @@ const { fox, witch } = faces as unknown as { fox: Record<'rest' | 'angry', FaceV
 const total = (cuts: { ms: number }[]): number => cuts.reduce((sum, { ms }) => sum + ms, 0)
 
 describe('W245 처음 박자', () => {
+  it('W271 이름에 맞는 박자를 권하고 놀람은 짧게 눈을 떴다가 정점에 머문다', () => {
+    for (const { name, timing } of FACE_STARTERS) expect(suggestedTiming(name)).toBe(timing)
+    expect(suggestedTiming('깜짝 놀람')).toBe('surprise')
+    expect(suggestedTiming('분노')).toBe('angry')
+    const { cuts, peak } = faceMotion(fox.rest, fox.angry, 'surprise', size)
+    const at = cuts.findIndex(cut => cut.id === peak)
+    expect(total(cuts.slice(0, at))).toBe(470)
+    expect(cuts[at].ms).toBe(640)
+  })
   const angry = faceMotion(fox.rest, fox.angry, 'angry', size)
   it('여우 화남은 4→5컷과 12→13컷에 사이 컷이 들어가고 2,000ms 그대로다', () => {
     const ids = angry.cuts.map(({ id }) => id)
@@ -22,7 +31,7 @@ describe('W245 처음 박자', () => {
     const shown = angry.cuts.map((cut) => angry.values[cut.same ?? cut.id])
     for (let i = 1; i < shown.length; i++) expect(earJump(shown[i - 1], shown[i])).toBeLessThan(EAR_STEP)
   })
-  it('다섯 박자가 모두 평온에서 시작해 평온으로 끝나고 한도 안에 든다', () => {
+  it('모든 박자가 모두 평온에서 시작해 평온으로 끝나고 한도 안에 든다', () => {
     for (const timing of FACE_TIMINGS) for (const { rest, peak } of [{ rest: fox.rest, peak: fox.angry }, { rest: witch.rest, peak: witch.laugh }]) {
       const made = faceMotion(rest, peak, timing, size), [first, last] = [made.cuts[0], made.cuts.at(-1)!]
       expect(made.values[first.id]).toBe(rest)
