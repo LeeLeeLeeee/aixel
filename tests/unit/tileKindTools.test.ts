@@ -197,12 +197,35 @@ describe.skipIf(!pythonPath)('재질 05 실행과 내보내기', () => {
   })
 })
 
+it.each([
+  ['벽돌', (x, y) => y === 4 || y === 10 || x === (y > 4 && y < 10 ? 9 : 5), true],
+  ['돌바닥', (x, y) => x >= 2 && x <= 12 && y >= 4 && y <= 10 && (y === 4 || y === 10 || x === 2 || x === 7 || x === 12), true],
+  ['나무판', (x, y) => x === 3 || x === 11, true],
+  ['흙', (x, y) => y === 6 && x >= 6 && x <= 8, false],
+  ['물', (x, y) => x >= 4 && x <= 10 && y === 5 + Math.floor(x / 2), false],
+  ['밤하늘', (x, y) => [105, 120, 121, 135, 136].includes(y * 16 + x), false]
+] as [string, (x: number, y: number) => boolean, boolean][])('%s 재질에서 이음이나 연속된 닫힌 무늬만 보호합니다', (_, line, protect) => {
+  const image = blankImage(16, 16)
+  const pins: number[] = []
+  for (let i = 0; i < 256; i++) {
+    const x = i % 16
+    const y = Math.floor(i / 16)
+    // T자와 모서리 꼭짓점은 양쪽이 밝은 줄이 아니어서 처음부터 후보에서 빠진다.
+    const joint = (line(x - 1, y) || line(x + 1, y)) && (line(x, y - 1) || line(x, y + 1))
+    if (line(x, y) && !(protect && joint)) pins.push(i)
+    setPixel(image, x, y, line(x, y) ? '#39476a' : '#414f73')
+  }
+  expect(tileMortarCells(material, image)).toEqual(protect ? pins : [])
+  const saved = tileEditableMask(material, image, undefined, pins)
+  for (const i of pins) expect(saved[i]).toBe(protect ? 0 : 1)
+})
+
 it('기존 재질의 줄눈을 첫 획에 고정하고 되돌리기와 다시 하기에 포함합니다', async () => {
   const lib = await tempLibrary()
   const { asset } = await createKindAsset({ root: lib.root, name: '줄눈 재질', request: '줄눈 재질', gameId: null, settings: material })
   const [light, dark] = ['#a0a0a0', '#606060']
   const image = blankImage(16, 16)
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, y === 8 && x >= 5 && x <= 7 ? dark : light)
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, y === 8 && x <= 7 ? dark : light)
   const doc = pixelDocument(16, 16, [light, dark], await asset.blobs.put(encodePng(image), 'png'))
   const cut = doc.frames[0].id
   const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '04-touch' }
@@ -211,7 +234,7 @@ it('기존 재질의 줄눈을 첫 획에 고정하고 되돌리기와 다시 �
   const edit = async (change: Parameters<typeof editTileWorkspace>[2]) =>
     editTileWorkspace(target, documentHash((await store.readDraft()).document), change)
   const paint = (x: number, y: number, color = dark) => edit({ kind: 'paint', cut, cells: [{ x, y, color }] })
-  const pinned = { [cut]: [8 * 16 + 5, 8 * 16 + 6, 8 * 16 + 7] }
+  const pinned = { [cut]: Array.from({ length: 8 }, (_, x) => 8 * 16 + x) }
   const original = state.viewStage
   const view = vi.spyOn(state, 'viewStage').mockImplementationOnce(async (...args) => {
     expect(existsSync(resolve(asset.dir, '.stage-graph-lock'))).toBe(false)
@@ -237,6 +260,16 @@ it('기존 재질의 줄눈을 첫 획에 고정하고 되돌리기와 다시 �
   expect(documentHash(after)).toBe(documentHash(before))
   expect(after.tileMortar).toEqual(pinned)
   expect(pixelAt(decodePng(await framePng(asset, after, cut)), 6, 8)).toBe(dark)
+  const repair = Buffer.from((await readTileWorkspace(target))?.cuts[0].protectedRepair ?? '', 'base64')
+  expect([...repair.keys()].filter((i) => repair[i])).toEqual(pinned[cut].slice(1))
+  const fix = (x: number) => edit({ kind: 'paint', cut, repairProtected: true, cells: [{ x, y: 8, color: light }] })
+  await expect(fix(0)).rejects.toThrow('줄눈')
+  await expect(fix(9)).rejects.toThrow('줄눈')
+  await fix(6)
+  expect(pixelAt(decodePng(await framePng(asset, (await store.readDraft()).document, cut)), 6, 8)).toBe(light)
+  await expect(paint(6, 8)).rejects.toThrow('보호 칸')
+  await edit({ kind: 'undo' })
+  expect(documentHash((await store.readDraft()).document)).toBe(documentHash(before))
 })
 
 it('W82 Tkind: 재질 마무리에 고른 변형의 복사본을 줄눈과 함께 끝에 더하고, 다섯 장에서 멈추고, 되돌립니다', async () => {

@@ -49,6 +49,13 @@ function editableOf(settings: TileKindSettings, doc: PixelDocument, cut: string,
   return tileEditableMask(settings, image, doc.finish?.kind === 'tileset' ? doc.finish.tiles.indexOf(cut) : undefined, doc.tileMortar?.[cut], repair)
 }
 
+// Only an explicit hand edit may change mortar. Keep seams and transparent outlines locked.
+function materialRepairMask(settings: TileKindSettings, image: Rgba, editable: Uint8Array) {
+  const inside = tileEditableMask(settings, image, undefined, [])
+  const mask = inside.map((cell, i) => editable[i] ? 0 : cell)
+  return mask.some(Boolean) ? mask : undefined
+}
+
 /** Find the automatic window on old documents that predate saving a moved rectangle. */
 function findCrop(image: Rgba, swatch: Rgba) {
   const best = { x: 0, y: 0, difference: image.width * image.height + 1 }
@@ -77,7 +84,8 @@ export async function tileWorkspaceView(ctx: Context, doc: PixelDocument, protec
     const base = protectedBase?.frames.some((frame) => frame.id === id) ? protectedBase : doc
     const source = base === doc ? image : decodePng(await framePng(ctx.asset, base, id))
     const mask = editableOf(settings, base, id, source, !!protectedBase)
-    const repair = settings.kind === 'wall' ? wallProtectedRepairMask(settings.wall, image, mask, checks, id, doc.palette) : undefined
+    const repair = settings.kind === 'wall' ? wallProtectedRepairMask(settings.wall, image, mask, checks, id, doc.palette)
+      : settings.kind === 'material' && !protectedBase ? materialRepairMask(settings, image, mask) : undefined
     const motif = ground.includes(id) ? roomMotif(image) : undefined
     return { id, ...(motif && { motif }), width: image.width, height: image.height, preview: pngUrl(pictures[index]), editable: Buffer.from(mask).toString('base64'),
       ...(repair && { protectedRepair: Buffer.from(repair).toString('base64') }) }
@@ -137,9 +145,11 @@ export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit:
   const mortar = savedMortar ?? (settings.kind === 'tileset' || settings.kind === 'door' || paintsEveryCell(settings) ? undefined : tileMortarCells(settings, base))
   const editable = tileEditableMask(settings, base, maskDoc.finish?.kind === 'tileset' ? maskDoc.finish.tiles.indexOf(edit.cut) : undefined, mortar, !!protectedBase)
   const repairProtected = edit.repairProtected === true
-  const repair = repairProtected && settings.kind === 'wall' && !edit.seam
-    ? wallProtectedRepairMask(settings.wall, image, editable, checks, edit.cut, doc.palette) : undefined
-  if (repairProtected && !repair) throw new Error('검사에 나온 보호 칸을 골라 주세요.')
+  const repair = !repairProtected || edit.seam ? undefined
+    : settings.kind === 'wall' ? wallProtectedRepairMask(settings.wall, image, editable, checks, edit.cut, doc.palette)
+      : settings.kind === 'material' && allowSeam && !protectedBase ? materialRepairMask(settings, image, editable) : undefined
+  const repairHint = settings.kind === 'material' ? '재질 안쪽의 줄눈을 골라 주세요.' : '검사에 나온 보호 칸을 골라 주세요.'
+  if (repairProtected && !repair) throw new Error(repairHint)
   const palette = new Set(doc.palette)
   const points = new Map(edit.cells.map(({ x, y, color }) => [y * width + x, color]))
   if (edit.seam && (!allowSeam || settings.kind !== 'material' || !['horizontal', 'vertical'].includes(edit.seam))) {
@@ -161,11 +171,12 @@ export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit:
       : edit.seam === 'vertical' && x > 0 && x < width - 1 && (y === 0 || y === height - 1)
         ? (height - 1 - y) * width + x : -1
     if (repair) {
-      if (!repair[i]) throw new Error('검사에 나온 보호 칸을 골라 주세요.')
+      if (!repair[i]) throw new Error(repairHint)
       cells.push({ x, y, before, after: repair[i] === 2 ? null : color })
       continue
     }
-    const allowed = seamMortar ? mate >= 0 && !seamMortar.has(i) && !seamMortar.has(mate) && points.get(mate) === color : editable[i]
+    if (seamMortar && (seamMortar.has(i) || seamMortar.has(mate))) throw new Error('이음새에 닿은 줄눈은 잠겨 있습니다. 줄눈 고치기로 안쪽만 칠하세요.')
+    const allowed = seamMortar ? mate >= 0 && points.get(mate) === color : editable[i]
     if (!allowed || (before === null && !(protectedBase && settings.kind === 'wall'))) throw new Error('보호 칸이나 투명 칸에는 칠할 수 없습니다.')
     if (before !== color) cells.push({ x, y, before, after: color })
   }
@@ -287,7 +298,9 @@ export async function editTileWorkspace(target: StageTarget, hash: string, edit:
         const before = draft.document.tileMortar ?? null
         changes.push({ type: 'value', path: ['tileMortar'], before, after: { ...before, [edit.cut]: newMortar } })
       }
-      const saved = await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: edit.repairProtected ? WALL_REPAIR_REASON : edit.seam ? '재질 이음새 쌍 손질' : '타일 픽셀 칠하기', changes })
+      const reason = edit.repairProtected ? (ctx.asset.meta.kind === 'material' ? '재질 줄눈 손질' : WALL_REPAIR_REASON)
+        : edit.seam ? '재질 이음새 쌍 손질' : '타일 픽셀 칠하기'
+      const saved = await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason, changes })
       return saved ? documentHash(saved.document) : hash
     }
     // The next stroke must start from our write, even if another window saves immediately after it.

@@ -71,6 +71,43 @@ function tileFaces(settings: MortarSettings, { width, height, data }: Rgba): (x:
   }
 }
 
+// A diagonal line separates two faces. Walk lines in eight directions, open spaces in four.
+// Use only the pinned coordinates so repainting nearby colours never moves the protection.
+function materialLines(width: number, height: number, pins: number[]): number[] {
+  if (!pins.length) return []
+  const dark = new Set(pins)
+  const group = new Uint32Array(width * height)
+  const enclosed = new Map<number, number>()
+  const reachesEdge = new Set<number>()
+  const diagonal = [...adjacent, [-1, -1], [-1, 1], [1, -1], [1, 1]]
+  for (let start = 0; start < group.length; start++) {
+    if (group[start]) continue
+    const line = dark.has(start)
+    const id = start + 1
+    group[start] = id
+    const queue = [start]
+    let edge = false
+    for (let head = 0; head < queue.length; head++) {
+      const x = queue[head] % width
+      const y = Math.floor(queue[head] / width)
+      if (!x || !y || x === width - 1 || y === height - 1) edge = true
+      for (const [dx, dy] of line ? diagonal : adjacent) {
+        if (x + dx < 0 || x + dx >= width || y + dy < 0 || y + dy >= height) continue
+        const next = queue[head] + dy * width + dx
+        if (group[next] || dark.has(next) !== line) continue
+        group[next] = id
+        queue.push(next)
+      }
+    }
+    if (line && edge) reachesEdge.add(id)
+    if (line || edge) continue
+    // The first cell of an enclosed area has an already labelled boundary just above it.
+    const boundary = group[start - width]
+    enclosed.set(boundary, (enclosed.get(boundary) ?? 0) + 1)
+  }
+  return pins.filter((i) => reachesEdge.has(group[i]) || (enclosed.get(group[i]) ?? 0) >= 2)
+}
+
 /** Pin dark ridges at least three cells long, including stepped strokes within a wall face. */
 export function tileMortarCells(settings: MortarSettings, picture: Rgba): number[] {
   if (paintsEveryCell(settings)) return []
@@ -102,7 +139,8 @@ export function tileMortarCells(settings: MortarSettings, picture: Rgba): number
       }
     }
   }
-  return [...cells].sort((a, b) => a - b)
+  const pins = [...cells].sort((a, b) => a - b)
+  return settings.kind === 'material' ? materialLines(width, height, pins) : pins
 }
 
 export function tileEditableMask(settings: TileKindSettings, picture: Rgba, cutIndex?: number, mortar?: number[], repair = false): Uint8Array {
@@ -125,7 +163,8 @@ export function tileEditableMask(settings: TileKindSettings, picture: Rgba, cutI
   const allowedFace = (x: number, y: number) => nominal
     ? x < 0 || y < 0 || x >= width || y >= height ? 0 : nominal[y * width + x]
     : at(x, y)
-  const protectedCells = new Set(mortar ?? tileMortarCells(settings, picture))
+  const pins = mortar && settings.kind === 'material' ? materialLines(width, height, mortar) : mortar
+  const protectedCells = new Set(pins ?? tileMortarCells(settings, picture))
   return Uint8Array.from({ length: width * height }, (_, i) => {
     const x = i % width
     const y = Math.floor(i / width)

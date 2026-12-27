@@ -461,7 +461,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     ...(work?.crop && !p.candidate ? [{ id: 'crop', label: '사각형 옮기기', icon: 'move' }] : []),
     ...(placements.length && !p.candidate ? [{ id: 'arrange', label: '칸 배치', icon: 'grid' }] : []),
     { id: 'paint', label: '픽셀 칠하기', icon: 'pencil' },
-    ...(cut?.protectedRepair ? [{ id: 'protected-repair', label: '보호 칸 고치기', icon: 'shield' }] : []),
+    ...(cut?.protectedRepair ? [{ id: 'protected-repair', label: p.kind === 'material' ? '줄눈 고치기' : '보호 칸 고치기', icon: 'shield' }] : []),
     ...(p.kind === 'material' && !p.candidate ? [{ id: 'horizontal', label: '가로 쌍 고치기', icon: 'side' }, { id: 'vertical', label: '세로 쌍 고치기', icon: 'stack' }] : []),
     ...(canRegion ? [{ id: 'region', label: 'AI 영역', icon: 'wand' }] : [])
   ] as { id: TileCanvasMode; label: string; icon: IconName }[]
@@ -700,7 +700,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           setPickedCheck(null)
           setLayout('room')
         }
-        if (id === 'protected-repair' && cut?.protectedRepair) {
+        if (id === 'protected-repair' && p.kind === 'wall' && cut?.protectedRepair) {
           setPickedCheck(null)
           setLayout('sheet')
           const first = atob(cut.protectedRepair).search(/[\x01\x02]/)
@@ -780,7 +780,14 @@ export function TileWorkspace(p: Props): React.JSX.Element {
             else pick(id)
           }}
           onPaint={(id, cells, seam) => void edit({ kind: 'paint', cut: id, cells, seam, ...(repairMode && { repairProtected: true }) })}
-          onProtected={() => setNote(repairMode ? '검사에 나온 보호 칸을 골라 주세요.' : '보호 칸이나 투명 칸에는 칠할 수 없습니다.')} />
+          onProtected={(blocked) => {
+            if (p.kind !== 'material') return setNote(repairMode ? '검사에 나온 보호 칸을 골라 주세요.' : '보호 칸이나 투명 칸에는 칠할 수 없습니다.')
+            if (p.candidate) return setNote('이음새와 줄눈은 결과를 받은 뒤 작업본에서 고치세요.')
+            if (blocked === 'edge') return setNote('반복 이음새입니다. 양끝은 가로 쌍, 위아래는 세로 쌍으로 고치세요. 모서리는 잠겨 있습니다.')
+            if (repairMode) return setNote('줄눈만 고칠 수 있습니다. 일반 칸은 픽셀 칠하기로 돌아가세요.')
+            if (blocked === 'mortar') return setNote('줄눈을 보호하고 있습니다. 왼쪽 방패 모양의 줄눈 고치기를 선택하세요.')
+            setNote('투명 칸이나 이음새 바깥은 칠할 수 없습니다.')
+          }} />
         : p.failed && failedEmpty ? <div className="tw-empty tw-failed" role="alert">
           {/* W82 Tkind (KindTileEmpty): the result's place as a dashed frame of the target size, and why the run stopped. */}
           {goal ? (() => {
@@ -870,7 +877,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     checkActions={p.onRecheck ? [{ id: 'recheck', label: '다시 검사', run: p.onRecheck, disabledWhy: locked ? '처리하는 중입니다' : null }] : undefined}
     undo={{ id: 'undo', label: '되돌리기', disabledWhy: !canEdit || !work?.undo || !!p.candidate ? '되돌릴 편집 없음' : null, run: () => void edit({ kind: 'undo' }) }}
     redo={{ id: 'redo', label: '다시 하기', disabledWhy: !canEdit || !work?.redo || !!p.candidate ? '다시 할 편집 없음' : null, run: () => void edit({ kind: 'redo' }) }}
-    note={note || (repairMode ? '조각 안은 칠하고, 밖은 지웁니다.' : '') || check?.text || wallFootBlock?.text || (boxWall && wallBlock ? `막힘 · ${wallBlock.label} ${wallBlock.amount} · ${wallBlock.text}` : '') || (!rebuildNote ? p.message : '') || (p.kind === 'material' && canEdit ? '이음새 잠김' : '')}
+    note={note || (repairMode ? (p.kind === 'material' ? '표시된 줄눈만 칠합니다. 마치면 픽셀 칠하기로 돌아가세요.' : '조각 안은 칠하고, 밖은 지웁니다.') : '') || check?.text || wallFootBlock?.text || (boxWall && wallBlock ? `막힘 · ${wallBlock.label} ${wallBlock.amount} · ${wallBlock.text}` : '') || (!rebuildNote ? p.message : '') || (p.kind === 'material' && canEdit ? '이음새 잠김' : '')}
     info={reading ? '' : failedEmpty && goal ? `목표 ${goal.width} × ${goal.height} px`
       : !hasPicture ? '' : `${width}×${height} · ${Number((shownScale ?? canvasScale).toFixed(2))}배${uses}${repeatCanvas ? ` · ${repeat} × ${repeat} 반복` : ''}`}>
     {showSettings ? <div className="tw-dialog-back"><section className="tw-dialog" role="dialog" aria-modal="true" aria-label="작업 값·실행">

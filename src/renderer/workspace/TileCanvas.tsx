@@ -6,6 +6,7 @@ import type { CellPoint, StageCheck } from '../../shared/stages'
 import type { BoxWallGuides } from '../../shared/tileKinds'
 import type { TileInk, TileWorkspaceCrop, TileWorkspaceCut, TileWorkspacePlacement } from '../../shared/tileWorkspace'
 
+type BlockedCell = 'mortar' | 'edge' | 'other'
 export type TileCanvasMode = 'paint' | 'protected-repair' | 'arrange' | 'region' | 'crop' | 'horizontal' | 'vertical' | 'view'
 export interface TileCanvasPart extends TileWorkspacePlacement {
   picture: TileWorkspaceCut
@@ -46,7 +47,7 @@ export function TileCanvas(p: {
   onPaint(cut: string, cells: TileInk[], seam?: 'horizontal' | 'vertical'): void
   onRegion(cut: string, cells: CellPoint[]): void
   onCrop(x: number, y: number): void
-  onProtected(): void
+  onProtected(blocked: BlockedCell): void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -65,7 +66,7 @@ export function TileCanvas(p: {
   const [revision, refresh] = useState(0)
   const [staged, setStaged] = useState<TileInk[]>([])
   const [moved, setMoved] = useState<CellPoint | null>(null)
-  const stroke = useRef<{ cut: string; cells: Map<number, TileInk>; last: CellPoint | null; part: number } | null>(null)
+  const stroke = useRef<{ cut: string; cells: Map<number, TileInk>; last: CellPoint | null; part: number; blocked?: BlockedCell } | null>(null)
   const cropDown = useRef<CellPoint | null>(null)
   const sources = [...new Set([p.background, ...p.parts.map(({ picture }) => picture.preview)].filter((src): src is string => !!src))]
   const sourceKey = sources.join('\n')
@@ -208,7 +209,6 @@ export function TileCanvas(p: {
     const flags = atob(p.mode === 'protected-repair' ? part.picture.protectedRepair ?? '' : part.picture.editable)
     const { width, height } = part.picture
     const color = p.color ?? '#ffae55'
-    let skipped = false
     const start = (current.part === index ? current.last : null) ?? local
     const length = Math.max(1, Math.abs(local.x - start.x), Math.abs(local.y - start.y))
     for (let t = 0; t <= length; t++) {
@@ -223,9 +223,11 @@ export function TileCanvas(p: {
         current.cells.set((height - 1 - y) * width + x, { x, y: height - 1 - y, color })
       } else if ((p.mode === 'paint' || p.mode === 'region' || p.mode === 'protected-repair') && flags.charCodeAt(i) > 0) {
         current.cells.set(i, { x, y, color })
-      } else skipped = true
+      } else {
+        current.blocked = (x === 0 || x === width - 1 || y === 0 || y === height - 1) ? 'edge'
+          : part.picture.protectedRepair && atob(part.picture.protectedRepair).charCodeAt(i) ? 'mortar' : 'other'
+      }
     }
-    if (skipped) p.onProtected()
     current.last = local
     current.part = index
     setStaged([...current.cells.values()])
@@ -291,6 +293,7 @@ export function TileCanvas(p: {
             if (p.mode === 'region') p.onRegion(current.cut, cells.map(({ x, y }) => ({ x, y })))
             else p.onPaint(current.cut, cells, p.mode === 'horizontal' || p.mode === 'vertical' ? p.mode : undefined)
           }
+          if (current.blocked) p.onProtected(current.blocked)
           setStaged([])
         }}
         onLostPointerCapture={() => {
