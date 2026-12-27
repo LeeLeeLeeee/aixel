@@ -12,7 +12,7 @@ import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
 import type { AssetGameInfo } from '../shared/api'
 import { copiedPerGame, ITEM_FINISH_STAGE, KIND_BUNDLE_FILES, PROP_FINISH_STAGE } from '../shared/kinds'
 import { confirmedItemAnimation } from './kinds/itemAnimation'
-import { propAnimationOf } from './kinds/propAnimation'
+import { confirmPendingProp, pendingPropAnimation, propAnimationOf } from './kinds/propAnimation'
 import { roomCompatibilityWarning } from '../shared/profileCompatibility'
 import { parseQuarterSides } from '../shared/quarterSides'
 import { NO_PROFILE_DEFAULTS } from '../shared/stages'
@@ -166,6 +166,7 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
     return marked === sent ? sent : null
   }
   if (meta.kind === 'prop') {
+    if (newest && await pendingPropAnimation(stage.asset)) return null
     const source = await new StageStore<PixelDocument>(stage.asset, PROP_FINISH_STAGE).latestVersion()
     const animation = source && await propAnimationOf(stage.asset, source)
     if (!animation) {
@@ -199,8 +200,12 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
-export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions' | 'allowOmittedPriorMotions'>): Promise<{ version: number; exportVersion: number; background?: boolean; olderSourceMotions?: string[] }> {
+export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions' | 'allowOmittedPriorMotions'> & { confirmProp?: (cuts: number) => Promise<boolean> }): Promise<{ version: number; exportVersion: number; background?: boolean; olderSourceMotions?: string[] }> {
   const first = await openAsset(lib, assetId)
+  const pending = options?.confirmProp && await pendingPropAnimation(first)
+  if (pending && options?.confirmProp && !await options.confirmProp(pending.count)) {
+    throw new Error('성공 연출을 확정하지 않았습니다. 작업본은 그대로 남아 있습니다.')
+  }
   return withStageLock(join(first.dir, '.stage-graph-lock'), async () => {
     const asset = await openAsset(lib, assetId)
     const stage = new StageStore(asset, await exportStageOf(asset))
@@ -209,6 +214,7 @@ export async function sendToGame(lib: Library, assetId: string, version: number,
     if (latest.version !== version) {
       throw new Error(`${EXPORT_PLAN_CHANGED}${latest.version}판이 확정됐습니다. 화면을 보고 다시 보내 주세요.`)
     }
+    if (pending) await confirmPendingProp(asset, pending.hash)
     if ((options?.expectedVersions === undefined && !await exportTargetId(asset, options?.exportGameId)) || asset.meta.method !== 'pixel' || asset.meta.kind !== 'character') {
       const sent = await bundleExportedAs(stage, version, true, options?.exportGameId)
       if (sent !== null) throw new Error(alreadySent(version, sent))

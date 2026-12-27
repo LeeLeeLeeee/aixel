@@ -12,7 +12,7 @@ import { versionRef } from '../../src/core/stages/state'
 import { button, lnFixture } from './w74LnFixture'
 import { openStage } from './w82Tabs'
 
-test('makes a prop from a confirmed item, draws its goal cuts and sends them', async ({}, testInfo) => {
+for (const pending of [false, true]) test(`makes a prop and sends goal cuts confirmed at ${pending ? 'send' : 'edit'}`, async ({}, testInfo) => {
   const fixture = await lnFixture('성공 연출 시험')
   try {
     const root = fixture.library.root
@@ -66,15 +66,30 @@ test('makes a prop from a confirmed item, draws its goal cuts and sends them', a
       const hit = await page.locator('.ed-hit').boundingBox()
       if (!hit) throw new Error('그림 캔버스를 찾을 수 없습니다.')
       await page.mouse.click(hit.x + hit.width * 16.5 / 32, hit.y + hit.height * 20.5 / 32)
-      await columns.first().locator('.wt-cut').click()
-      await button(page, '재생').click()
-      await expect(second).toHaveAttribute('aria-pressed', 'true')
-      await expect(button(page, '재생')).toBeVisible()
-      await page.screenshot({ path: testInfo.outputPath('goal-cuts.png') })
-      await confirm.click()
-      await expect(confirm).toBeDisabled()
+      if (pending) {
+        await app.evaluate(({ dialog }) => {
+          dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as typeof dialog.showMessageBox
+        })
+        await confirm.click()
+        await expect(confirm).toBeEnabled()
+      } else {
+        await columns.first().locator('.wt-cut').click()
+        await button(page, '재생').click()
+        await expect(second).toHaveAttribute('aria-pressed', 'true')
+        await expect(button(page, '재생')).toBeVisible()
+        await page.screenshot({ path: testInfo.outputPath('goal-cuts.png') })
+        await confirm.click()
+        await expect(confirm).toBeDisabled()
+      }
       await button(page, '마무리로 돌아가기').click()
       await button(page, '게임에 보내기').click()
+      if (pending) {
+        await expect(page.getByText(/성공 연출.*확정하지 않았/)).toBeVisible({ timeout: 5000 })
+        await app.evaluate(({ dialog }) => {
+          dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox
+        })
+        await button(page, '게임에 보내기').click()
+      }
       await expect(button(page, '보냄')).toBeVisible()
     })
 

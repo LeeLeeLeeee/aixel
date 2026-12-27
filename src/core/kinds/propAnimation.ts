@@ -8,7 +8,7 @@ import { finishImage } from '../methods/pixel/finishImage'
 import type { PixelDocument } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, encodePng, paste, type Rgba } from '../png'
-import { StageStore, type DraftFile, type InputRef, type VersionFile } from '../stage'
+import { documentHash, StageStore, type DraftFile, type InputRef, type VersionFile } from '../stage'
 import { readKindRequest } from '../stages/kinds'
 import { body, pixelDocument } from '../stages/pictures'
 import { readPinned, versionRef } from '../stages/state'
@@ -39,6 +39,31 @@ export async function onSamePicture(asset: AssetHandle, inputs: readonly InputRe
 export async function propAnimationOf(asset: AssetHandle, source: Version): Promise<{ version: Version; stale: boolean } | null> {
   const version = await new StageStore<PixelDocument>(asset, PROP_ANIMATION_STAGE).latestVersion()
   return version && version.document.frames.length > 1 ? { version, stale: !await onSamePicture(asset, version.inputs, source) } : null
+}
+
+/** Opening the editor alone leaves a single still cut. Only an actual change needs a decision. */
+export async function pendingPropAnimation(asset: AssetHandle) {
+  if (asset.meta.kind !== 'prop' || asset.meta.method !== 'pixel') return null
+  const stage = new StageStore<PixelDocument>(asset, PROP_ANIMATION_STAGE)
+  if (!await stage.hasDraft()) return null
+  const draft = await stage.readDraft()
+  const latest = await stage.latestVersion()
+  const count = draft.document.frames.length
+  if (count === 1 && (!latest || latest.document.frames.length === 1)) return null
+  const hash = documentHash(draft.document)
+  const source = await new StageStore<PixelDocument>(asset, PROP_FINISH_STAGE).latestVersion()
+  if (!source || (latest?.documentHash === hash && await onSamePicture(asset, latest.inputs, source))) return null
+  return { stage, source, draft, count, hash }
+}
+
+export async function confirmPendingProp(asset: AssetHandle, hash: string) {
+  const pending = await pendingPropAnimation(asset)
+  if (!pending || pending.hash !== hash || !await onSamePicture(asset, pending.draft.origin?.inputs, pending.source)) {
+    throw new Error('성공 연출이나 마무리 그림이 바뀌었습니다. 성공 연출을 다시 열어 주세요.')
+  }
+  const { stage, source, draft, count } = pending
+  if (draft.document.width * count > PROP_ANIMATION_MAX_SHEET) throw new Error(propAnimationTooWide(draft.document.width))
+  await stage.commitVersion('human', [versionRef(asset, source)], hash)
 }
 
 /** Why this prop has no 성공 연출, or null. */

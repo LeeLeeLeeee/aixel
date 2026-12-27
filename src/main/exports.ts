@@ -89,10 +89,22 @@ export function registerExportIpc(): void {
     await exportPixelPng(lib, target.assetId, path.filePath, { mode: 'merged', version })
     return { ok: true as const, saved: true }
   })
-  handleErrorIpc(EXPORT_IPC.send, '게임에 보내기', 'send-publish', async (_event, target: AssetTarget, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean): Promise<SendResult> => {
+  handleErrorIpc(EXPORT_IPC.send, '게임에 보내기', 'send-publish', async (event, target: AssetTarget, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean): Promise<SendResult> => {
     try {
       const sent = await sendToGame(await openLibrary(target.root), target.assetId, version, {
-        ...await getExportOptions(), exportGameId: gameId, expectedVersions, allowOmittedPriorMotions
+        ...await getExportOptions(), exportGameId: gameId, expectedVersions, allowOmittedPriorMotions,
+        confirmProp: async cuts => {
+          const win = BrowserWindow.fromWebContents(event.sender)
+          if (!win) throw new Error('창이 없습니다')
+          const remove = cuts === 1
+          const answer = await dialog.showMessageBox(win, {
+            type: 'question', defaultId: 0, cancelId: 1,
+            message: remove ? '성공 연출을 빼고 보낼까요?' : '성공 연출 ' + cuts + '컷을 확정하고 보낼까요?',
+            detail: '작업본의 변경이 아직 확정한 판에 들어가지 않았습니다. 그만두면 작업본은 그대로 남습니다.',
+            buttons: [remove ? '빼고 보내기' : '확정하고 보내기', '그만두기']
+          })
+          return answer.response === 0
+        }
       })
       return { ok: true, ...sent, message: sentText(sent) }
     } catch (error) {
