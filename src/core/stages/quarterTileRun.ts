@@ -62,7 +62,7 @@ Run ${commandText(command)}. Inspect view/parts.png and view/room.png. Correct v
   } }
 }
 
-async function quarterOutputs(prepared: PreparedStageRun, folder: string, settings: TilesetSettings) {
+export async function quarterOutputs(prepared: PreparedStageRun, folder: string, settings: TilesetSettings) {
   const { asset, baseDocument } = prepared
   if (!baseDocument) throw new Error('타일 제작 실행을 다시 열어 주세요.')
   const { width, height, palette } = baseDocument
@@ -71,7 +71,8 @@ async function quarterOutputs(prepared: PreparedStageRun, folder: string, settin
   const images = new Map<string, Rgba>()
   const problems: string[] = []
   const out = join(folder, 'out')
-  if (!(await lstat(out).catch(() => null))?.isDirectory()) {
+  const draft = prepared.task.kind === 'check'
+  if (!draft && !(await lstat(out).catch(() => null))?.isDirectory()) {
     return { images, problems: ['out 폴더에서 마름모 그림을 읽을 수 없습니다.'], notices: [] }
   }
   if (settings.lower.source === 'empty') images.set('mask-0', blankImage(width, height))
@@ -79,7 +80,7 @@ async function quarterOutputs(prepared: PreparedStageRun, folder: string, settin
     const name = quarterPartName(id)
     const file = join(out, `${id}.png`)
     let bytes: Buffer
-    if (selected.has(id)) {
+    if (!draft && selected.has(id)) {
       const info = await lstat(file).catch(() => null)
       if (!info?.isFile() || info.size > 1_000_000) {
         problems.push(`${name} · 결과 PNG를 읽을 수 없습니다.`)

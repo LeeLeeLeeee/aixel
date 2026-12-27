@@ -71,9 +71,10 @@ describe('W70b 리뷰 7: the eyedropper picks the colour seen', () => {
 
 describe('W70b 리뷰 4: 다시 검사 in the editor has work on the same terms as on the stage screen', () => {
   // Only the fields checksStale reads.
-  const stage = (extra: Record<string, unknown>): StageView => ({ checks: { checks: [{ amount: '3칸' }] }, kindPanel: null, ...extra }) as unknown as StageView
+  const stage = (extra: Record<string, unknown>): StageView => ({ def: { id: '05-tileset' }, checks: { checks: [{ amount: '3칸' }] }, kindPanel: null, ...extra }) as unknown as StageView
 
   it('is stale for a tileset judged before its 「이어 붙인 섬」 picture existed, though every row is current', () => {
+    expect(checksStale(stage({ def: { id: '05-material' }, kindPanel: { finish: { kind: 'tileset' }, review: [] } }))).toBe(false)
     expect(checksStale(stage({ kindPanel: { finish: { kind: 'tileset' }, review: [{ label: '타일' }] } }))).toBe(true)
     expect(checksStale(stage({ kindPanel: { finish: { kind: 'tileset' }, review: [{ label: '이어 붙인 섬' }] } }))).toBe(false)
   })

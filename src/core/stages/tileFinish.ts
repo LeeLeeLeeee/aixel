@@ -19,7 +19,10 @@ import { pixelDocument, reference } from './pictures'
 import { wallActorPng, wallFloor } from './wallRoom'
 import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
 import { assertStageInputs, tileMaterialPictures, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
-import { isBoxWall, tilesetTileSize, type TileKindSettings } from '../../shared/tileKinds'
+import { isBoxWall, MATERIAL_FINISH_STAGE, tilesetTileSize, type TileKindSettings } from '../../shared/tileKinds'
+import { quarterOutputs } from './quarterTileRun'
+import { tilePackChecks } from './tilePackRun'
+import { rigCheck } from './rigStages'
 import { TILE_PACK_BASES } from '../../shared/tilePack'
 
 async function tileCuts(prepared: PreparedStageRun, output: TileRunOutput, files: string[], width: number, height: number, palette: string[],
@@ -47,6 +50,15 @@ async function tileCuts(prepared: PreparedStageRun, output: TileRunOutput, files
 export async function runTileFinishing(prepared: PreparedStageRun, dir: string, options: PixelStageOptions): Promise<PixelStageResult> {
   const { asset, ctx } = prepared
   const settings = (await readTileRequest(asset))?.settings
+  if (ctx.id === MATERIAL_FINISH_STAGE && settings?.kind === 'tileset' && prepared.task.kind === 'check' &&
+      prepared.baseDocument?.finish?.kind === 'tileset') {
+    const document = prepared.baseDocument
+    const { problems, notices } = await quarterOutputs(prepared, dir, settings.tileset)
+    const checks = tilePackChecks(notices, document.frames[0].id)
+    if (problems.length) checks.unshift(rigCheck('tileFinish', false, problems.join('\n'), 'block'))
+    await saveChecks(prepared, options, { checks, proposals: [] })
+    return { document, checks, proposals: [] }
+  }
   const input = prepared.inputs.find(({ stageId }) => stageId === TOUCH)
   if (!settings || !input || !prepared.baseDocument) throw new Error('먼저 손질을 확정해 주세요.')
   const version = await readPinned(asset, input)
@@ -171,14 +183,20 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
   const checks = output.checks.map((row) => ({ ...row, frameId: row.frameId === 'f1' ? document.frames[0].id : row.frameId,
     ...(row.id === 'tileJoinDrift' && drift ? { picture: drift.blob.hash } : {}) }))
   const keptDraft = !check && settings.kind === 'material' && typeof found === 'number' && !document.finish
-  if (!options.tileRepair && (check || keptDraft)) await graphLock(asset, async () => {
+  const result = { document, checks, proposals: [], kind, keptDraft, skipped: output.skipped }
+  if (!options.tileRepair && (check || keptDraft)) await saveChecks(prepared, options, { checks, proposals: [], kind, skipped: output.skipped })
+  return result
+}
+
+async function saveChecks(prepared: PreparedStageRun, options: PixelStageOptions, artifacts: Parameters<typeof saveStageArtifacts>[2]) {
+  const { asset, ctx } = prepared
+  await graphLock(asset, async () => {
     options.signal?.throwIfAborted()
     await assertStageInputs(prepared)
     const current = await readDraft(ctx)
     if (!current || documentHash(current.document) !== documentHash(prepared.baseDocument!)) {
       throw new CheckSupersededError('검사하는 동안 작업본이 바뀌었습니다. 다시 실행해 주세요.')
     }
-    await saveStageArtifacts(ctx, current.document, { checks, proposals: [], kind, skipped: output.skipped })
+    await saveStageArtifacts(ctx, current.document, artifacts)
   })
-  return { document, checks, proposals: [], kind, keptDraft, skipped: output.skipped }
 }

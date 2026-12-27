@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { bodyPartNames, lookCheckText } from '../../shared/bodyWords'
+import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { cleanCellSpans, type OverlapCell, type RunChoice, type RunView } from '../../shared/runs'
 import type { CellPoint, StageTarget, StageView } from '../../shared/stages'
@@ -18,7 +19,7 @@ import { isEnded, sheetCell } from './words'
  */
 export function checksStale(stage: StageView): boolean {
   const panel = stage.kindPanel
-  const noIsland = panel?.finish?.kind === 'tileset' && !panel.review.some(({ label }) => label === '이어 붙인 섬')
+  const noIsland = panel?.finish?.kind === 'tileset' && stage.def.id === TILESET_FINISH_STAGE && !panel.review.some(({ label }) => label === '이어 붙인 섬')
   return noIsland || (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요'
     || ((panel?.copiedFrom || panel?.finish?.kind === 'poses' || (panel?.finish?.kind === 'item' && !!panel.finish.grip)) && c.id === 'finish-run' && !c.ok))
 }

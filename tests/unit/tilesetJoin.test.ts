@@ -300,6 +300,11 @@ describe('M54 두 재질로 타일셋', () => {
     expect(result.document.frames.map(({ id }) => id)).toEqual(ids)
     expect(result.document.finish).toMatchObject({ kind: 'tileset', tiles: quarterTiles(settings) })
     await saveTilePack(prepared, result, 'quarter-test', () => {})
+    const recheck = await prepareStageRun({ target: finish, worker: script, task: { kind: 'check', question: '다시 검사' },
+      seenDraftHash: documentHash(result.document) }, { pythonPath })
+    const checked = await runPixelStage(recheck, await tempDir())
+    expect(checked.document).toEqual(result.document)
+    expect(checked.checks).toEqual(result.checks)
     await confirmStage(finish, documentHash(result.document))
   }, 30_000)
 
