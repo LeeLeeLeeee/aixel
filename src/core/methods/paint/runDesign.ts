@@ -148,7 +148,7 @@ function widthFitHeight(source: PaintSize, size: PaintSize): number {
   return Math.max(1, Math.round(source.height * size.width / source.width))
 }
 
-function fitBackground(image: Rgba, size: PaintSize): Rgba {
+export function fitBackground(image: Rgba, size: PaintSize): Rgba {
   const height = widthFitHeight(image, size)
   if (height >= size.height) {
     return resize(image, size.width, height, false, { top: Math.floor((height - size.height) / 2), height: size.height })

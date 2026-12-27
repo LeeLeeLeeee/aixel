@@ -8,6 +8,8 @@ export type PaintEditorTarget = EditorTarget & { stageId: typeof PAINT_EDITOR_ST
 export interface PaintEditorView {
   name: string
   background?: true
+  pixel?: boolean
+  design?: boolean
   document: PaintDocument
   /** The grid of a multi-cut effect. */
   cuts: PaintCuts | null
@@ -16,7 +18,7 @@ export interface PaintEditorView {
   undoId: string | null
   redoId: string | null
   lastEdit: { reason: string; author: string } | null
-  checks: { text: string; marks: PaintRect[] }[]
+  checks: { id?: string; level?: string; text: string; marks: PaintRect[] }[]
 }
 
 export type PaintEditorAction =

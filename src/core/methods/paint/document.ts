@@ -53,6 +53,13 @@ export function parseTiles(value: unknown, canvas: PaintSize): PaintTile[] {
   return tileRows(value, canvas, (raw) => ({ png: pngRef(raw.png) }))
 }
 
+function speed(value: unknown, front: boolean): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < (front ? 1 : 0) || value > (front ? 2.5 : 1)) {
+    throw new Error('배경 겹의 빠르기를 확인해 주세요.')
+  }
+  return value
+}
+
 export function parseLayerSettings(value: unknown): PaintLayerSettings {
   const raw = asRecord(value, '레이어')
   const opacity = asInt(raw.opacity, '레이어 불투명도', 0)
@@ -60,7 +67,12 @@ export function parseLayerSettings(value: unknown): PaintLayerSettings {
   if (raw.blend !== 'normal') throw new Error('레이어 합성은 일반 모드만 쓸 수 있습니다.')
   const name = asString(raw.name, '레이어 이름')
   if (!name.trim()) throw new Error('레이어 이름을 적어 주세요.')
-  return { id: asString(raw.id, '레이어 ID'), name, opacity, visible: asBool(raw.visible, '레이어 보임'), blend: 'normal' }
+  const layer: PaintLayerSettings = { id: asString(raw.id, '레이어 ID'), name, opacity, visible: asBool(raw.visible, '레이어 보임'), blend: 'normal' }
+  if (raw.depth === undefined) return layer
+  const depth = asRecord(raw.depth, '겹')
+  const front = asBool(depth.front, '주인공 앞')
+  return { ...layer, depth: { front, speed: speed(depth.speed, front), repeat: asBool(depth.repeat, '옆으로 잇기') },
+    initialSpeed: speed(raw.initialSpeed ?? depth.speed, front) }
 }
 
 export function parseLayer(value: unknown, canvas: PaintSize): PaintLayer {
@@ -110,7 +122,7 @@ export function parsePaintLayout(value: unknown): PaintLayout | null {
 
 export function parsePaintDocument(value: unknown): PaintDocument {
   const raw = asRecord(value, '2D 그림 문서')
-  if (raw.schemaVersion !== 1) throw new Error(`2D 그림 문서의 형식 판 ${String(raw.schemaVersion)}을 읽을 수 없습니다.`)
+  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2) throw new Error(`2D 그림 문서의 형식 판 ${String(raw.schemaVersion)}을 읽을 수 없습니다.`)
   const size = asRecord(raw.canvas, '캔버스')
   const canvas = { width: asInt(size.width, '캔버스 너비', 1), height: asInt(size.height, '캔버스 높이', 1) }
   if (canvas.width > PAINT_MAX_CANVAS || canvas.height > PAINT_MAX_CANVAS) throw new Error('캔버스는 가로와 세로가 1–4096px이어야 합니다.')
@@ -118,9 +130,26 @@ export function parsePaintDocument(value: unknown): PaintDocument {
   if (!rows.length || rows.length > PAINT_MAX_LAYERS) throw new Error('레이어는 1–16개여야 합니다.')
   const layers = rows.map((layer) => parseLayer(layer, canvas))
   if (new Set(layers.map(({ id }) => id)).size !== layers.length) throw new Error('레이어 ID가 겹칩니다.')
+  if (raw.schemaVersion === 2) {
+    const back = layers.filter((layer) => !layer.depth?.front).length
+    if (back < 1 || back > 4 || layers.length < 2 || layers.length - back > 1 || !layers[0].depth?.repeat ||
+        layers.some((layer, i) => !layer.depth || layer.depth.front !== (i >= back) || !/^[a-z][a-z0-9_-]{0,47}$/.test(layer.id) ||
+          !layer.visible || layer.opacity !== 255)) throw new Error('배경 겹은 뒤 1~4장과 앞 1장까지, 뒤에서 앞으로 놓아 주세요.')
+  } else if (layers.some((layer) => layer.depth) || raw.source) throw new Error('배경 겹은 2판으로 저장해 주세요.')
+  const exposed = raw.exposed === undefined ? null : asRecord(raw.exposed, '드러난 빈자리')
+  const masks = exposed && Object.entries(exposed).map(([id, tiles]) => {
+    if (!layers.some(layer => layer.id === id && layer.depth && !layer.depth.repeat && !layer.depth.front)) throw new Error('빈자리를 채울 겹이 없습니다.')
+    return [id, parseTiles(tiles, canvas)]
+  })
+  const source = raw.source === undefined ? null : asRecord(raw.source, '나누기 원본')
+  const width = source && asInt(source.width, '원본 너비', 1)
+  if (width && width > canvas.width) throw new Error('원본이 배경보다 큽니다.')
   const selection = raw.selection === null ? null : parseTiles(raw.selection, canvas)
   return {
-    schemaVersion: 1, canvas, layers, selection,
+    schemaVersion: raw.schemaVersion, canvas, layers, selection,
+    ...(raw.pixel === true ? { pixel: true } : {}),
+    ...(masks ? { exposed: Object.fromEntries(masks) } : {}),
+    ...(source && width ? { source: { width, precise: asBool(source.precise, '도트 보존'), tiles: parseTiles(source.tiles, { width, height: canvas.height }) } } : {}),
     redrawMask: parseRedrawMask(raw.redrawMask, { canvas, layers }), layout: parsePaintLayout(raw.layout),
     ...(raw.clipped === undefined ? {} : { clipped: asArray(raw.clipped, '잘린 영역').map((rect) => parseRect(rect, '잘린 영역')) })
   }

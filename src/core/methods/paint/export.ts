@@ -1,6 +1,7 @@
 import type { AssetOutput } from '../../../shared/assetInputs'
 import { KIND_BUNDLE_FILES, type EffectJson, type ItemJson, type PropJson } from '../../../shared/kinds'
 import { BACKGROUND_PAINT_STAGE, paintCutRect, paintCuts, type PaintDocument, type PaintSettings } from '../../../shared/paint'
+import { sha256 } from '../../hash'
 import { propExitFields } from '../../kinds/propCanvas'
 import type { MethodContext, MethodExport } from '../../method'
 import { blankImage, encodePng, type Rgba } from '../../png'
@@ -17,7 +18,8 @@ async function finished(doc: PaintDocument, ctx: MethodContext) {
   const checks = await checkPaintDocument(doc, ctx.blobs, { stageId, settings })
   const blocker = checks.find(({ level }) => level === 'block')
   if (blocker) throw new Error(blocker.text)
-  const image = await compositePaint(doc, ctx.blobs)
+  const image = await compositePaint(doc.schemaVersion === 2
+    ? { ...doc, layers: doc.layers.filter(layer => !layer.depth?.front) } : doc, ctx.blobs)
   const cuts = paintCuts(settings)
   return { settings, profile, frames: cuts ? Array.from({ length: cuts.count }, (_, i) => crop(image, paintCutRect(doc.canvas, cuts, i))) : [image] }
 }
@@ -65,10 +67,21 @@ export async function exportPaintFiles(doc: PaintDocument, ctx: MethodContext): 
     { path: kind.png, bytes: png },
     { path: kind.path, bytes: Buffer.from(JSON.stringify(kind.json, null, 2) + '\n') }
   ] : [{ path: 'background.png', bytes: png }]
+  const layers = []
+  if (settings.kind === 'background' && doc.schemaVersion === 2) {
+    for (const layer of doc.layers) {
+      const { id, name } = layer
+      const { speed, front, repeat } = layer.depth!
+      const file = `layer-${id}.png`
+      const bytes = encodePng(await compositePaint({ ...doc, layers: [layer] }, ctx.blobs))
+      files.push({ path: file, bytes })
+      layers.push({ id, name, file, sha256: sha256(bytes), speed, ...(repeat && { repeat: 'x' }), ...(front && { front }) })
+    }
+  }
   return {
     bundleVersion: 2,
     // W175: Workbench places it at 1× in any room.
-    assetJson: { version: 1, kind: settings.kind, ...(settings.kind === 'background' && settings.background.pixel && { pixel: true }) },
+    assetJson: { version: 1, kind: settings.kind, ...(layers.length && { layers }), ...(settings.kind === 'background' && (settings.background.pixel || doc.pixel) && { pixel: true }) },
     files,
     rig: { body: null, weaponPart: false, hasPartRig: false },
     motions: []

@@ -1,3 +1,4 @@
+import type { PaintDocument } from '../../shared/paint'
 import type { StageCheck, StageDef, StageView, UpstreamChoice } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import { offRowsFor, offRowsOf, readCheckSettings } from '../checkSettings'
@@ -109,7 +110,7 @@ export async function viewMethodStage(asset: AssetHandle, def: StageDef): Promis
         ...(version.checksOff ? { checksOff: offRowsOf(version.checksOff) } : {}), preview: await picture(version.document)
       }
     })),
-    draft: draft && hash ? { documentHash: hash, matchesLatest: !changed, startedFrom: draft.origin?.startedFrom ?? null, changedCells: 0, preview: await picture(draft.document) } : null,
+    draft: draft && hash ? { documentHash: hash, ...(asset.meta.kind === 'background' && (draft.document as PaintDocument).schemaVersion === 2 ? { layered: true as const } : {}), matchesLatest: !changed, startedFrom: draft.origin?.startedFrom ?? null, changedCells: 0, preview: await picture(draft.document) } : null,
     upstream, design: candidates && {
       candidates, pickedId,
       confirmed: versions.flatMap(({ version, candidateId }) => candidateId ? [{ version, candidateId }] : [])

@@ -10,7 +10,13 @@ const dimension = z.number().int().min(1).max(PAINT_MAX_CANVAS)
 export const feather = z.number().int().min(0).max(32)
 export const designCount = z.number().int().min(1).max(8)
 
+export const depthTask = z.object({
+  kind: z.literal('paint-depth'), action: z.enum(['draw', 'split', 'redraw', 'fill', 'dots']),
+  id: z.string().min(1).optional(), reason: z.string().trim().max(300).optional()
+}).strict()
+
 const scope = z.discriminatedUnion('kind', [
+  depthTask,
   z.object({ kind: z.literal('paint-design'), count: designCount, fromCandidate: z.string().nullable(), reason: z.string().nullable(), pixel: z.literal(true).optional() }),
   z.object({ kind: z.literal('paint-review') }),
   z.object({

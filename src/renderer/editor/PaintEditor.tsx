@@ -33,6 +33,8 @@ const TOOL_ICONS: Record<Tool, IconName> = {
 }
 const INITIAL: TransformValues = { dx: 0, dy: 0, degrees: 0, scale: 1 }
 const CHANGED_DRAFT = '그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.'
+import { BackgroundLayers } from './BackgroundLayers'
+
 const BACKGROUND_STAGE = '03-remove-background'
 
 type Gesture =
@@ -46,7 +48,7 @@ type DraftEditorProps = Omit<MethodEditorProps, 'target'> & { target: PaintEdito
 
 async function load(target: PaintEditorTarget, view: PaintEditorView, prior: TileImages): Promise<Loaded> {
   const doc = view.document
-  const hashes = [...new Set([...doc.layers.flatMap((layer) => layer.tiles), ...(doc.selection ?? []), ...(doc.redrawMask?.tiles ?? [])].map((tile) => tile.png.hash))]
+  const hashes = [...new Set([...doc.layers.flatMap((layer) => layer.tiles), ...(doc.source?.tiles ?? []), ...(doc.selection ?? []), ...(doc.redrawMask?.tiles ?? [])].map((tile) => tile.png.hash))]
   const images = new Map<string, ImageBitmap>()
   const missing = hashes.filter((hash) => {
     const bitmap = prior.get(hash)
@@ -117,6 +119,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
   const [values, setValues] = useState(INITIAL)
   const [transformLimit, setTransformLimit] = useState<string | null>(null)
   const [selectionPreview, setSelectionPreview] = useState<HTMLCanvasElement | null>(null)
+  const [manual, setManual] = useState(false)
   const [seam, setSeam] = useState(false)
   const seamPicture = useRef<HTMLCanvasElement>(null)
   const [compare, setCompare] = useState(false)
@@ -781,7 +784,13 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
       {redrawPanel}
     </section>
   )
-  if (workScreen) return <div className="f3-paint" onKeyDown={key}>
+  if (loaded && view?.background && (!manual || view.document.schemaVersion === 2)) {
+    return <BackgroundLayers key={view.document.schemaVersion} target={target} view={view} images={loaded.images} run={run} busy={busy}
+      message={error} why={confirmWhy} confirm={() => void confirm()} back={onBack} stage={onStage ?? onBack}
+      history={history} paint={() => setManual(true)} perform={perform} refresh={publish}
+      edit={changes => perform(() => edit('겹 빠르기', view, changes))} />
+  }
+  if (workScreen) return <div className="f3-paint"  onKeyDown={key}>
     <StageWorkspace root={target.root}
       crumbs={[{ label: '라이브러리', onClick: onBack }, { label: view?.name ?? '2D 그림', onClick: onStage ?? undefined }]}
       task={view?.background ? '배경 그림' : '2D 그림 다듬기'} tasks={stageTasks}
@@ -792,6 +801,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
           disabledWhy: goToBackground ? backgroundWhy : confirmWhy,
           run: goToBackground ?? (() => void confirm()) }}
       bar={<>
+        {view?.background && <button className="ws-btn" onClick={() => setManual(false)}>겹으로 나누기</button>}
         {onStage && <button className="ws-btn" type="button" onClick={onStage}>단계 화면으로</button>}
         {!comparingRun && <>
           <label className="pe-work-field">붓 크기

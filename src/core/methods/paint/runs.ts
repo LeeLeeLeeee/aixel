@@ -11,10 +11,14 @@ import { drawBackground, readBackground } from './pixelBackground'
 import { designInputs, drawsDots, publishDesign } from './runDesign'
 import { fixMask, generatorInput, scopedLayer } from './runMask'
 import { crop, GENERATOR_SIZE, tileCrop } from './runPixels'
-import { designCount, feather, readScope } from './runScope'
+import { documentHash } from '../../stage'
+import { pngUrl } from '../../stages/pictures'
+import { completeDepth, prepareDepth } from './depthRun'
+import { depthTask, designCount, feather, readScope } from './runScope'
 import { applyMasked, maskedReceipt, paintApplyMasked, paintRead, readPaintRun } from './runTools'
 
 const payload = z.discriminatedUnion('kind', [
+  depthTask,
   z.object({ kind: z.literal('paint-design'), count: designCount.default(3), fromCandidate: z.string().min(1).optional(), reason: z.string().trim().min(1).optional() }).strict(),
   z.object({ kind: z.literal('paint-review'), question: z.string().trim().min(1).optional() }).strict(),
   z.object({ kind: z.literal('paint-masked'), reason: z.string().trim().min(1), featherPx: feather.default(0) }).strict()
@@ -48,6 +52,15 @@ export const paintRuns: MethodRuns<PaintDocument> = {
       return { scope, permission: 'read', review: true, ...await generation(ctx, scope.count, images, prompt) }
     }
     if (!doc) throw new Error('실행할 2D 작업본이 없습니다.')
+    if (args.kind === 'paint-depth') {
+      if (ctx.stage?.asset.meta.kind !== 'background' || !doc ||
+          (ctx.stage.id !== '02-refine' && !(ctx.stage.id === '01-design' && ['draw', 'split'].includes(args.action)))) {
+        throw new Error('배경 그림에서 실행해 주세요.')
+      }
+      const one = args.action === 'redraw' || args.action === 'fill'
+      if (one !== (doc.schemaVersion === 2) || (one && !doc.layers.some(l => l.id === args.id))) throw new Error('다시 그릴 겹을 골라 주세요.')
+      return { scope: args, permission: 'edit', direct: true, prompt: '' }
+    }
     if (args.kind === 'paint-review') {
       return { scope: { kind: args.kind }, permission: 'read', review: true, prompt: args.question ?? 'paint_read로 합성 그림을 보고 수정할 곳을 알려 주세요.' }
     }
@@ -79,16 +92,18 @@ export const paintRuns: MethodRuns<PaintDocument> = {
   },
   tools(value) {
     const scope = readScope(value)
-    if (scope.kind === 'paint-design') return []
+    if (scope.kind === 'paint-design' || scope.kind === 'paint-depth') return []
     return scope.kind === 'paint-masked' ? [paintRead, paintApplyMasked] : [paintRead]
   },
   direct(ctx) {
     const scope = readScope(ctx.scope)
+    if (scope.kind === 'paint-depth') return prepareDepth(ctx, scope)
     if (scope.kind !== 'paint-design' || !scope.pixel) throw new Error('도트로 그리는 실행이 아닙니다.')
     return drawBackground(ctx, scope)
   },
   async complete(ctx) {
     const scope = readScope(ctx.scope)
+    if (scope.kind === 'paint-depth') return completeDepth(ctx, scope)
     if (scope.kind === 'paint-design') {
       const warnings = scope.pixel ? await readBackground(ctx) : []
       return { candidateIds: await publishDesign(ctx, scope), message: warnings.join('\n') || undefined }
@@ -103,6 +118,15 @@ export const paintRuns: MethodRuns<PaintDocument> = {
     const applied = await applyMasked(ctx.tool, { baseHash: result.baseHash, before: result.before, reason: scope.reason })
     return { detail: applied.alignmentWarning }
   },
-  compare: comparePaintRun,
-  take: takePaintRun
+  async compare(base, ai, mine, ctx) {
+    if (readScope(ctx.scope).kind !== 'paint-depth') return comparePaintRun(base, ai, mine, ctx)
+    const picture = async (doc: PaintDocument) => pngUrl(encodePng(await compositePaint(doc, ctx.blobs)))
+    return { summary: { beforePreview: await picture(mine), afterPreview: await picture(ai) }, detail: { kind: 'paint-depth' } }
+  },
+  async take(base, ai, mine, detail, ctx) {
+    if (readScope(ctx.scope).kind !== 'paint-depth') return takePaintRun(base, ai, mine, detail, ctx)
+    if (ctx.blockedWhy) throw new Error(ctx.blockedWhy)
+    if (documentHash(base) !== documentHash(mine)) throw new Error('실행 뒤에 배경이 바뀌었습니다. 다시 실행해 주세요.')
+    return [{ type: 'paint-background', before: mine, after: ai }]
+  }
 }

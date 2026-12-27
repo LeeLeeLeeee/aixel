@@ -117,6 +117,7 @@ export interface StageSituation {
   run: RunView | null
   going: boolean
   waiting: boolean
+  reviewEdit: boolean
   scriptWaiting: boolean
   /** The newest run, when it failed or was canceled and nothing newer is going. */
   stopped: RunView | null
@@ -141,6 +142,16 @@ export interface StageSituation {
   laterConfirmed: string[]
 }
 
+export function reviewsDraft(candidates: boolean | undefined, task: RunView['task']): boolean {
+  return !candidates || isDepthRun(task)
+}
+
+export function isDepthRun(task: RunView['task']): boolean {
+  if (task.kind !== 'method') return false
+  const { payload } = task
+  return typeof payload === 'object' && payload !== null && 'kind' in payload && payload.kind === 'paint-depth'
+}
+
 export function stageSituation(stage: StageView, graph: StageGraph, stages: StageView[], runs: RunView[], labels: Map<string, string>, todoRunId?: string): StageSituation {
   const traits = stageTraits(graph, stage.def)
   const batch = stage.def.candidates ? designBatch(stage, runs) : []
@@ -160,6 +171,7 @@ export function stageSituation(stage: StageView, graph: StageGraph, stages: Stag
   const at = stages.findIndex((s) => s.def.id === stage.def.id)
   return {
     stage, traits, labels, batch, run, going, waiting,
+    reviewEdit: waiting && reviewsDraft(stage.def.candidates, run.task),
     scriptWaiting: waiting && run.worker.type === 'app',
     stopped: pinned ?? (run || batch.length ? null : lastStoppedRun(stage, runs)),
     sideRun,
@@ -334,7 +346,7 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
   const { stage, run, traits } = s
   if (!traits.character || stage.heldWhy || traits.pictureSet) return null
   if (run && s.going && !s.sideRun) return { kind: 'running', run, primary: false, edit: false }
-  if (run && s.waiting && !stage.def.candidates) {
+  if (run && s.reviewEdit) {
     const { result } = input
     const plain = !traits.scene && !traits.paintRefine && !!result && !input.resultError && !result.rig?.blocked && (result.finish?.takeable ?? true)
     return { kind: 'review', run, plain, primary: plain, edit: false }

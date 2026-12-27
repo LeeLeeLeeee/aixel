@@ -6,7 +6,7 @@ import { copyFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { exists } from '../../fsx'
 import type { MethodRunContext } from '../../method'
-import { blankImage, pixelAt, type Rgba } from '../../png'
+import { blankImage, type Rgba } from '../../png'
 import { readCandidates } from '../../stages/state'
 import { prepareStills, readStills, stillZoom, type StillJob } from '../../stages/stillDraw'
 import type { PaintRunScope } from './runScope'
@@ -18,17 +18,25 @@ type Direct = MethodRunContext & { pythonPath?: string }
 /** The ends of a background meet when it repeats: they may differ about as much as two columns inside the picture do. */
 const SEAM_SPARE = 0.1
 
-function seamProblem(image: Rgba): string[] {
+export function seamProblem(image: Rgba, precise = true): string[] {
   const { width, height } = image
   const differ = (a: number, b: number): number => {
-    let rows = 0
-    for (let y = 0; y < height; y++) if (pixelAt(image, a, y) !== pixelAt(image, b, y)) rows++
-    return rows / height
+    let rows = 0, delta = 0
+    const d = image.data
+    for (let y = 0; y < height; y++) {
+      const i = (y * width + a) * 4, j = (y * width + b) * 4
+      if (!d[i + 3] && !d[j + 3]) continue
+      rows++
+      const difference = Math.max(Math.abs(d[i] - d[j]), Math.abs(d[i + 1] - d[j + 1]),
+        Math.abs(d[i + 2] - d[j + 2]), Math.abs(d[i + 3] - d[j + 3]))
+      delta += precise ? Number(difference > 0) : difference / 255
+    }
+    return rows ? delta / rows : 0
   }
   const inside = Array.from({ length: width - 1 }, (_, x) => differ(x, x + 1)).sort((a, b) => a - b)
   const most = inside[Math.floor(inside.length * 0.95)] ?? 0
   const seam = differ(width - 1, 0)
-  return seam > most + SEAM_SPARE ? [`왼쪽 끝과 오른쪽 끝이 이어지지 않음(다른 칸 ${Math.round(seam * 100)}%, 그림 안의 이웃한 줄은 ${Math.round(most * 100)}% 이하)`] : []
+  return seam > most + SEAM_SPARE ? [`왼쪽 끝과 오른쪽 끝이 이어지지 않음(${precise ? '다른 칸' : '평균 색 차이'} ${Math.round(seam * 100)}%, 그림 안의 이웃한 줄은 ${Math.round(most * 100)}% 이하)`] : []
 }
 
 async function backgroundJob(ctx: Direct, design?: Uint8Array) {

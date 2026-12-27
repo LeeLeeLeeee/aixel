@@ -120,7 +120,15 @@ export interface PaintTile extends PaintPoint {
   png: PaintPngRef
 }
 
+export interface BackgroundDepth {
+  speed: number
+  repeat: boolean
+  front: boolean
+}
+
 export interface PaintLayerSettings {
+  depth?: BackgroundDepth
+  initialSpeed?: number
   id: string
   name: string
   visible: boolean
@@ -143,7 +151,11 @@ export type PaintLayout =
   | { kind: 'effect'; anchor: EffectJson['sheet']['anchor'] }
 
 export interface PaintDocument {
-  schemaVersion: 1
+  schemaVersion: 1 | 2
+  /** Original visible area, retained for the split comparison. */
+  pixel?: true
+  exposed?: Record<string, PaintTile[]>
+  source?: { width: number; tiles: PaintTile[]; precise: boolean }
   canvas: PaintSize
   /** Back to front. */
   layers: PaintLayer[]
@@ -174,6 +186,7 @@ export interface PaintTileChange extends PaintPoint {
 
 /** Each variant records enough to apply and undo the change exactly. */
 export type PaintChange =
+  | { type: 'paint-background'; before: PaintDocument; after: PaintDocument }
   | ({
       type: 'paint-tiles'
       layerId: string
