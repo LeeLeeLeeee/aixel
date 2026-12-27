@@ -60,8 +60,8 @@ export function usedColors(image: Rgba): Set<string> {
 
 /**
  * W166: a picture already at the game's size goes on the canvas cell for cell; nothing is ever scaled. One the size of the
- * canvas goes over as it is, a smaller one stands in the middle on `floor` (without a floor, in the middle), and one that
- * does not fit is refused with the reason.
+ * canvas keeps its place except for the one-cell border needed for character cleanup. A smaller one stands in the
+ * middle on `floor` (without a floor, in the middle).
  */
 export function gridPicture(png: Uint8Array, { canvas, palette, maxColors, floor }: {
   canvas: { width: number; height: number }; palette: string[] | null; maxColors: number; floor: number | null
@@ -79,11 +79,22 @@ export function gridPicture(png: Uint8Array, { canvas, palette, maxColors, floor
   if (outside.length) throw new Error(`팔레트에 없는 색이 ${outside.length}개 있습니다(${outside.slice(0, 4).join(', ')}). 이 색을 바꾼 PNG를 써 주세요.`)
   if (!allowed && used.length > maxColors) throw new Error(`색이 ${used.length}개입니다. ${maxColors}개까지 쓸 수 있습니다.`)
   const source = { x: box.left, y: box.top, width: box.right - box.left + 1, height: box.bottom - box.top + 1 }
-  if (picture.width === width && picture.height === height) {
+  // gridFloor reserves the last row only for characters.
+  const character = floor === height - 2
+  if (character && (source.width > width - 2 || source.height > height - 2)) {
+    throw new Error(`손질하려면 테두리 한 칸을 비워야 합니다. 「픽셀화」로 캐릭터를 ${width - 2}×${height - 2}칸 안에 맞춰 주세요.`)
+  }
+  const full = picture.width === width && picture.height === height
+  let x = Math.floor((width - source.width) / 2)
+  let y = floor === null ? Math.floor((height - source.height) / 2) : Math.max(0, floor - source.height + 1)
+  if (full) {
+    const inset = character ? 1 : 0
+    x = Math.max(inset, Math.min(source.x, width - inset - source.width))
+    y = Math.max(inset, Math.min(source.y, height - inset - source.height))
+  }
+  if (full && x === source.x && y === source.y) {
     return { bytes: Buffer.from(png), image: picture, palette: palette ?? used, fit: { source, result: source } }
   }
-  const x = Math.floor((width - source.width) / 2)
-  const y = floor === null ? Math.floor((height - source.height) / 2) : Math.max(0, floor - source.height + 1)
   const image = blankImage(width, height)
   paste(image, picture, x - source.x, y - source.y)
   return { bytes: encodePng(image), image, palette: palette ?? used, fit: { source, result: { ...source, x, y } } }

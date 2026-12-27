@@ -374,6 +374,7 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
       return cutsOutside(pose, next, { width, height }, true)
     }
     expect(moved('z', -0.6)).toEqual(frames.map(() => null))
+    expect(moved('y', -0.65, [])[2]).toBeNull()
     expect(moved('y', 0.95, [])[2]).toMatchObject({ up: expect.any(Number), stands: false })
   }, 30_000)
 

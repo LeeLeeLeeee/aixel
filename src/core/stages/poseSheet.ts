@@ -388,7 +388,9 @@ export function cutsOutside(pose: DrawingPose, frames: PosedFrame[], { width, he
     const stands = support.length > 0
     // The pixel step puts every standing cut's feet on the floor row, however far the body came forward on the screen (W148).
     const absolute = measured || strictBounds
-    const up = stands ? past(bottom - top - (pose.floor + 1), 0.5) : absolute ? past(Math.max(-top, bottom - height), 0.5) : past(bottom - top - height, 1)
+    // For an unsupported model, wholeInCell shifts the cut up when it fits. The canvas only grows upwards.
+    const below = !measured && bottom - top <= height ? 0 : bottom - height
+    const up = stands ? past(bottom - top - (pose.floor + 1), 0.5) : absolute ? past(Math.max(-top, below), 0.5) : past(bottom - top - height, 1)
     const across = absolute ? past(Math.max(-left, right - width), 0.5) : past(right - left - width, 1)
     return up || across ? { up, across, part, stands } : null
   })

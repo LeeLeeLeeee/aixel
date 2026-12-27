@@ -110,6 +110,31 @@ describe('고른 시안 확정과 인계', () => {
     expect(rerun.document.palette).toEqual(['#321645', '#a6614c'])
   })
 
+  it('게임 크기 시안의 맨 아랫줄 33칸은 원본을 두고 손질할 그림만 한 칸 올린다', async () => {
+    const { asset, target, design, task } = await fixture()
+    const art = blankImage(64, 64)
+    for (let x = 8; x < 41; x++) setPixel(art, x, 63, '#321645')
+    setPixel(art, 25, 16, '#a6614c')
+    const [candidate] = await appendDesignCandidates(design, [{ bytes: encodePng(art) }])
+    await pickCandidate(design, candidate.id)
+    const confirmHash = (await readCharacterTasks(target)).tasks[0].confirmHash!
+    await confirmDesignTask(task, { asIs: true, confirmHash }, () => {})
+    const read = async (hash: string) => decodePng(await asset.blobs.get({ hash, ext: 'png' }))
+    expect(Buffer.from((await read(candidate.blob)).data).equals(art.data)).toBe(true)
+    const image = await read((await pixelHash(asset))!)
+    const row = 64 * 4
+    expect(Buffer.from(image.data.subarray(0, -row)).equals(art.data.subarray(row))).toBe(true)
+    expect(image.data.subarray(-row).every((n) => n === 0)).toBe(true)
+  })
+
+  it('캐릭터가 너무 커서 테두리를 비울 수 없으면 손질로 넘기기 전에 알린다', async () => {
+    const { design } = await fixture()
+    const art = blankImage(64, 64)
+    for (let y = 1; y < 64; y++) setPixel(art, 25, y, '#321645')
+    const [candidate] = await appendDesignCandidates(design, [{ bytes: encodePng(art) }])
+    expect((await readDesignRedraw(design)).candidates[candidate.id].asIsWhy).toContain('테두리')
+  })
+
   it('캔버스보다 작은 시안은 칸을 바꾸지 않고 가운데와 바닥 줄에 놓고, 큰 시안은 까닭을 말하고 확정하지 않는다', async () => {
     const { asset, target, design, task } = await fixture()
     const add = async (width: number, height: number) => {
