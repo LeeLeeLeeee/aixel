@@ -210,7 +210,7 @@ export interface AixelExportApi {
   savePng(target: { root: string; assetId: string }, version: number): Promise<{ ok: true; saved: boolean } | { ok: false; error: string }>
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
   saveWeaponFills(target: { root: string; assetId: string; gameId?: string | null }, hash: string, changes: import('./exportPreview').WeaponFills): Promise<void>
-  sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean): Promise<SendResult>
+  sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean, expectedParts?: string): Promise<SendResult>
   openWorkbench(target: { root: string; assetId: string; gameId?: string | null }, exportVersion: number): Promise<{ ok: true } | { ok: false; error: string }>
   characterPaletteFix(target: PaletteFixTarget, action: PaletteFixAction): Promise<PaletteFixResult>
   inspectSendParts(target: { root: string; assetId: string }, version: number): Promise<SendParts>

@@ -155,6 +155,8 @@ export type PaletteFixResult =
   | { ok: false; error: string }
 
 export interface SendParts {
+  /** The parts shown, to refuse a send when they changed meanwhile. */
+  stamp?: string
   parts: { text: string; changed: boolean }[]
   note?: string
 }

@@ -90,10 +90,10 @@ export function registerExportIpc(): void {
     await exportPixelPng(lib, target.assetId, path.filePath, { mode: 'merged', version })
     return { ok: true as const, saved: true }
   })
-  handleErrorIpc(EXPORT_IPC.send, '게임에 보내기', 'send-publish', async (event, target: AssetTarget, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean): Promise<SendResult> => {
+  handleErrorIpc(EXPORT_IPC.send, '게임에 보내기', 'send-publish', async (event, target: AssetTarget, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean, expectedParts?: string): Promise<SendResult> => {
     try {
       const sent = await sendToGame(await openLibrary(target.root), target.assetId, version, {
-        ...await getExportOptions(), exportGameId: gameId, expectedVersions, allowOmittedPriorMotions,
+        ...await getExportOptions(), exportGameId: gameId, expectedVersions, allowOmittedPriorMotions, expectedParts,
         confirmProp: async (name, cuts, hasConfirmed) => {
           const win = BrowserWindow.fromWebContents(event.sender)
           if (!win) throw new Error('창이 없습니다')

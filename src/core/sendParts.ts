@@ -8,6 +8,7 @@ import { openAsset, type AssetHandle } from './asset'
 import { bundleHistory, readPublishedBundle } from './exportBundle'
 import { confirmedItemAnimation } from './kinds/itemAnimation'
 import { pendingPropAnimation, propAnimationOf, propAnimationWhy } from './kinds/propAnimation'
+import { hashJson } from './hash'
 import type { Library } from './library'
 import type { PixelDocument } from './methods/pixel/document'
 import { StageStore } from './stage'
@@ -61,6 +62,12 @@ async function partsOf(asset: AssetHandle, main: Mark, previous?: Mark[]): Promi
   return parts
 }
 
+const stampOf = (parts: Part[]): string => hashJson(parts.map(({ key, version }) => [key, version]))
+
+export async function sendPartsStamp(asset: AssetHandle, version: number): Promise<string> {
+  return stampOf(await partsOf(asset, { stageId: await exportStageOf(asset), version }))
+}
+
 export async function readSendParts(lib: Library, assetId: string, version: number): Promise<SendParts> {
   const asset = await openAsset(lib, assetId)
   const stageId = await exportStageOf(asset)
@@ -81,5 +88,5 @@ export async function readSendParts(lib: Library, assetId: string, version: numb
   const pending = await pendingPropAnimation(asset)
   const note = pending ? `성공 연출 작업본 ${pending.count}컷 · 보낼 때 선택`
     : !published ? '처음 보냄' : !main ? '지난 판 확인 못 함' : parts.some(part => part.changed) ? undefined : '달라진 판 없음'
-  return { parts, note }
+  return { parts, note, stamp: stampOf(current) }
 }

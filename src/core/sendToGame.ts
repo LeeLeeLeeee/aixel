@@ -49,6 +49,7 @@ import { bundleTrail, trailSend } from './trail'
 import { TRAIL_KIND_WORDS, TRAIL_STAGE, trailFile } from '../shared/trail'
 import { DIRECTION_SETS, DIRECTION_WORDS, RIG_STAGES, type Direction } from '../shared/rig'
 import { EXPORT_PLAN_CHANGED, type ExportHistoryEntry, type ExportPreview, type ExportPreviewComparison, type ExportPreviewRow } from '../shared/exportPreview'
+import { sendPartsStamp } from './sendParts'
 import { StageStore, type VersionFile } from './stage'
 import { withStageLock } from './stageLock'
 
@@ -206,7 +207,7 @@ function assertNewest(latest: { version: number } | null, version: number): void
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
-export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions' | 'allowOmittedPriorMotions'> & { confirmProp?: (name: string, cuts: number, hasConfirmed: boolean) => Promise<'draft' | 'confirmed' | 'cancel'> }): Promise<{ version: number; exportVersion: number; background?: boolean; olderSourceMotions?: string[] }> {
+export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions' | 'allowOmittedPriorMotions'> & { expectedParts?: string; confirmProp?: (name: string, cuts: number, hasConfirmed: boolean) => Promise<'draft' | 'confirmed' | 'cancel'> }): Promise<{ version: number; exportVersion: number; background?: boolean; olderSourceMotions?: string[] }> {
   const first = await openAsset(lib, assetId)
   const pending = options?.confirmProp && await pendingPropAnimation(first)
   let useConfirmed = false
@@ -224,6 +225,9 @@ export async function sendToGame(lib: Library, assetId: string, version: number,
     const latest = await stage.latestVersion()
     if (!latest) throw new Error(options?.expectedVersions ? `${EXPORT_PLAN_CHANGED}확정한 기준 판이 없어졌습니다.` : NO_BASE)
     assertNewest(latest, version)
+    if (options?.expectedParts !== undefined && await sendPartsStamp(asset, version) !== options.expectedParts) {
+      throw new Error(`${EXPORT_PLAN_CHANGED}함께 보낼 판이 바뀌었습니다. 화면을 보고 다시 보내 주세요.`)
+    }
     if (pending && useConfirmed && (!pending.confirmed || (await pending.stage.latestVersion())?.version !== pending.confirmed)) {
       throw new Error(PROP_ANIMATION_CHANGED)
     }

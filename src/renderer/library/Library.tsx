@@ -957,7 +957,7 @@ function ExportCard({ library, unsent, selected, openPicked, onCancel, read, onS
           failed.push(`${item.name}: 보낼 판이 바뀜 · 다시 확인`)
           continue
         }
-        const r = await window.aixelExport.sendToGame({ root: library.root, assetId: item.assetId }, item.version, undefined, plan?.preview.expectedVersions)
+        const r = await window.aixelExport.sendToGame({ root: library.root, assetId: item.assetId }, item.version, undefined, plan?.preview.expectedVersions, undefined, plans.get(item.assetId)?.details?.stamp)
         if (!r.ok) failed.push(`${item.name}: ${r.error}`)
         else if (item.kind === 'background') backgrounds++
         else if (r.olderSourceMotions?.length) older.push(`${item.name} (${r.olderSourceMotions.join(', ')})`)

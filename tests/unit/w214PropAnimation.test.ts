@@ -246,4 +246,11 @@ it('보낼 판은 그림과 성공 연출을 따로 비교하고 바뀐 연출�
     { text: '그림 1판', changed: false },
     { text: '성공 연출 2판(2컷 → 3컷)', changed: true }
   ])
+  const { stamp } = await readSendParts(lib, id(), 1)
+  await again.act({ type: 'duplicateFrame', frameId: 'f1' })
+  await again.commit(await hash(again))
+  await expect(sendToGame(lib, id(), 1, { expectedParts: stamp })).rejects.toThrow('함께 보낼 판이 바뀌었습니다')
+  expect((await propJson()).animation?.frameCount).toBe(2)
+  await sendToGame(lib, id(), 1, { expectedParts: (await readSendParts(lib, id(), 1)).stamp })
+  expect((await propJson()).animation?.frameCount).toBe(4)
 })
