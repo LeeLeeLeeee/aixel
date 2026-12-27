@@ -146,6 +146,7 @@ test('W81 F3: 아이템과 소품의 캔버스 손질을 마무리 판과 묶음
     }
     const knife = await item('갈색 단검', null)
     const spare = await item('톨의 도구', holder)
+    const pickup = await seed('바닥에 놓이는 별조각', { kind: 'item', item: { size: 32, held: true, madeFor: null } }, '05-item')
     const unmarked = await seed('점 없는 아이템', { kind: 'item', item: { size: 32, held: true, madeFor: null } }, '05-item')
     const prop = await seed('벽 등불', { kind: 'prop', prop: {
       footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side',
@@ -263,6 +264,29 @@ test('W81 F3: 아이템과 소품의 캔버스 손질을 마무리 판과 묶음
           expect(pixelAt(picture, 16, isItem ? 17 : 21)).toBe(colors[1])
           await button(page, '라이브러리').first().click()
         }
+        await navigate(page, pickup.name)
+        const failed = await page.evaluate((request) => window.aixelRuns.startRun(request), {
+          target: { root, assetId: pickup.id, stageId: '05-item' }, task: { kind: 'stage' },
+          seenDraftHash: documentHash((await pickup.store.readDraft()).document),
+          worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: 'medium' } }
+        } satisfies RunStartRequest)
+        if (!failed.ok) throw new Error(failed.error)
+        await expect(page.getByText(/값 없음.*AI 작업본에 저장되지 않은 값/)).toBeVisible({ timeout: 20_000 })
+        await shot(page, 'item-failed')
+        await button(page, '손에 듦 끄기').click()
+        await expect(button(page, '잡는 점')).toHaveCount(0)
+        await expect(button(page, '실행')).toBeEnabled()
+        await shot(page, 'item-off')
+        const retry = await page.evaluate(id => window.aixelRuns.retryRun(id), failed.run.runId)
+        expect(retry).toMatchObject({ ok: true, run: { worker: { type: 'app' } } })
+        await button(page, '받기').click()
+        await expect(button(page, '1판으로 확정')).toBeEnabled({ timeout: 20_000 })
+        await expect(page.locator('.ws-status')).toContainText('막힘 0')
+        await shot(page, 'item-retry')
+        await button(page, '1판으로 확정').click()
+        await expect.poll(async () => (await pickup.store.latestVersion())?.document.finish).toMatchObject({ kind: 'item', grip: null })
+        await button(page, '라이브러리').first().click()
+
         await navigate(page, unmarked.name)
         const target = { root, assetId: unmarked.id, stageId: '05-item' }
         const draft = await unmarked.store.readDraft()

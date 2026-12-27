@@ -575,3 +575,52 @@ for (const { view, label } of CASES) {
     }
   })
 }
+
+test('두 재질 자동 진행 · 시안은 요청할 때만 받고 마무리 확정으로 다음 재질과 타일셋을 연다', async () => {
+  const fixture = await lnFixture('두 재질')
+  try {
+    await fixture.settings({ defaultTool: 'codex', pythonPath: python })
+    const files = [join(fixture.dir, 'wood.png'), join(fixture.dir, 'mint.png')]
+    await writeFile(files[0], texture([170, 120, 78], 4))
+    await writeFile(files[1], texture([80, 160, 130], 5))
+    await fixture.ai.setPlan({ designFiles: [files[0]] })
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      const form = page.locator('.new-screen')
+      await form.getByRole('button', { name: '타일셋', exact: true }).click()
+      await openPart(page, 'upper')
+      await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption('')
+      await pickIn(page, 'lower', '재질')
+      await form.getByRole('combobox', { name: '아래 재질', exact: true }).selectOption('')
+      await form.getByLabel('위 재질 설명').fill('꿀빛 도마')
+      await form.getByLabel('아래 재질 설명').fill('청록 조리대')
+      await form.getByLabel('시안 수', { exact: true }).selectOption('1')
+      await form.getByRole('button', { name: /^재질부터 만들기/ }).click()
+      const next = page.locator('.ws-next')
+      for (const [i, target] of ['다음 재질로', '두 재질 합치기'].entries()) {
+        if (i === 1) {
+          await expect(next).toHaveText('시안 받기')
+          expect(await fixture.calls()).toHaveLength(1)
+          await fixture.ai.setPlan({ designFiles: [files[1]] })
+          await shot(page, 'pair-second')
+          await next.click()
+        }
+        await expect(next).toHaveText('시안 1로 확정', { timeout: 30_000 })
+        const { args } = (await fixture.calls())[i]
+        const dir = args[args.indexOf('-C') + 1]
+        expect(JSON.parse(await readFile(join(dir, 'design.json'), 'utf8'))).toMatchObject({ count: 1 })
+        expect(await readFile(join(dir, 'prompt.txt'), 'utf8')).toContain(i ? '청록 조리대' : '꿀빛 도마')
+        await next.click()
+        for (const label of ['픽셀', '정리', '손질', '마무리']) {
+          await expect(currentStage(page)).toHaveText(label)
+          await expect(next).toHaveText(label === '마무리' ? `1판 확정 · ${target}` : '1판으로 확정', { timeout: 30_000 })
+          if (label === '마무리') await shot(page, `pair-finish-${i + 1}`)
+          await next.click()
+        }
+      }
+      await expect(currentStage(page)).toHaveText('맵 칠하기')
+      expect(await fixture.calls()).toHaveLength(2)
+      await shot(page, 'pair-tiles')
+    })
+  } finally { await fixture.dispose() }
+})

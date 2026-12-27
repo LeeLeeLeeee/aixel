@@ -349,7 +349,13 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const promptSpec = opening || placement
       ? { ...spec, request: [opening ? effectOpening(spec.request) : spec.request, placement].filter(Boolean).join('\n\n') }
       : spec
-    const prompt = stagePrompt(ctx, { guide, spec: promptSpec, tile, design, task, reason, rigScope })
+    const item = ctx.id === '05-item' && kindRequest?.settings.kind === 'item' ? kindRequest.settings.item : null
+    const itemGuide = item && [
+      `손에 듦 · ${item.held ? '켜짐' : '꺼짐'}. 요청 글과 다르면 이 설정을 따르세요.`,
+      task.kind === 'check' ? '읽기 전용 검사입니다. finish_read로 크기, 여백, 팔레트, 투명도와 외곽선을 확인하고 문제가 있는 위치와 까닭을 말하세요. 들 캐릭터가 있으면 키와 물건 길이, 자루 두께를 견주세요.'
+        : item.held ? guide : '앱에서 잡는 점 없이 아이콘을 검사합니다.'
+    ].join('\n')
+    const prompt = stagePrompt(ctx, { guide: itemGuide ?? guide, spec: promptSpec, tile, design, task, reason, rigScope })
     return {
       asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
       inputs: start.inputs, latestAtStart, ...(pose && { pose }), ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope, editableCuts,
@@ -454,6 +460,8 @@ async function refuseRequest(ctx: StageContext, request: RunStartRequest, option
     checkIsOff(ctx.id, { id: 'directions', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
   const workerOverride: PreparedStageRun['workerOverride'] = family === 'poses' && calculatesItemPoses(task)
     ? { type: 'app', job: 'script', name: '아이템 자세 계산' }
+    : family === 'grip' && task.kind !== 'check' && kindRequest?.settings.kind === 'item' && !kindRequest.settings.item.held
+      ? { type: 'app', job: 'script', name: '아이템 검사' }
     : singleEffect && makeEffect ? { type: 'app', job: 'script', name: '확정 그림 가져오기' }
     : nativeDirectionCheck ? { type: 'app', job: 'script', name: '방향 그림 검사' } : undefined
   const worker = workerOverride ?? request.worker

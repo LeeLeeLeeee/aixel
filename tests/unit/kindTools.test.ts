@@ -17,7 +17,7 @@ import { createCharacter } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { acceptPixelStage, prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
-import { openStage, versionRef } from '../../src/core/stages/state'
+import { stopHoldingItem, openStage, versionRef } from '../../src/core/stages/state'
 import { WEAPON_POSES, type KindFinish } from '../../src/shared/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
@@ -157,6 +157,36 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     const ai = await prepareStageRun({ worker, target, task: { ...restart, drawPoses: true }, seenDraftHash })
     expect(ai.worker.type).toBe('cli')
     expect(await prepareKindStageCli(ai, await tempDir())).toMatchObject({ direct: true, write: true })
+  })
+
+  it('바닥 수집품이라는 글보다 손에 듦 설정이 우선하고, 끈 뒤 같은 요청을 다시 보내면 앱에서 점 없이 마친다', async () => {
+    const { root } = await tempLibrary()
+    const { asset } = await createKindAsset({ root, name: '별조각', request: '바닥에 놓이는 수집품', gameId: null,
+      settings: { kind: 'item', item: { size: 16, held: true, madeFor: null } } })
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    const base = pixelDocument(16, 16, [DARK], await asset.blobs.put(line([3, 8], [11, 8]), 'png'))
+    await touch.createDraft(base, 'human')
+    await touch.commitVersion('human')
+    const target = { root, assetId: asset.meta.assetId, stageId: '05-item' }
+    const hash = (await openStage(target)).draft!.documentHash
+    const ask = (task: RunStartRequest['task'] = { kind: 'stage' }) =>
+      prepareStageRun({ worker, target, task, seenDraftHash: hash }, { pythonPath, resourceRoot })
+    const first = await ask()
+    expect(first.prompt).toContain('손에 듦 · 켜짐')
+    expect(first.prompt).toContain('설정을 따르세요')
+    expect(first.prompt).toContain('finish_set')
+    expect(first.prompt).not.toContain('읽기 전용')
+    const check = { kind: 'check', question: '여백 확인' } as const
+    expect((await ask(check)).prompt).not.toContain('finish_set')
+    await expect(stopHoldingItem(target, 'stale')).rejects.toThrow('작업본')
+    const off = await stopHoldingItem(target, hash)
+    expect(off).toMatchObject({ def: { runner: 'script' }, draft: { documentHash: hash }, kindPanel: { held: false } })
+    expect((await ask(check)).prompt).toContain('손에 듦 · 꺼짐')
+    const again = await ask()
+    expect(again.workerOverride?.type).toBe('app')
+    expect(again.prompt).not.toContain('finish_set')
+    const result = await runPixelStage(again, await tempDir(), { pythonPath })
+    expect(result.document.finish).toMatchObject({ kind: 'item', grip: null })
   })
 
   it('잡는 점과 기준점이 이미 있어도 이번 실행에서 finish_set으로 제출해야 합니다', async () => {

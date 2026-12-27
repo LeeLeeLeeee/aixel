@@ -110,6 +110,7 @@ export interface TilesetSettings {
 export interface CoverPlan extends Pick<TilesetSettings, 'tileSize' | 'view' | 'layout' | 'motion'> {
   scene?: import('./gameScene').SceneSnapshot
   journey?: 'ai-tile' | 'join-materials'
+  designCount?: number
   join?: { side: 'upper' | 'lower'; other: AssetInputChoice | string }
   name: string
   request: string

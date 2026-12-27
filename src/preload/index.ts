@@ -204,6 +204,7 @@ const stagesApi: AixelStagesApi = {
   requestLayerPictures: (target, hash, request) => ipcRenderer.invoke(STAGE_IPC.requestLayerPictures, target, hash, request),
   resizeLayerPicture: (target, hash, layerId, resize) => ipcRenderer.invoke(STAGE_IPC.resizeLayerPicture, target, hash, layerId, resize),
   putLayerImage: (target, hash, layerId, png) => ipcRenderer.invoke(STAGE_IPC.putLayerImage, target, hash, layerId, png),
+  stopHoldingItem: (target, hash) => ipcRenderer.invoke(STAGE_IPC.stopHoldingItem, target, hash),
   setFinish: (target, finish, hash) => ipcRenderer.invoke(STAGE_IPC.setFinish, target, finish, hash),
   setTileMotion: (target, hash, motion, reason) => ipcRenderer.invoke(STAGE_IPC.setTileMotion, target, hash, motion, reason),
   takeTileMotionMaterial: (target, hash) => ipcRenderer.invoke(STAGE_IPC.takeTileMotionMaterial, target, hash),
