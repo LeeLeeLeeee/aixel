@@ -63,8 +63,8 @@ const TIMINGS: Record<FaceTiming, Timing> = {
   sad: {
     peak: 6,
     steps: [REST, step(-.09, 0, 0, 0), step(.46, -.04, 0, 0, { blink: .56 }), step(.81, .42, .25, 0, { down: 1, blink: 1 }), step(1.04, 1.05, 1.1, .63, { down: 1, turn: .5 }), PEAK,
-      { ...PEAK, tear: 1, tremble: 1 }, { ...PEAK, tear: 4, tremble: -1 }, { ...PEAK, tear: 9, tremble: 1 }, step(.59, .6, .61, .68, { blink: .79 })],
-    play: [[1, 300], [2, 120], [3, 80], [4, 60], [5, 80], [6, 830], [7, 140], [8, 110], [9, 150], [6, 690], [10, 80], [3, 80], [1, 280]]
+      { ...PEAK, tear: 1, tremble: 1 }, { ...PEAK, tear: 4, tremble: -1 }, { ...PEAK, tear: 9, tremble: 1 }, step(.75, .6, .58, .68, { brow: .4 }), step(.25, .2, .2, .12, { brow: .1 })],
+    play: [[1, 300], [2, 120], [3, 80], [4, 60], [5, 80], [6, 830], [7, 140], [8, 110], [9, 150], [6, 690], [10, 80], [11, 80], [1, 280]]
   },
   contempt: {
     peak: 7,

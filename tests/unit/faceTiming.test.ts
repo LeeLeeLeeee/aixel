@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { faceChoice, FACE_LIMITS, FACE_TIMINGS, type FaceValues } from '../../src/shared/face'
 import { changedParts, earLength, earTip, faceArea, faceCurve, insetEar, swingEar, tiltHead } from '../../src/shared/faceShape'
-import { dropCut, earJump, EAR_STEP, faceMotion, moveEdge, splitCut, suddenTears } from '../../src/shared/faceTiming'
+import { drawnCut, dropCut, earJump, EAR_STEP, faceMotion, moveEdge, splitCut, suddenTears } from '../../src/shared/faceTiming'
 import faces from '../fixtures/faces.json'
 
 const size = { width: 192, height: 192 }
@@ -59,6 +59,15 @@ describe('W245 처음 박자', () => {
     const gone = (pick: (one: FaceValues) => number): number => (pick(back) - pick(values[peak])) / (pick(values.c1) - pick(values[peak]))
     expect(gone(({ eyes }) => eyes[1].brow[0][1])).toBeGreaterThan(gone(({ eyes }) => eyes[1].upper[0][1] + eyes[1].upper[1][1]))
     expect(back.wrinkle).toEqual([])
+  })
+  it('슬픔은 돌아올 때 눈이 다시 감기지 않고 귀가 차례로 올라온다', () => {
+    const { cuts, values, peak } = faceMotion(fox.rest, { ...fox.angry, ears: fox.rest.ears.map((ear, i) => swingEar(ear, [i ? 185 : 5, 170])) } as FaceValues, 'sad', size)
+    const back = cuts.slice(cuts.map(drawnCut).lastIndexOf(peak)).map((cut) => values[drawnCut(cut)])
+    const open = ({ eyes }: FaceValues): number => { const { upper, lower } = eyes[1]; return Math.max(...lower.map(([, y]) => y)) - Math.min(...upper.map(([, y]) => y)) }
+    const tip = ({ ears }: FaceValues): number => Math.min(...ears.slice(1).flat().map(([, y]) => y))
+    for (const one of back) expect(open(one)).toBeGreaterThanOrEqual(open(back[0]) - 1)
+    for (let i = 1; i < back.length; i++) expect(tip(back[i])).toBeLessThanOrEqual(tip(back[i - 1]) + 1)
+    expect(back.at(-1)).toEqual(values.c1)
   })
   it('눈물은 처음 박자에서 자라며 나오고, 한 컷에 통째로 나오면 알린다', () => {
     const peak = { ...fox.angry, drops: [[[90, 100], [88, 108], [90, 112]]] } as FaceValues
