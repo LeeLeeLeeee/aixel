@@ -199,7 +199,7 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
-export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions' | 'allowOmittedPriorMotions'>): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
+export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions' | 'allowOmittedPriorMotions'>): Promise<{ version: number; exportVersion: number; background?: boolean; olderSourceMotions?: string[] }> {
   const first = await openAsset(lib, assetId)
   return withStageLock(join(first.dir, '.stage-graph-lock'), async () => {
     const asset = await openAsset(lib, assetId)
@@ -214,7 +214,7 @@ export async function sendToGame(lib: Library, assetId: string, version: number,
       if (sent !== null) throw new Error(alreadySent(version, sent))
     }
     const { exportJson, olderSourceMotions } = await writeExportBundle(lib, assetId, options, version)
-    return { version, exportVersion: exportJson.exportVersion, ...(olderSourceMotions.length ? { olderSourceMotions } : {}) }
+    return { version, exportVersion: exportJson.exportVersion, ...(asset.meta.kind === 'background' && { background: true }), ...(olderSourceMotions.length ? { olderSourceMotions } : {}) }
   })
 }
 

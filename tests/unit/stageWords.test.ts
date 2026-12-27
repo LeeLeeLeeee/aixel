@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sentText } from '../../src/shared/api'
+import { sentSuccess, sentText } from '../../src/shared/api'
 import { wordJosa, wordRo } from '../../src/shared/korean'
 import { calculatesItemPoses, type OverlapCell, type RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
@@ -321,6 +321,14 @@ describe('redo requests', () => {
     expect(nameFromRequest('아주길어도중간을자르면안되는이름')).toBe('아주길어도중간을자르면안되는이름')
     expect([1, 2, 3, 6, 10].map((n) => `v${n}${ro(n)}`)).toEqual(['v1로', 'v2로', 'v3으로', 'v6으로', 'v10으로'])
     expect([1, 2, 3].map((n) => `v${n}${josa(n, '이', '가')}`)).toEqual(['v1이', 'v2가', 'v3이'])
+  })
+
+  it('배경만 방 그림으로 안내하고 섞어 보내면 목적지별로 센다', () => {
+    const background = '보냈습니다. 게임 작업실에서 방을 열고 「방 그림」에서 놓으세요'
+    expect(sentText({ version: 1, exportVersion: 1, background: true })).toBe(background)
+    expect(sentSuccess(2, 0)).toBe(background)
+    expect(sentSuccess(2, 3)).toBe('게임 작업실에서 방을 열고 「방 그림」에서 배경 2개를 놓으세요. 「aixel에서 가져오기」에서 나머지 3개를 설치하세요.')
+    expect(sentSuccess(0, 2)).toBe('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요')
   })
 
   it('names the motion version on confirm and send, with the particle the number takes', () => {

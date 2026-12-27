@@ -16,7 +16,7 @@ import type { TilesetRemake } from './TileFields'
 import { hasBackForm, NewAssetScreen, type AskPick, type SketchCharacterFields } from './NewAssetScreen'
 import { setSentText, type EffectSetSummary } from '../../shared/effectSets'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
-import { SENT_SUCCESS, sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
+import { sentSuccess, sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
 import { isAssetRun, type RunView } from '../../shared/runs'
 import { gameLabel, type StageView } from '../../shared/stages'
 import type { DesignSelection } from './InputFields'
@@ -857,7 +857,7 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
   const [confirming, setConfirming] = useState<{ key: string; plans: Map<string, ExportPreviewResult> } | null>(null)
   const [checking, setChecking] = useState(false)
   const runNav = useContext(RunNavContext)
-  const [said, setSaid] = useState<{ text: string; failed: boolean; done: number } | null>(null)
+  const [said, setSaid] = useState<{ text: string; failed: boolean; done: number; backgrounds: number } | null>(null)
   const ready = read && !busy
   // W65 리뷰 4: an asset sent on its own stays in the sent list, even once a tileset or set holds it.
   const sent = ready ? library.assets.filter((row) => row.exportVersion != null) : []
@@ -897,6 +897,7 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
     setSaid(null)
     const failed: string[] = []
     const older: string[] = []
+    let backgrounds = 0
     try {
       for (const item of unsent) {
         const plan = confirm.plans.get(item.assetId)
@@ -910,13 +911,16 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
         }
         const r = await window.aixelExport.sendToGame({ root: library.root, assetId: item.assetId }, item.version, undefined, plan?.preview.expectedVersions)
         if (!r.ok) failed.push(`${item.name}: ${r.error}`)
+        else if (item.kind === 'background') backgrounds++
         else if (r.olderSourceMotions?.length) older.push(`${item.name} (${r.olderSourceMotions.join(', ')})`)
       }
       const done = unsent.length - failed.length
       // 리뷰 10: a send that partly failed never reads as all sent.
-      const status = !failed.length ? SENT_SUCCESS
+      const guide = sentSuccess(backgrounds, done - backgrounds)
+      const status = !failed.length ? guide
         : done ? `${done}개 보냄 · ${failed.length}개 보내기 실패 · ${failed.join(' · ')}` : `${failed.length}개 보내기 실패 · ${failed.join(' · ')}`
-      setSaid({ text: older.length ? `${status} · 이전 기준으로 확정한 동작 포함 · ${older.join(', ')}` : status, failed: failed.length > 0, done })
+      const text = failed.length && backgrounds ? `${status} · ${guide}` : status
+      setSaid({ text: older.length ? `${text} · 이전 기준으로 확정한 동작 포함 · ${older.join(', ')}` : text, failed: failed.length > 0, done, backgrounds })
       await onSent()
     } finally {
       setBusy(false)
@@ -979,7 +983,7 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
         {ready ? said?.text ?? (unsent.length ? '확정한 기준 그림·방향 그림·동작을 에셋별로 보냄 · 타일셋에 재질, 스킬 그림 묶음에 이펙트 포함'
           : sent.length + sentSets.length === 0 ? '에셋 확정 필요' : '확정 판 모두 보냄') : null}
       </p>
-      {ready && said && said.done > 0 ? <SentNext root={library.root} hint={said.failed} /> : null}
+      {ready && said && said.done > 0 ? <SentNext root={library.root} hint={said.failed && !said.backgrounds} /> : null}
     </section>
   )
 }

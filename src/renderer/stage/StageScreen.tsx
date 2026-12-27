@@ -27,7 +27,7 @@ import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { TilesetRebuildCard } from './kinds/TilesetRebuildCard'
 import { TilePaletteDialog } from './kinds/TilePaletteDialog'
 import { PropCanvasCard } from './kinds/PropCanvasCard'
-import { lastSentText, SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
+import { lastSentText, sentSuccess, sendCount, type AssetGameInfo } from '../../shared/api'
 import { rememberSentGame, useSendGame } from './useSendGameName'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
@@ -1940,7 +1940,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           : game ? null : '내보내기 상태를 읽는 중입니다…'
         return (
           <NextAction title={old ? oldMotionsText(oldMotions) : sendCardTitle(!!sent, motionFirst)}
-            text={sent ? SENT_SUCCESS
+            text={sent ? sentSuccess(graph.kind === 'background' ? 1 : 0, 0)
               : `${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}>
             {graph.kind === 'door' ? gamePicker : null}
             {!sent ? roomWarning : null}
@@ -2398,7 +2398,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (sendable && graph.pngOnly) command = { id: 'send', label: 'PNG 내보내기', run: () => void sendToGame(), disabledWhy: busyWhy }
     else if (sendable && !sentHere(sendable.exportVersion)) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
       disabledWhy: busyWhy ?? stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
-    else if (sendable) command = { id: 'sent', label: '보냄', run: () => {}, disabledWhy: SENT_SUCCESS }
+    else if (sendable) command = { id: 'sent', label: '보냄', run: () => {}, disabledWhy: sentSuccess(graph.kind === 'background' ? 1 : 0, 0) }
     else if (stage.state === 'confirmed' && following && !scenePlayer) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
 
     const undoOldAnchor = finishValue?.kind === 'item' && finishValue.anchor === undefined ? itemAnchor.undo : undefined
@@ -2872,7 +2872,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 {sentHere(sendable.exportVersion) ? graph.kind === 'effect' ? <EffectSendNext showInstall={false} again={(sendable.exportVersion ?? 0) > 1} /> : null
                   : graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : roomWarning}</>}
               why={sentHere(sendable.exportVersion)
-                ? SENT_SUCCESS
+                ? sentSuccess(graph.kind === 'background' ? 1 : 0, 0)
                 : stage.sendWhy ? stage.sendWhy
                 : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
                   : game ? null : '내보내기 상태를 읽는 중입니다…'}

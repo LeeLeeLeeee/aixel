@@ -177,13 +177,19 @@ export function sendCount(exportVersion: number): string {
   return `${exportVersion}번째 보냄`
 }
 
-export const SENT_SUCCESS = '보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요'
+const SENT_SUCCESS = '보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요'
 
-export function sentText(sent: { version: number; exportVersion: number; olderSourceMotions?: string[] }, motion?: { name: string; version: number }): string {
+export function sentSuccess(backgrounds: number, others: number): string {
+  if (!backgrounds) return SENT_SUCCESS
+  if (!others) return '보냈습니다. 게임 작업실에서 방을 열고 「방 그림」에서 놓으세요'
+  return `게임 작업실에서 방을 열고 「방 그림」에서 배경 ${backgrounds}개를 놓으세요. 「aixel에서 가져오기」에서 나머지 ${others}개를 설치하세요.`
+}
+
+export function sentText(sent: { version: number; exportVersion: number; background?: boolean; olderSourceMotions?: string[] }, motion?: { name: string; version: number }): string {
   const older = sent.olderSourceMotions?.length ? ` 옛 기준 그림으로 확정한 동작도 함께 보냈습니다 (${sent.olderSourceMotions.join(', ')}).` : ''
   const message = motion
     ? `${motion.name} ${motion.version}판을 기준 그림 ${sent.version}판과 함께 게임에 보냈습니다 (${sendCount(sent.exportVersion)}). 내보내기 폴더에 썼습니다.`
-    : SENT_SUCCESS
+    : sentSuccess(sent.background ? 1 : 0, 0)
   return older && !motion ? `${message}.${older}` : message + older
 }
 
