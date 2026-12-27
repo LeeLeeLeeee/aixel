@@ -148,6 +148,7 @@ export function parsePaintDocument(value: unknown): PaintDocument {
   return {
     schemaVersion: raw.schemaVersion, canvas, layers, selection,
     ...(raw.pixel === true ? { pixel: true } : {}),
+    ...(raw.schemaVersion === 1 && raw.originalSize === true ? { originalSize: true } : {}),
     ...(masks ? { exposed: Object.fromEntries(masks) } : {}),
     ...(source && width ? { source: { width, precise: asBool(source.precise, '도트 보존'), tiles: parseTiles(source.tiles, { width, height: canvas.height }) } } : {}),
     redrawMask: parseRedrawMask(raw.redrawMask, { canvas, layers }), layout: parsePaintLayout(raw.layout),

@@ -19,6 +19,8 @@ type Props = {
   confirm(): void
   back(): void
   stage(): void
+  confirmed: boolean
+  design(): void
   paint(): void
   history(type: 'undo' | 'redo'): void
   perform(operation: () => Promise<void>): Promise<void>
@@ -108,7 +110,7 @@ export function BackgroundLayers(props: Props) {
   }
   const gap = view.checks.find(c => c.id?.startsWith('holes-'))
   const { width, height } = doc.canvas
-  const screen = Math.min(width, Math.round(height * 16 / 9))
+  const screen = doc.originalSize ? width : Math.min(width, Math.round(height * 16 / 9))
   const first = view.design ? 'draw' : 'split'
   const second = view.design ? 'split' : 'draw'
   const name = { draw: '겹마다 그리기', split: '겹으로 나누기' }
@@ -192,7 +194,7 @@ export function BackgroundLayers(props: Props) {
       {view.redoId && <button disabled={busy || going || waiting} onClick={() => props.history('redo')}>↷ 다시 실행</button>}
     </div>
     <div className="bg-head">
-      <button onClick={props.stage}>배경 그림<small>{layered ? `겹 ${layers.length}장` : '한 장'} · {view.version ? `확정 ${view.version}판` : '확정 전'}</small></button>
+      <button onClick={props.stage}>배경 그림<small>{layered ? `겹 ${layers.length}장` : '한 장'} · {view.version && props.confirmed ? `확정 ${view.version}판` : '확정 전'}</small></button>
       {affected === index && explained === tone && !moving && <div role="status">
         {layer.name}이 멀어 보이면 아래에 “명암 차이를 키우고 색을 더 선명하게”라고 적고 이 겹만 다시 그리세요.
       </div>}
@@ -228,7 +230,9 @@ export function BackgroundLayers(props: Props) {
             {waiting && <button className="btn btn-primary" disabled={busy} onClick={() => decide(true)}>그림 받기</button>}
             <button className="btn" disabled={busy} onClick={() => decide(false)}>{going ? '실행 취소' : '결과 버리기'}</button>
           </> : <>
-            {moving ? <>
+            {doc.originalSize ? (
+              <button className="btn" disabled={busy} onClick={props.design}>시안으로 돌아가기</button>
+            ) : moving ? <>
               <small>그림에서 겹을 좌우로 끌어 빠르기를 바꿉니다.</small>
               <button className="btn" disabled={busy} onClick={() => saveSpeeds(doc.layers.map(l => l.initialSpeed!))}>처음 빠르기로</button>
             </> : layered ? <>
@@ -241,7 +245,7 @@ export function BackgroundLayers(props: Props) {
               <RunButton pick={pick} label={name[first]} className="btn btn-primary" disabled={busy} onClick={() => start(first)} />
               <button className="btn" disabled={busy} onClick={() => start(second)}>{name[second]}</button>
             </>}
-            <button className={layered ? 'btn btn-primary' : 'btn'} title={props.why ?? ''} disabled={!!props.why || busy} onClick={props.confirm}>배경 확정</button>
+            <button className={layered || doc.originalSize ? 'btn btn-primary' : 'btn'} title={props.why ?? ''} disabled={!!props.why || busy} onClick={props.confirm}>배경 확정</button>
           </>}
         </div>
       </aside>

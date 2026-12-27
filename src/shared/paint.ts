@@ -152,9 +152,11 @@ export type PaintLayout =
 
 export interface PaintDocument {
   schemaVersion: 1 | 2
-  /** Original visible area, retained for the split comparison. */
   pixel?: true
+  /** A single reference at its own size. The original game grid stays available for a redraw. */
+  originalSize?: true
   exposed?: Record<string, PaintTile[]>
+  /** Original visible area, retained for the split comparison. */
   source?: { width: number; tiles: PaintTile[]; precise: boolean }
   canvas: PaintSize
   /** Back to front. */

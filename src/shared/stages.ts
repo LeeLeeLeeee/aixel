@@ -539,6 +539,7 @@ export interface StageView {
   draft: {
     documentHash: string
     layered?: true
+    originalSize?: true
     regionReference?: RegionReferenceKind
     referenceOrigin?: string
     /** W66 리뷰 10: 05 관절 only: the joints the screen draws over `preview`. */
