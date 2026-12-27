@@ -28,6 +28,7 @@ export const ICONS = {
   fence: "<path d=\"M5 21V8l2-3 2 3v13M15 21V8l2-3 2 3v13\"/><path d=\"M3 11h18M3 16h18\"/>",
   fill: "<path d=\"M5 12l6-7 7 7-6 7z\"/><path d=\"M5 12h13\"/><path d=\"M19.5 15c1 1.6 1.8 2.6 1.8 3.4a1.8 1.8 0 0 1-3.6 0c0-.8.8-1.8 1.8-3.4z\"/>",
   fit: "<path d=\"M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5\"/>",
+  frame_copy: "<rect x=\"8\" y=\"8\" width=\"12\" height=\"13\" rx=\"1.5\"/><path d=\"M15 5V4.5A1.5 1.5 0 0 0 13.5 3h-9A1.5 1.5 0 0 0 3 4.5v10A1.5 1.5 0 0 0 4.5 16H5\"/>",
   frame_add: "<rect x=\"3\" y=\"5\" width=\"12\" height=\"14\" rx=\"1.5\"/><path d=\"M19 9v6M16 12h6\"/>",
   gear: "<circle cx=\"12\" cy=\"12\" r=\"3.2\"/><path d=\"M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1\"/>",
   grid: "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"1\"/><path d=\"M9 3v18M15 3v18M3 9h18M3 15h18\"/>",

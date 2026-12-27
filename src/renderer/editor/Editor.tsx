@@ -2290,13 +2290,15 @@ export function Editor({
     { id: 'shortcuts', label: '단축키', key: '?', run: openShortcuts }
   ]
   const blockedCuts = new Set(checks.flatMap(({ check }) => !check.ok && check.level === 'block' && check.frameId ? [check.frameId] : []))
+  const copyCut = { id: 'cut-copy', label: '컷 복제', disabledWhy: view.cutsWhy ?? null,
+    run: () => act({ type: 'duplicateFrame', frameId: view.frameId }) }
   if (view.timeline) {
     const frameId = view.frameId
     const structureWhy = view.cutsWhy ?? null
     const checkedFrames = view.frames.filter(({ id }) => checked.includes(id))
     editMenu.push(
       { id: 'cut-add', label: '빈 컷 추가', disabledWhy: structureWhy, run: () => act({ type: 'addFrame', after: frameId }) },
-      { id: 'cut-copy', label: '컷 복제', disabledWhy: structureWhy, run: () => act({ type: 'duplicateFrame', frameId }) },
+      copyCut,
       { id: 'cut-prev', label: '컷을 앞으로 옮기기', disabledWhy: structureWhy ?? (cutAt === 0 ? '첫 컷' : null),
         run: () => act({ type: 'moveFrame', frameId, toIndex: cutAt - 1 }) },
       { id: 'cut-next', label: '컷을 뒤로 옮기기', disabledWhy: structureWhy ?? (cutAt === view.frames.length - 1 ? '끝 컷' : null),
@@ -2927,8 +2929,11 @@ export function Editor({
           {ownLayers ? <IconButton icon="drawer" label="부품 서랍" tip="above" toggle={drawer.isOpen} disabledWhy={comparing ? '비교 끄기 먼저' : null} onClick={() => drawer.isOpen ? drawer.close() : openDrawer()} /> : null}
           <IconButton icon="layer_add" label="레이어 더하기" tip="above" onClick={() => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' })} />
         </>}
-        columnsEnd={view.timeline ? <IconButton icon="frame_add" label="컷 더하기" tip="above" disabledWhy={view.cutsWhy ?? null}
-          onClick={() => act({ type: 'addFrame', after: view.frameId })} /> : null}
+        columnsEnd={view.timeline ? <>
+          <IconButton icon="frame_add" label="컷 더하기" tip="above" disabledWhy={view.cutsWhy ?? null}
+            onClick={() => act({ type: 'addFrame', after: view.frameId })} />
+          <IconButton icon="frame_copy" label={copyCut.label} tip="above" disabledWhy={copyCut.disabledWhy} onClick={copyCut.run} />
+        </> : null}
         act={act} onNote={(text, refused) => setNote({ text, refused })} onSelectCut={selectCut} onSelectLayer={(id) => {
           if (layerPaint && layers.get(id)?.kind === 'reference') return
           setGroupPick(null)
