@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties } from 'react'
-import { PROP_LIGHT_COLORS, type EdgeBox, type HolderFacing, type HoldSide, type ItemHold, type KindFinish, type KindPanelView } from '../../../shared/kinds'
+import { PROP_LIGHT_COLORS, PROP_LIGHT_NAMES, type EdgeBox, type HolderFacing, type HoldSide, type ItemHold, type KindFinish, type KindPanelView } from '../../../shared/kinds'
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import type { PropCanvasSize } from '../../../shared/propCanvas'
 import type { CellPoint, StageTarget } from '../../../shared/stages'
@@ -24,7 +24,6 @@ const FACING_NAMES = { front: '정면', back: '뒷면' }
 const LAYER_NAMES = { front: '캐릭터 앞', back: '캐릭터 뒤' }
 const SIDES = ['left', 'right'] as const
 const FACINGS = ['front', 'back'] as const
-const LIGHT_NAMES: Record<string, string> = { [PROP_LIGHT_COLORS.warm]: '따뜻한 색', [PROP_LIGHT_COLORS.white]: '흰색' }
 const ICONS = { anchor: 'anchor', collision: 'rect', light: 'light', radius: 'circle', grip: 'hand' } as const
 
 export function useItemAnchor(target: StageTarget, enabled: boolean, finishEditId: string | null) {
@@ -256,7 +255,7 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
         <div className="fd-choice" role="group" aria-label="빛 색">
           {[...new Set([...Object.values(PROP_LIGHT_COLORS), light.color])].map(color => <button key={color} type="button" className="ws-btn"
             aria-pressed={light.color === color} onClick={() => { if (color !== light.color) saveLight({ color }) }}>
-            <span className="f3-light-color" style={{ background: color }} /> {LIGHT_NAMES[color] ?? `기존 색 ${color}`}</button>)}
+            <span className="f3-light-color" style={{ background: color }} /> {PROP_LIGHT_NAMES[color] ?? `기존 색 ${color}`}</button>)}
         </div>
       </fieldset>}
       {onSize && <button className="ws-btn" type="button" onClick={onSize}>그림판 크기</button>}
@@ -272,7 +271,7 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
         {!(hand && grip) && <p className="f3-caption">{grip ? '확정한 손 위치 없음' : '아이템의 잡는 점을 먼저 정해 주세요'}</p>}
       </HolderStage> : <p>{preview.motion || (holder ? `${holder.name} · 확정 그림 없음` : '들 캐릭터를 지정하지 않았습니다')}</p>}
     </div> : <div className="f3-center">
-      <div ref={picture} data-picture className="f3-picture" style={{ '--f3-w': width, '--f3-h': height,
+      <div ref={picture} data-picture className="f3-picture" style={{ '--f3-w': width, '--f3-h': height, '--f3-light': light?.color,
         ...(tool === 'radius' && light && { width: ringFit(light, width, height) }) } as CSSProperties}>
         <img src={src} alt={shown.kind === 'item' ? '아이템 작업본' : '소품 작업본'} draggable={false}
           style={finish.kind === 'item' && !disabled ? { cursor: 'crosshair' } : undefined}

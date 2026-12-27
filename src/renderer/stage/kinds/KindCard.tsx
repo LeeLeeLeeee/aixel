@@ -1,5 +1,5 @@
 import type { FinishWrites } from '../../workspace/assets/useFinishQueue'
-import { PROP_LIGHT_COLORS, PROP_STATES, PROP_STATE_LABELS, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
+import { PROP_LIGHT_COLORS, PROP_LIGHT_NAMES, PROP_STATES, PROP_STATE_LABELS, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
 
 const point = (p: CellPoint | null): string => (p ? `(${p.x}, ${p.y})` : '없음')
@@ -15,7 +15,7 @@ function rows(finish: KindFinish | null, view: KindPanelView): [string, string][
     return [
       ['기준점', point(anchor)],
       ['부딪히는 영역', `왼쪽 ${collision.x}, 위 ${collision.y}, ${collision.width}×${collision.height}`],
-      ['빛', light ? `${point(light.at)}에서 반지름 ${light.radius}px` : '내지 않음']
+      ['빛', light ? `${PROP_LIGHT_NAMES[light.color] ?? light.color} · ${point(light.at)}에서 반지름 ${light.radius}px` : '내지 않음']
     ]
   }
   if (finish.kind === 'material') return [['변형 만들기', finish.route === 'swatch' ? '견본에서 자름' : '한 장에서 만듦']]
