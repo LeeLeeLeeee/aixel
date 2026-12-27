@@ -24,6 +24,8 @@ interface Source {
   id: string
   name: string
   date: string
+  player?: boolean
+  gameScale?: number
   read: () => Promise<Rgba>
 }
 
@@ -59,9 +61,10 @@ export async function gameScene(root: string, gameId: string, change?: Partial<S
   const sources: Record<ScenePart, Source[]> = { background: [], floor: [], hero: [] }
   for (const entry of profile.characters) {
     const image = await profilePicture(lib, entry).then((bytes) => visible(decodePng(bytes))).catch(() => null)
-    if (image) sources.hero.push({ id: heroId(`profile:${entry.file}`), name: entry.name, date: '', read: async () => image })
+    if (image) sources.hero.push({ id: heroId(`profile:${entry.file}`), name: entry.name, player: entry.player, gameScale: entry.gameScale, date: '', read: async () => image })
   }
   const hasHero = sources.hero.length > 0
+  const players = sources.hero.filter(row => row.player)
   for (const id of await listAssetIds(lib)) {
     const asset = await openAsset(lib, id).catch(() => null)
     if (!asset || (asset.meta.profile && asset.meta.profile.gameId !== gameId)) continue
@@ -110,7 +113,12 @@ export async function gameScene(root: string, gameId: string, change?: Partial<S
   const picture = async (part: ScenePart): Promise<ScenePicture | null> => {
     const rows = sources[part].sort((a, b) => b.date.localeCompare(a.date))
     const selected = part === 'hero' && wanted.hero ? heroId(wanted.hero) : wanted[part]
-    const row = rows.find(({ id }) => id === selected) ?? (part === 'hero' && (wanted.hero || (hasHero && rows.length > 1)) ? null : rows[0])
+    let row = rows.find(({ id }) => id === selected)
+    if (part === 'hero' && !wanted.hero && hasHero && rows.length > 1) {
+      row = players.length === 1 ? players[0] : undefined
+    } else if (!row && (part !== 'hero' || !wanted.hero)) {
+      row = rows[0]
+    }
     options[part] = rows.map(({ id, name }) => ({ id, name }))
     if (!row) return null
     const image = await row.read().catch(() => null)
@@ -125,7 +133,8 @@ export async function gameScene(root: string, gameId: string, change?: Partial<S
       const rgb = data[i] * 65536 + data[i + 1] * 256 + data[i + 2]
       if (palette.delete(rgb)) used.add(rgb)
     }
-    return { src: pngUrl(encodePng(image)), width, height }
+    const scale = row.gameScale ?? 1
+    return { src: pngUrl(encodePng(image)), width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
   }
   const background = await picture('background'), floor = await picture('floor'), hero = await picture('hero')
   const colors = profileColors.filter((color) => used.has(parseInt(color.slice(1), 16)))

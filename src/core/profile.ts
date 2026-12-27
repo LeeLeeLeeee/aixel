@@ -25,7 +25,7 @@ export interface GameProfile {
   referenceHeight: number | null
   /** The game screen's height in pixels (W154 D2); only guides a new character's size. */
   screenHeight?: number
-  characters: { name: string; file: string }[]
+  characters: { name: string; file: string; player?: boolean; gameScale?: number }[]
   items: { name: string; file: string; grip: { x: number; y: number } }[]
 }
 
@@ -59,7 +59,12 @@ export function parseGameProfile(value: unknown): GameProfile {
     ...(raw.screenHeight === undefined ? {} : { screenHeight: asInt(raw.screenHeight, '게임 프로필 screenHeight', 1) }),
     characters: asArray(raw.characters, '게임 프로필 characters').map((entry, i) => {
       const c = asRecord(entry, `characters[${i}]`)
-      return { name: asString(c.name, `characters[${i}].name`), file: asString(c.file, `characters[${i}].file`) }
+      return {
+        name: asString(c.name, `characters[${i}].name`),
+        file: asString(c.file, `characters[${i}].file`),
+        ...(c.player === true && { player: true }),
+        ...(typeof c.gameScale === 'number' && Number.isFinite(c.gameScale) && c.gameScale > 0 && { gameScale: c.gameScale })
+      }
     }),
     items: asArray(raw.items, '게임 프로필 items').map((entry, i) => {
       const item = asRecord(entry, `items[${i}]`)

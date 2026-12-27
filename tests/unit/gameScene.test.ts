@@ -40,6 +40,27 @@ it('uses the visible hero height and scene colors without editing the profile or
   expect(await readFile(file)).toEqual(before)
 })
 
+it('starts with the only player at game scale and keeps a manual choice', async () => {
+  const { root } = await tempLibrary()
+  const dir = join(root, 'profiles')
+  const image = blankImage(16, 48)
+  for (let y = 8; y < 40; y++) for (let x = 2; x < 14; x++) setPixel(image, x, y, RED)
+  const other = { name: '구름', file: 'other.png' }
+  const player = { name: '도토리', file: 'tol.png', player: true, gameScale: 1.5 }
+  for (const { file } of [other, player]) await writeFile(join(dir, file), encodePng(image))
+  const profile = { schemaVersion: 1, gameId: 'game', version: 1, view: 'side', tileSize: null,
+    palette: null, referenceHeight: 64, characters: [other, player], items: [] }
+  await writeJsonAtomic(join(dir, 'game.json'), profile)
+  const first = await gameScene(root, 'game')
+  expect(first.snapshot).toMatchObject({ hero: 'profile:tol.png', height: 48 })
+  expect(first.pictures.hero).toMatchObject({ width: 18, height: 48 })
+  expect(scenePrompt('prop', { scene: first.snapshot, palette: null })).toContain('48px')
+  await gameScene(root, 'game', { hero: 'profile:other.png' })
+  expect((await gameScene(root, 'game')).snapshot).toMatchObject({ hero: 'profile:other.png', height: 32 })
+  await writeJsonAtomic(join(dir, 'game.json'), { ...profile, characters: [{ ...other, player: true }, player] })
+  expect((await gameScene(root, 'game', { hero: null })).snapshot.hero).toBeNull()
+})
+
 it('keeps following new confirmations after a light change until a hero is chosen', async () => {
   const { root } = await tempLibrary('game')
   const confirm = async (name: string) => {
@@ -99,6 +120,7 @@ it('keeps a legacy hero across profile versions but asks again after removal', a
   const profile = { schemaVersion: 1, gameId: 'game', version: 3, view: 'side', tileSize: null,
     palette: null, referenceHeight: null, characters, items: [] }
   await writeJsonAtomic(join(dir, 'game.json'), profile)
+  expect((await gameScene(root, 'game')).snapshot.hero).toBeNull()
   await writeJsonAtomic(join(root, 'scenes/game.json'), { hero: 'profile:game/v2/characters/tol.png', floor: null, background: null, light: 'left' })
   expect((await gameScene(root, 'game')).snapshot.hero).toBe('profile:game/characters/tol.png')
   await writeJsonAtomic(join(dir, 'game.json'), { ...profile, characters: characters.slice(1) })
