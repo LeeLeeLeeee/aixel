@@ -5,7 +5,7 @@ import { opaqueBox } from '../../shared/mannequinHandles'
 import { cameraFor, posedModel, surfaceDepth, toScreen, type PosedModel } from '../../shared/mannequinModel'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import { templateById } from '../../shared/motionTemplates'
-import type { PlanPose } from '../../shared/motionPlan'
+import { NO_ROOM, type CanvasRoom, type PlanPose } from '../../shared/motionPlan'
 import type { Direction } from '../../shared/rig'
 import type { AssetHandle } from '../asset'
 import { weaponBoneOf } from '../methods/pixel/modelPose'
@@ -16,7 +16,7 @@ import { posePlacer, type CutArea, type Edges, type PosedFrame } from './poseShe
 
 interface Point { x: number; y: number }
 type Size = Pick<Rgba, 'width' | 'height'>
-interface WeaponSource { image: Rgba; grip: Point; axis: Point; hand: string; wristToGrip: Point }
+export interface WeaponSource { image: Rgba; grip: Point; axis: Point; hand: string; wristToGrip: Point }
 export interface WeaponGuide {
   occluded: Set<number>
   length: number
@@ -26,7 +26,7 @@ export interface WeaponGuide {
   bounds: Edges
 }
 
-export async function referenceWeapon(asset: AssetHandle, source: InputRef, parts: PartReference[], dir?: Direction, wide = 0): Promise<WeaponSource | null> {
+export async function referenceWeapon(asset: AssetHandle, source: InputRef, parts: PartReference[], dir?: Direction, room: CanvasRoom = NO_ROOM): Promise<WeaponSource | null> {
   if (!parts.some(({ equip }) => equip)) return null
   const reference = await referenceRig(asset, source, dir)
   if (!reference) return null
@@ -38,7 +38,7 @@ export async function referenceWeapon(asset: AssetHandle, source: InputRef, part
   const hand = bone?.parent && skeleton.bones.find(hand => hand.id === bone.parent)
   const image = parts.find(({ id }) => id === part?.id)?.image
   if (!image || !opaqueBox(image) || !bone || !hand || !tip) return null
-  const grip = { x: bone.pivot.x + wide + 0.5, y: bone.pivot.y + 0.5 }
+  const grip = { x: bone.pivot.x + room.wide + 0.5, y: bone.pivot.y + room.tall + 0.5 }
   return { image, grip, hand: hand.id, axis: { x: tip.x - bone.pivot.x, y: tip.y - bone.pivot.y },
     wristToGrip: { x: bone.pivot.x - hand.pivot.x, y: bone.pivot.y - hand.pivot.y } }
 }

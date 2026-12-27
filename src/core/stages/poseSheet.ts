@@ -44,7 +44,7 @@ export async function poseFrames(asset: AssetHandle, pose: PlanPose, arm: DrawnH
 }
 
 /** Limb name → its parts from the root end: each standing part's chain is a leg, any other sided chain an arm. */
-function limbsOf(template: MannequinTemplate) {
+export function limbsOf(template: MannequinTemplate) {
   const def = new Map(template.parts.map((part) => [part.id, part]))
   const limbs = new Map<string, { parts: string[]; leg: boolean; side: 'l' | 'r' }>()
   for (const part of template.parts) {

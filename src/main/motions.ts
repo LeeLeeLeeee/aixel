@@ -14,7 +14,7 @@ import { widenPlan } from '../core/stages/planCanvas'
 import { readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
 import { saveStrides } from '../core/stages/strides'
 import { readRedoDrafts, saveRedoDraft } from '../core/stages/redoDrafts'
-import type { AiPlanCut } from '../shared/motionPlan'
+import type { AiPlanCut, CanvasRoom } from '../shared/motionPlan'
 import type { CharacterGoal } from '../shared/characterTasks'
 import type { HeldArm } from '../shared/heldArm'
 import { importMotion, motionImportPreview, motionImportSources } from '../core/stages/motionImport'
@@ -93,8 +93,8 @@ export function registerMotionsIpc(): void {
     await savePlannedCuts(target, cuts, readPlanRules((await python()).resourceRoot), 'draft')
     return openMotion(target)
   })
-  ipcMain.handle(MOTIONS_IPC.widenPlan, async (_event, target: StageTarget, wide: number) => {
-    await widenPlan(target, wide)
+  ipcMain.handle(MOTIONS_IPC.widenPlan, async (_event, target: StageTarget, room: CanvasRoom) => {
+    await widenPlan(target, room)
     return openMotion(target)
   })
   ipcMain.handle(MOTIONS_IPC.saveStrides, async (_event, target: StageTarget, hash: string, cuts: Record<string, number> | null) => {

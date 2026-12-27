@@ -29,7 +29,8 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { drawnReference, latestReference, motionStageId, readMotion, type MotionSettings } from './motions'
 import { addModelDirections, modelMotionNameProblem, takeModelVersion, type PoseProjection } from './modelMotion'
 import { planWithDraftTimes } from './plannedMotion'
-import { levelShare, poseSheetPictures, savePoseMotions } from './poseMotion'
+import { widenPlan } from './planCanvas'
+import { levelShare, poseRoomOf, poseSheetPictures, savePoseMotions } from './poseMotion'
 import { draftPictures } from './motionDraftPicture'
 import { characterModel } from './modelOffer'
 import { readSketch } from './motionSketch'
@@ -282,6 +283,22 @@ export async function poseSession(target: Target, action: PoseAction, options: O
   const view = session.view!
   if (view.document.kind !== 'motion') throw new Error('동작 사본을 열 수 없습니다.')
   if (action.type === 'preview') session.directions = await previewDirections(asset, session, view.document, options)
+  if (action.type === 'widen') {
+    for (const [i, { dir, lack }] of (await previewDirections(asset, session, view.document, options)).entries()) {
+      if (!lack) continue
+      const at = i ? dir : undefined
+      const { room, stage } = await poseRoomOf(asset, session.copies.find(c => c.id === action.id)!, at)
+      const next = { wide: room.wide + lack.wide, tall: room.tall + lack.tall }
+      if (stage) await widenPlan({ ...target, stageId: stage.stageId }, next)
+      else await graphLock(asset, async () => {
+        const look = await lookOf(asset)
+        const copy = look.copies.find(c => c.id === action.id)!
+        copy.rooms = { ...copy.rooms, [at ?? 'base']: next }
+        await writeJsonAtomic(path(asset), look)
+      })
+    }
+    return poseContext(await stageAsset(target), action.id)
+  }
   if (action.type === 'look') {
     if (!Number.isFinite(action.amount) || action.amount < 0 || action.amount > 1 || !session.directions.some(d => !d.flip && d.dir === action.dir)) throw new Error('그리는 방향의 과장은 0~1입니다.')
     await graphLock(asset, async () => {

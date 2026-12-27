@@ -10,7 +10,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual as equal } from 'node:util'
 import type { PictureFeature } from '../../shared/picturePixels'
-import { planKeys, planProblems, POSE_FIRST, type AiPlanCut, type PlanPose } from '../../shared/motionPlan'
+import { planKeys, planProblems, POSE_FIRST, type AiPlanCut, type PlanPose, type PlanCheck } from '../../shared/motionPlan'
 import type { RunStartRequest } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -39,13 +39,14 @@ import { cutAreas, directPoseZoom, drawingHead, drawPoses, headTilt, limbDepthPa
 import { fill, readWords } from './drawCode'
 import { AREA_SPARE, directRequest, feetRow, fileNames, measureDirect, otherMotion, placeDirect, readDirectHands, rotatedHead, wrongLines, type DirectJob } from './directDraw'
 import { runRecordPath, type RunRecord } from './planRecord'
-import { wideOf, widened } from './planCanvas'
+import { grown, roomOf, widened } from './planCanvas'
 import { referenceHead } from './referenceHead'
 import { correctLimbDepth, limbDepthFailed, limbDepthNote } from './directPartLayers'
 import { keepDrawnLayers } from './cutLayers'
 import { referenceLimbMaterials, referenceParts } from './directPartReferences'
 import { referenceWeapon, weaponArea, weaponGuides, weaponLines } from './directWeapon'
 import { drawnHeldArm } from './heldArm'
+import { jointNotes, limbModels, readVerdicts, type LookAt } from './jointCheck'
 import { graphLock, readPinned, versionRef } from './state'
 
 /**
@@ -74,7 +75,7 @@ interface PlannedPrepared {
   pythonPath: string
 }
 
-async function checkKeptCuts(asset: AssetHandle, draft: PixelDocument, size: PixelDocument, kept: string[]): Promise<void> {
+async function checkKeptCuts(asset: AssetHandle, draft: PixelDocument, size: { width: number; height: number }, kept: string[]): Promise<void> {
   if (size.width >= draft.width && size.height >= draft.height) return
   for (const id of kept) {
     const box = paintedBox(await renderFrame(draft, { blobs: asset.blobs }, id, PREVIEW_KINDS))
@@ -96,11 +97,11 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
     throw new Error(`계획을 고친 뒤 그림을 만듭니다: ${problems.map((p) => `${where(p.cutId)}${p.text}`).join(' / ')}`)
   }
   const { asset, settings: { dir }, inputs: [source] } = prepared
-  const wide = wideOf(settings)
+  const room = roomOf(settings)
   const { document } = await readPinned(asset, source)
   const [features, headSource] = await Promise.all([
     pinnedMotionFeatures(asset, prepared.inputs),
-    referenceHead(asset, source, { width: document.width + 2 * wide, height: document.height }, dir, wide)
+    referenceHead(asset, source, grown(document, room), dir, room)
   ])
   if (task.kind === 'stage') {
     const all = plan.cuts.map(({ cutId }) => cutId)
@@ -112,7 +113,7 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
     const send = all.filter((id) => !hand.includes(id))
     if (!send.length) throw new Error('모든 컷을 손질했습니다. 「손질한 컷도」를 켜야 새 기준으로 다시 그립니다.')
     refuseWholeCuts(draft.document, send)
-    if (hand.length) await checkKeptCuts(prepared.asset, draft.document, (await readPinned(prepared.asset, settings.source)).document, hand)
+    if (hand.length) await checkKeptCuts(prepared.asset, draft.document, grown((await readPinned(prepared.asset, settings.source)).document, room), hand)
     return { send, features, rebase: true, headSource }
   }
   if (task.kind !== 'redo' || task.redo.kind !== 'cuts' || !draft) throw new Error('다시 그릴 컷을 골라 주세요.')
@@ -134,8 +135,8 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
 async function baseImage(prepared: PlannedPrepared): Promise<{ document: PixelDocument; image: Rgba; png: Buffer; own: Rgba }> {
   const document = (await readPinned(prepared.asset, prepared.inputs[0])).document
   const own = await motionReferenceImage(prepared.asset, document, prepared.settings.dir)
-  const image = widened(own, wideOf(prepared.settings))
-  return { document: { ...document, width: image.width }, image, png: encodePng(image), own }
+  const image = widened(own, roomOf(prepared.settings))
+  return { document: { ...document, width: image.width, height: image.height }, image, png: encodePng(image), own }
 }
 
 /** The person's words for the whole motion (「자세 메모」), or '' when only the name or the direction was filled in. */
@@ -232,9 +233,9 @@ async function directJob(prepared: PlannedPrepared, pose: PlanPose, base: Rgba) 
   const poseZoom = directPoseZoom(base)
   const hidden: HiddenFar[] = []
   const { pose: headPose, reference } = drawingHead(drawnPose, frames[0], base, headSource ??
-    await referenceHead(asset, prepared.inputs[0], base, settings.dir, wideOf(settings)))
+    await referenceHead(asset, prepared.inputs[0], base, settings.dir, roomOf(settings)))
   const still = await stillPicture(prepared, base, doc, send)
-  const parts = still ? [] : await referenceParts(asset, prepared.inputs[0], base, drawnPose.fit, frames[0].model, settings.dir, wideOf(settings))
+  const parts = still ? [] : await referenceParts(asset, prepared.inputs[0], base, drawnPose.fit, frames[0].model, settings.dir, roomOf(settings))
   const [{ areas, head }, poses] = await Promise.all([
     cutAreas(drawnPose, frames, base, AREA_SPARE, doc.loop, reference?.box, headPose.drawHeadSize),
     drawPoses(drawnPose, frames, base, poseZoom, undefined, hidden)
@@ -242,7 +243,7 @@ async function directJob(prepared: PlannedPrepared, pose: PlanPose, base: Rgba) 
   const document = (await readPinned(asset, prepared.inputs[0])).document
   const shadeRamps = document.ramps?.map(({ colors }) => colors)
   const limbReferences = referenceLimbMaterials(drawnPose, parts, document.palette, shadeRamps)
-  const weaponSource = await referenceWeapon(asset, prepared.inputs[0], parts, settings.dir, wideOf(settings))
+  const weaponSource = await referenceWeapon(asset, prepared.inputs[0], parts, settings.dir, roomOf(settings))
   const weapons = weaponGuides(drawnPose, frames, base, weaponSource, doc)
   weaponLines(poses, weapons, poseZoom)
   const headReference = head && !still ? rotatedHead(base, head, 0, reference?.mask).image : undefined
@@ -255,6 +256,7 @@ async function directJob(prepared: PlannedPrepared, pose: PlanPose, base: Rgba) 
       left: Math.min(limit.left, box.left), top: Math.min(limit.top, box.top), right: Math.max(limit.right, box.right), bottom: Math.max(limit.bottom, box.bottom)
     } }) }
   }
+  const joints = still ? null : limbModels(drawnPose, frames, base)
   const job: DirectJob = { base, palette: document.palette, limbReferences, parts, headReference, weaponReference: weapons.length ? weaponSource?.image : undefined, head, poseZoom, ...(still && { still }), cuts: cuts.map(({ cutId }, i) => {
     const at = doc.cuts.findIndex(({ id }) => id === cutId)
     if (at < 0) throw new Error('자세에 없는 컷이 있습니다. 자세 화면에서 다시 확정해 주세요.')
@@ -262,7 +264,7 @@ async function directJob(prepared: PlannedPrepared, pose: PlanPose, base: Rgba) 
     const headGuide = head && Math.abs(tilt) >= Math.PI / 4 && !still ? rotatedHead(base, head, tilt, reference?.mask) : undefined
     const weapon = weapons[at]
     return { cutId, number: i + 1, area: weaponArea(areaOf(areas[at]), weapon, base), weapon, pose: poses[at],
-      ...(!still && { hidden: hidden[at], depthPairs: limbDepthPairs(drawnPose.fit, frames[at].model) }), headGuide }
+      ...(!still && { hidden: hidden[at], depthPairs: limbDepthPairs(drawnPose.fit, frames[at].model) }), ...(joints && { joints: joints[at] }), headGuide }
   }) }
   return { job, cuts, posed, drawnPose }
 }
@@ -295,6 +297,18 @@ async function directCli(prepared: PlannedPrepared, pose: PlanPose, folder: stri
   ])
 }
 
+/** The 모형's arms and legs in every cut of the motion, by cut; null when there is nothing to hold a drawing against. */
+export async function motionLimbs(asset: AssetHandle, { aiPlan, dir }: MotionSettings, canvas: { width: number; height: number }) {
+  if (!aiPlan?.pose) return null
+  const { size: _size, ...pose } = aiPlan.pose
+  const { doc, frames } = await poseFrames(asset, pose, await drawnHeldArm(asset, dir))
+  const models = limbModels(pose, frames, canvas)
+  return models && { scale: pose.fit.scale, cuts: new Map(doc.cuts.map(({ id }, i) => [id, models[i]])) }
+}
+
+/** Cuts whose joints are read at the same time. */
+const READERS = 6
+
 /** The cuts as the AI left them, measured again and put on the run's document. */
 export async function completePlannedCli(prepared: PlannedPrepared, folder: string, guard: () => void, runId: string | undefined, live?: PlannedLive): Promise<PixelDocument> {
   if (prepared.aiDraft?.from !== 'document') throw new Error('그림을 넣을 동작 작업본을 찾을 수 없습니다.')
@@ -316,6 +330,20 @@ export async function completePlannedCli(prepared: PlannedPrepared, folder: stri
   const hands = await readDirectHands(folder, job)
   guard()
   const { document, checks, drawn } = await placeDirect(prepared.asset, prepared.aiDraft.document, cuts)
+  const { look } = live ?? {}
+  if (look) {
+    live?.progress?.('그린 컷의 관절을 확인하는 중')
+    for (let i = 0; i < cuts.length; i += READERS) {
+      await Promise.all(cuts.slice(i, i + READERS).map(async ({ cutId, number, png, notes }) => {
+        const models = job.cuts.find((cut) => cut.cutId === cutId)?.joints
+        if (!png || !models) return
+        const items = jointNotes(cutId, await readVerdicts(prepared, join(folder, 'joints', String(number)), png, models, drawnPose.fit.scale, look))
+        checks[cutId].items.push(...items)
+        notes.push(...items.filter(({ joints }) => joints).map(({ text }) => text))
+      }))
+      guard()
+    }
+  }
   if (runId) await writeJsonAtomic(runRecordPath(prepared.stage, runId), {
     checks, drawn, hands: Object.fromEntries(Object.entries(hands).filter(([id]) => drawn.includes(id)))
   } satisfies RunRecord as unknown as JsonValue)
@@ -328,7 +356,7 @@ export async function completePlannedCli(prepared: PlannedPrepared, folder: stri
   return document
 }
 
-export interface PlannedLive { signal?: AbortSignal; progress?: (text: string) => void }
+export interface PlannedLive { signal?: AbortSignal; progress?: (text: string) => void; look?: LookAt }
 
 /**
  * 받기: the sent cuts whose plan picture side and picture (every visible layer) are still as at the start are put on
@@ -349,7 +377,7 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
       throw new Error('실행 중에 기준 그림이 바뀌었습니다. 다시 그려 주세요.')
     }
     if (!settings.aiPlan || settings.aiPlan.state !== 'ready') throw new Error('AI 계획이 사라졌습니다.')
-    if (wideOf(settings) !== wideOf(prepared.settings)) throw new Error('실행 중에 캔버스 너비가 바뀌었습니다. 다시 그려 주세요.')
+    if (!equal(roomOf(settings), roomOf(prepared.settings))) throw new Error('실행 중에 캔버스 크기가 바뀌었습니다. 다시 그려 주세요.')
     const nowKeys = planKeys(settings.aiPlan.cuts, settings.request.loop)
     const thenKeys = planKeys(frozen.cuts, prepared.settings.request.loop)
     const current = await stage.hasDraft() ? await stage.readDraft() : null
@@ -464,15 +492,17 @@ export function changesBetween(before: PixelDocument, after: PixelDocument) {
 
 /**
  * 「다시 검사」 and after 받기: each cut's own picture checks (height and footing against the 기준, colors off the
- * palette, missing), written per cel so a cut painted later is checked again.
+ * palette, missing), written per cel so a cut painted later is checked again. `found`: what a run made of the cuts' new pictures.
  */
-export async function recordPlannedNotes(asset: AssetHandle, stage: StageStore<PixelDocument>, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>): Promise<void> {
+export async function recordPlannedNotes(asset: AssetHandle, stage: StageStore<PixelDocument>, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>,
+  found: readonly PlanCheck[] = []): Promise<void> {
   await graphLock(asset, async () => {
     const settings = await readMotion(stage)
     if (!settings.aiPlan || !(await stage.hasDraft())) return
     const draft = await stage.readDraft()
     const used = draft.origin?.inputs[0] ?? settings.source
     const notes = await plannedNotes(asset, settings, draft.document, used, await readPlanChecks(stage), rules)
+    for (const item of found) notes[item.cutId]?.items.push(item)
     await writeJsonAtomic(planChecksPath(stage), notes as unknown as JsonValue)
   })
 }

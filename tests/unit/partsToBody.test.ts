@@ -96,4 +96,21 @@ describe('부위로 몸 틀 초안 규칙 (M12d D1)', () => {
     expect([shin.sign, shin.min, shin.max]).toEqual([1, -30, 150])
     expect([fore.sign, fore.min, fore.max]).toEqual([-1, 0, 90])
   })
+
+  it('W240: 사람형의 팔꿈치와 무릎은 0°부터 굽고, 동물 다리는 뒤로 30°를 남긴다', async () => {
+    const { input } = await mouse()
+    // The same rig with the names a person's has in 06.
+    const legs = { hl_near_thigh: 'leg_near_up', hl_far_thigh: 'leg_far_up', hl_near_shin: 'leg_near_lo', hl_far_shin: 'leg_far_lo' }
+    const arms = { fl_near_up: 'arm_near_up', fl_far_up: 'arm_far_up', fl_near_lo: 'arm_near_lo', fl_far_lo: 'arm_far_lo' }
+    const named = (names: Record<string, string>) =>
+      JSON.parse(JSON.stringify(input), (_, value) => typeof value === 'string' ? names[value] ?? value : value) as PartsInput
+    const ranges = (from: PartsInput, id: string) => {
+      const { plan } = draft(from, { label: '몸' }, null, id)
+      return Object.fromEntries(plan.parts.flatMap((p) => /^(leg|arm|hl|fl)_l_(lo|shin)$/.test(p.id) ? [[p.id, p.angles[0].min]] : []))
+    }
+    expect(ranges(named({ ...legs, ...arms }), '~draft-person')).toEqual({ leg_l_lo: 0, arm_l_lo: 0 })
+    // A leg with a person's name on a body without arms is an animal's.
+    expect(ranges(named(legs), '~draft-bird')).toEqual({ leg_l_lo: -30, fl_l_lo: -30 })
+    expect(ranges(input, '~draft-animal')).toEqual({ hl_l_shin: -30, fl_l_lo: -30 })
+  })
 })

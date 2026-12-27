@@ -2,6 +2,7 @@
  * W99 k4 동작 ②안: the AI plans a motion's cuts first (`AiMotionPlan`), a person edits the plan in the cut row, and only
  * 「그림 만들기」 draws one sheet from a frozen copy of it. The plan's limits come from `resources/stages/motion-plan.json`.
  */
+import type { JointLines } from './drawnJoints'
 import type { MannequinFit } from './mannequin'
 
 /** One planned cut. `cutId` is the app's and never changes while the cut lives (order, time and words may). */
@@ -46,19 +47,29 @@ export interface PoseSize {
 }
 
 /** `wide` (W137): the `AiMotionPlan.wide` with which this sheet's cuts all fit. */
-export interface PlanCheck { cutId: string; level: 'block' | 'note'; text: string; redrawReason?: string; wide?: number }
+/** `joints` (W240): the limb that does not bend as the 모형, for the screen to draw over the cut. */
+export interface PlanCheck { cutId: string; level: 'block' | 'note'; text: string; redrawReason?: string; wide?: number; joints?: JointLines }
 
 /**
  * W143: a note that only says the app could not compare a feature with the 기준 그림 (no difference was found): the
  * feature's name, and how many places of it. Read from the words, so motions saved before are told apart too.
  */
-export function unverifiedFeature({ level, text }: PlanCheck): { name: string; places?: number } | null {
+export function unverifiedFeature({ level, text }: PlanCheck): { name: string; places?: number; limbs?: number } | null {
   if (level !== 'note') return null
   if (text === '손질한 컷의 특징 미확인') return { name: '손질한 컷의 특징' }
+  const joints = /^관절 미확인 · (.+)$/.exec(text)?.[1]
+  if (joints) return { name: `관절 · ${joints}`, limbs: /^(가까운|먼) /.test(joints) ? 1 : 4 }
   const name = /^특징 미확인 · (.+)$/.exec(text)?.[1]
   if (!name) return null
   const small = /^(기준 그림의 작은 특징) (\d+)곳$/.exec(name)
   return small ? { name: small[1], places: Number(small[2]) } : { name }
+}
+
+/** The folded line of what the app could not tell: the arms and legs it says nothing of are counted by themselves (W240). */
+export function unverifiedWords(all: readonly { limbs?: number }[]): string {
+  const limbs = all.reduce((sum, one) => sum + (one.limbs ?? 0), 0)
+  const features = all.filter((one) => !one.limbs).length
+  return [limbs && `관절 확인 필요 · 팔다리 ${limbs}개`, features && `앱이 확인하지 못한 특징 ${features}곳`].filter(Boolean).join(' / ')
 }
 
 export interface AiPlanLimits {
@@ -107,7 +118,17 @@ export interface AiMotionPlan {
   pose?: PlanPose
   /** W137: cells added to the 기준 그림's canvas on each side, for a weapon that reaches past it. `pose` and `hands` are on the wide canvas. */
   wide?: number
+  /** W240: cells added above it, for a body or a weapon that goes over the top. The floor row moves down with the picture. */
+  tall?: number
 }
+
+/** W240: the cells a motion's canvas has beyond the 기준 그림's: `wide` on each side, `tall` above. */
+export interface CanvasRoom { wide: number; tall: number }
+
+export const NO_ROOM: CanvasRoom = { wide: 0, tall: 0 }
+
+/** 「양쪽 3칸, 위 5칸」 */
+export const roomWords = ({ wide, tall }: CanvasRoom): string => [wide && `양쪽 ${wide}칸`, tall && `위 ${tall}칸`].filter(Boolean).join(', ')
 
 export type PlanProblem = { cutId: string | null; field: 'cuts' | 'durationMs' | 'poseText'; text: string }
 

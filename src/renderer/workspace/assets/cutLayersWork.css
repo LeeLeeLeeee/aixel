@@ -13,3 +13,11 @@
 .cl-anchor { display: grid; gap: 4px; width: 100%; }
 .cl-hint { max-width: 220px; margin: 0; line-height: 1.5; word-break: keep-all; }
 .cl .pp-unseen > summary { display: flex; align-items: center; }
+.lw-art .cl-joint polyline { fill: none; stroke-width: .4; stroke-linejoin: round; stroke-linecap: round; }
+.lw-art .cl-joint .cl-joint-rim { stroke: #fff; stroke-width: .8; }
+.lw-art .cl-joint circle { stroke: #fff; stroke-width: .2; }
+.lw-art .cl-joint-model polyline:not(.cl-joint-rim) { stroke: #1f6feb; }
+.lw-art .cl-joint-model circle { fill: #1f6feb; }
+.lw-art .cl-joint-read polyline:not(.cl-joint-rim) { stroke: #e5202b; }
+.lw-art .cl-joint-read circle { fill: #e5202b; }
+.cl-verdict-off { color: #fb794d; }

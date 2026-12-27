@@ -1,4 +1,5 @@
 /** W233: the layers of a drawn motion's cuts, kept beside the motion, and one of them drawn anew in one cut or in all. */
+import type { JointLimb, JointVerdict } from './drawnJoints'
 import type { LayerSplitFailure } from './characterLayers'
 
 /** The same thing already drawn elsewhere: in another cut of this motion, or in the standing picture's 레이어. */
@@ -7,7 +8,9 @@ export type LayerSample = { from: 'cut'; cutId: string } | { from: 'standing' }
 export type CutLayersJob =
   | { job: 'split'; cutId: string }
   /** `sample`: null when the person wants another thing; left out, the app sends the first sure one it has. */
-  | { job: 'redraw'; cutIds: string[]; layerId: string; request: string; sample?: LayerSample | null; anchorId?: string; follow?: true }
+  | { job: 'redraw'; cutIds: string[]; layerId: string; request: string; sample?: LayerSample | null; anchorId?: string; follow?: true
+    /** W240: the limb it was asked for, bent another way than the 모형: the new pictures' joints are read again. */
+    limb?: JointLimb }
 
 export interface CutLayer {
   id: string
@@ -54,4 +57,4 @@ export type CutLayersAction =
   | { type: 'move'; layerId: string; sample: LayerSample; anchorId?: string; draftHash: string; apply?: true }
   | { type: 'result'; runId: string }
 
-export type CutLayersAnswer = { view?: CutLayersView; move?: LayerMove; pictures?: Record<string, string> }
+export type CutLayersAnswer = { view?: CutLayersView; move?: LayerMove; pictures?: Record<string, string>; joints?: Record<string, JointVerdict[] | null> }

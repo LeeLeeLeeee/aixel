@@ -306,7 +306,7 @@ const motionsApi: AixelMotionsApi = {
   cutLayers: (target, action) => ipcRenderer.invoke(MOTIONS_IPC.cutLayers, target, action),
   editPlan: (target, cuts) => ipcRenderer.invoke(MOTIONS_IPC.editPlan, target, cuts),
   saveStrides: (target, hash, cuts) => ipcRenderer.invoke(MOTIONS_IPC.saveStrides, target, hash, cuts),
-  widenPlan: (target, wide) => ipcRenderer.invoke(MOTIONS_IPC.widenPlan, target, wide),
+  widenPlan: (target, room) => ipcRenderer.invoke(MOTIONS_IPC.widenPlan, target, room),
   actions: (root) => ipcRenderer.invoke(MOTIONS_IPC.actions, root),
   onActionsChanged: (listener) => {
     ipcRenderer.on(MOTIONS_IPC.actionsChanged, listener)

@@ -12,6 +12,7 @@ import { openAsset, type AssetHandle } from '../../core/asset'
 import { openLibrary } from '../../core/library'
 import type { BlobStore } from '../../core/blobs'
 import type { TileRunOptions } from '../../core/kinds/tileRun'
+import type { LookAt } from '../../core/stages/jointCheck'
 import type { PolishOptions } from '../../core/stages/motionPolish'
 import type { KindArtifacts } from '../../core/stages/kinds'
 import type { MethodScriptResult } from '../../core/stages/methodScript'
@@ -100,7 +101,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
   } | null>
   completeStageCli?(prepared: P, runDir: string, message: string | null, guard: () => void, first?: string | null, runId?: string, note?: (text: string) => void,
     /** The run's stop and a progress line, for work done after the CLI answered (W99 k4: the shared pixel step). */
-    live?: { signal: AbortSignal; progress: (text: string) => void }): Promise<PixelDocument | null>
+    live?: { signal: AbortSignal; progress: (text: string) => void; look?: LookAt }): Promise<PixelDocument | null>
   motionPreview?(document: PixelDocument, ctx: { blobs: BlobStore }): Promise<string>
   /** W71 리뷰 6: a drawn motion run's 「적용 후」 document, on the newest draft as accepting makes it. */
   motionAfterDocument?(asset: AssetHandle, stageId: string, runId: string, result: PixelDocument): Promise<PixelDocument>

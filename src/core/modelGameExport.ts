@@ -39,7 +39,7 @@ export async function modelGameMotions(asset: AssetHandle, send: ModelPoseSend, 
     const outside = cutsOutside(fitted, frames, { width, height })
     const wide = Math.max(0, ...outside.map((cut) => cut?.across ?? 0))
     const canvas = { width: width + 2 * wide, height }
-    const moved = movedPose(fitted, wide)
+    const moved = movedPose(fitted, { wide, tall: 0 })
     const clipped = cutsOutside(moved, frames, canvas).flatMap((cut, i) => cut ? [i + 1] : [])
     if (clipped.length) throw new Error(`${name}: 캔버스 밖으로 나가는 컷이 있습니다 (${clipped.join(', ')}).`)
     const supportRows: number[] | undefined = moved.fit.view.elevation ? [] : undefined

@@ -9,6 +9,7 @@ import { basename, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { jointWords, JOINT_LIMBS, type LimbModel } from '../../shared/drawnJoints'
 import type { PlanCheck } from '../../shared/motionPlan'
 import type { RunWorker } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
@@ -56,7 +57,7 @@ export interface DirectJob {
   /** A motion that hardly moves: every cut is `picture` (null: the first cut drawn) but for the cells that breathe. */
   still?: { picture: Rgba | null }
   /** `number`: the cut's place among the ones sent, which names its files. */
-  cuts: { cutId: string; number: number; area: CutArea; pose?: Rgba; hidden?: HiddenFar; headGuide?: HeadGuide; weapon?: WeaponGuide; depthPairs?: LimbDepthPair[] }[]
+  cuts: { cutId: string; number: number; area: CutArea; pose?: Rgba; hidden?: HiddenFar; headGuide?: HeadGuide; weapon?: WeaponGuide; depthPairs?: LimbDepthPair[]; joints?: LimbModel[] }[]
 }
 
 interface HeadGuide { image: Rgba; angle: number; residual: number }
@@ -239,7 +240,9 @@ export async function directRequest(tools: { resourceRoot: string; pythonPath: s
   const { base, head } = job
   const guided = job.cuts.flatMap(({ number, headGuide }) => headGuide
     ? [fill(words['도는 머리 컷'], { cut: String(number), angle: String(headGuide.angle), residual: String(headGuide.residual) })] : [])
+  const jointed = job.cuts.flatMap(({ number, joints = [] }) => joints.map((limb) => `${number}컷 ${JOINT_LIMBS[limb.limb]}: ${jointWords(limb)}`))
   const values = {
+    joints: jointed.length ? `${words['관절']}\n${jointed.join('\n')}\n` : '',
     headCuts: guided.length ? `${guided.join('\n')}\n` : '',
     ...told, ...hiddenWords(job.cuts, words), count: String(job.cuts.length), width: String(base.width), height: String(base.height), zoom: String(zoom), poseZoom: String(job.poseZoom),
     left: String(box.left), right: String(box.right), top: String(box.top), bottom: String(box.bottom),

@@ -18,7 +18,7 @@ import { modelHeldArm } from '../../src/core/stages/heldArm'
 import { setHeldArm } from '../../src/core/stages/motionPick'
 import { poseSession, previewDirections } from '../../src/core/stages/motionPose'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
-import { movedPose, poseWide, widened, widenPlan } from '../../src/core/stages/planCanvas'
+import { movedPose, poseRoom, widened, widenPlan } from '../../src/core/stages/planCanvas'
 import { poseHandFields } from '../../src/core/stages/poseHands'
 import { levelShare, OUTSIDE, planPose } from '../../src/core/stages/poseMotion'
 import { cutsOutside } from '../../src/core/stages/poseSheet'
@@ -441,11 +441,11 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     const [{ aiPlan: narrow }, { document }, first] = [await readMotion(stage), await stage.readDraft(), await picture(0)]
     const hand = async () => (await poseHandFields(await openAsset(lib, assetId), stage, await readMotion(stage), { version: 99, document: (await stage.readDraft()).document }, null)).hand!.hands
     const held = await hand()
-    await widenPlan(at, wide)
+    await widenPlan(at, { wide, tall: 0 })
     const draft = (await stage.readDraft()).document
     expect([draft.width, draft.height]).toEqual([document.width + 2 * wide, document.height])
     // The body, its hands and its model all move by the cells added on the left.
-    expect(await picture(0)).toEqual(widened(first, wide))
+    expect(await picture(0)).toEqual(widened(first, { wide, tall: 0 }))
     expect((await readMotion(stage)).aiPlan!.pose!.fit.ground.x).toBe(narrow!.pose!.fit.ground.x + wide)
     const moved = await hand()
     for (const side of ['left', 'right'] as const) {
@@ -454,22 +454,59 @@ describe('W126 모형을 보고 새로 그리는 동작', () => {
     await stage.undoEdit()
     expect((await stage.readDraft()).document).toEqual(document)
     expect((await readMotion(stage)).aiPlan).toEqual(narrow)
+    // W240: cells above move the picture, the ground point and the floor row down together.
+    const tall = 5
+    await widenPlan(at, { wide, tall })
+    expect(await picture(0)).toEqual(widened(first, { wide, tall }))
+    const { pose, hands } = (await readMotion(stage)).aiPlan!
+    expect(pose!.fit.ground).toEqual({ x: narrow!.pose!.fit.ground.x + wide, y: narrow!.pose!.fit.ground.y + tall })
+    expect(pose!.floor).toBe(narrow!.pose!.floor + tall)
+    expect(hands).toEqual(narrow!.hands && Object.fromEntries(Object.entries(narrow!.hands).map(([id, points]) => [id, points.map(({ x, y }) => ({ x: x + wide, y: y + tall }))])))
+    await stage.undoEdit()
+    expect((await stage.readDraft()).document).toEqual(document)
+    expect((await readMotion(stage)).aiPlan).toEqual(narrow)
   }, 60_000)
 
   it('W137: 모형이 캔버스 옆으로 나가면 AI를 부르기 전에 넓힐 칸 수를 안다', async () => {
     const [asset, settings] = [await openAsset(lib, assetId), await readMotion(await stageOf('긴 무기 공격-e'))]
     const narrow = settings.aiPlan!
-    const initial = await poseWide(asset, settings) ?? 0
-    const pose = movedPose(narrow.pose!, initial)
+    const initial = (await poseRoom(asset, settings))?.wide ?? 0
+    const pose = movedPose(narrow.pose!, { wide: initial, tall: 0 })
     const plan = { ...narrow, pose, wide: initial }
-    expect(await poseWide(asset, { ...settings, aiPlan: plan })).toBeNull()
+    expect(await poseRoom(asset, { ...settings, aiPlan: plan })).toBeNull()
     // Place the fitted model far enough to the right that the blow reaches past the canvas.
     const long = { ...pose, fit: { ...pose.fit, ground: { ...pose.fit.ground, x: pose.fit.ground.x + 28 } } }
-    const asked = (wide: number) => poseWide(asset, { ...settings, aiPlan: { ...plan, pose: movedPose(long, wide - initial), wide } })
+    const asked = async (wide: number) => (await poseRoom(asset, { ...settings, aiPlan: { ...plan, pose: movedPose(long, { wide: wide - initial, tall: 0 }), wide } }))?.wide ?? null
     const wide = (await asked(initial))!
     expect(wide).toBeGreaterThan(initial)
     expect([await asked(wide), await asked(wide - 1)]).toEqual([null, wide])
   }, 30_000)
+
+  it('W240: 위로 나가는 자세는 그리기 전에 자세 화면에서 한 번에 넓히고, 발 줄은 그림과 함께 내려간다', async () => {
+    const name = '높은 공격'
+    const made = await poseSession(target(), { type: 'create', name, request: '', template: 'humanoid-attack' }, options)
+    const { id, hash, document } = made.view!
+    const doc = structuredClone(document as MotionDoc)
+    const high = doc.cuts[1]
+    high.support = []
+    doc.keys[high.id] = { ...doc.keys[high.id], pose: { ...doc.keys[high.id]?.pose, 'root.y': 0.9 } }
+    await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash, reason: '높이', document: doc })
+    const seen = async () => (await poseSession(target(), { type: 'preview', id }, options)).directions[0]
+    const before = await seen()
+    expect(before.lack!.tall).toBeGreaterThan(0)
+    await poseSession(target(), { type: 'widen', id }, options)
+    const after = await seen()
+    expect([after.lack, after.sheetAt!.height]).toEqual([undefined, before.sheetAt!.height + before.lack!.tall])
+    const { view } = await poseSession(target(), { type: 'open', id }, options)
+    await poseSession(target(), { type: 'draw', id, hash: view!.hash }, options)
+    const stage = await stageOf(name)
+    const settings = await readMotion(stage)
+    expect(settings.aiPlan).toMatchObject({ tall: before.lack!.tall })
+    expect(settings.aiPlan!.pose!.fit.ground.y).toBeCloseTo(made.fit.ground.y + before.lack!.tall)
+    expect(await poseRoom(await openAsset(lib, assetId), settings)).toBeNull()
+    await drawAndTake(name, { kind: 'stage' })
+    expect((await stage.readDraft()).document.height).toBe(before.sheetAt!.height + before.lack!.tall)
+  }, 60_000)
 
   it('W154: 작게 그려진 모형 컷은 알리기만 하고, 골라 다시 그리면 다른 컷은 그대로다', async () => {
     const name = '작은 컷 공격'

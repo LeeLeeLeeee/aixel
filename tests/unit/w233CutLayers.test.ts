@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -110,6 +110,16 @@ describe('W233 동작에서 부위 바꾸기', () => {
     layer.cels[cuts[1].cutId].image = await asset.blobs.put(encodePng(painted), 'png')
     await stage.replaceDraft(next, 'human', draft.origin!, draft)
     expect((await view()).cuts.map(({ layers }) => layers?.length)).toEqual([3, undefined, 3])
+  })
+
+  it('W240: 다른 동작에서 붙인 컷은 그 동작에 보관한 레이어를 쓰고, 크기가 다르면 쓰지 않는다', async () => {
+    const other = join(stage.dir, '..', 'motion-other')
+    await mkdir(other)
+    await rename(join(stage.dir, 'cut-layers'), join(other, 'cut-layers'))
+    expect((await view()).cuts[0].layers?.map(({ id }) => id)).toEqual(['torso', 'head', 'scarf'])
+    const draft = await stage.readDraft()
+    await stage.applyEdit({ author: 'human', baseHash: documentHash(draft.document), reason: '넓히기', changes: [{ type: 'value', path: ['width'], before: 24, after: 26 }] })
+    expect((await view()).cuts[0].layers).toBeNull()
   })
 
   it('이 컷만 그린 모자를 다른 컷의 머리 위치로 옮기고, 머리가 돈 컷은 남긴다. 되돌리면 옛 레이어가 다시 맞는다', async () => {

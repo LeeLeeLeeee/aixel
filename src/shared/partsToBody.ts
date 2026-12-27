@@ -392,12 +392,17 @@ function bendSign(reach: Reach, way: BendWay): 1 | -1 {
   return turn.dot(BEND_WAY[way]) >= 0 ? 1 : -1
 }
 
-/** A 굽힘 관절 that bends one way: up to 150° that way, 30° back (a knee can straighten past straight a little). */
-function bendAngle(reach: Reach, way: BendWay): Raw {
-  return { name: 'bend', sign: bendSign(reach, way), min: BEND_BACK, max: 150 }
+/**
+ * A 굽힘 관절 that bends one way: up to 150° that way, 30° back (a drawn animal's leg can stand past straight a little). W240: a
+ * person's elbow and knee stop at straight, as the built-in 사람형's do.
+ */
+function bendAngle(reach: Reach, way: BendWay, person = false): Raw {
+  return { name: 'bend', sign: bendSign(reach, way), min: person ? 0 : BEND_BACK, max: 150 }
 }
 
 const BEND_BACK = -30
+/** The elbow and knee of a person's rig in 06. Only a body with both is one: a two-legged animal's leg can have the same name. */
+const PERSON_BENDS = ['arm_l_lo', 'leg_l_lo']
 
 function shapeOf(shape: PartShape, tip: Vector3, reach: Reach, thick: number, depth: number, top: boolean, body: string | null): Raw {
   const zero = { x: 0, y: 0, z: 0 }
@@ -423,6 +428,7 @@ function shapeOf(shape: PartShape, tip: Vector3, reach: Reach, thick: number, de
 /** The parts and chains of 「빈 몸에서 시작」: one plan part per 06 part, straight along its reach (design 2-3). */
 function emptyBody(measured: Measured, choices: BodyChoices, chains: ChainChoice[], contacts: { part: string; way: ContactWay }[]): Raw[] {
   const defaults = partDefaults(measured, chains, contacts.map((c) => c.part))
+  const person = PERSON_BENDS.every((id) => measured.order.includes(id))
   const chainOf = (id: string) => chains.find((c) => c.parts.includes(id) || c.web?.includes(id))
   const tips = new Map<string, { tip: Vector3; body: string | null }>()
   const turns = new Map<string, Quaternion>()
@@ -453,7 +459,7 @@ function emptyBody(measured: Measured, choices: BodyChoices, chains: ChainChoice
     }
     parts.push({
       id, label: pick.label?.trim() || m.label, parent: m.planParent, ...(m.pair ? { pair: true } : {}), kind: pick.kind,
-      ...(pick.kind === 'bend' && pick.bend ? { angles: [bendAngle(pick.reach, pick.bend)] } : {}),
+      ...(pick.kind === 'bend' && pick.bend ? { angles: [bendAngle(pick.reach, pick.bend, person && PERSON_BENDS.includes(id))] } : {}),
       joint, tip: bound(tip, body), shapes: [torso ? torsoShape(pick.shape, torso) : shapeOf(pick.shape, tip, pick.reach, m.thick, pick.depth, top, body)]
     })
   }

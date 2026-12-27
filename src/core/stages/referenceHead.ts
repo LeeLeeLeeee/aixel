@@ -1,5 +1,6 @@
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { opaqueBox } from '../../shared/mannequinHandles'
+import { NO_ROOM, type CanvasRoom } from '../../shared/motionPlan'
 import type { Direction } from '../../shared/rig'
 import type { AssetHandle } from '../asset'
 import { mannequinLayer } from '../methods/pixel/mannequin'
@@ -58,7 +59,7 @@ async function headMask(asset: AssetHandle, source: InputRef, dir?: Direction): 
 }
 
 /** The manual row belongs to the 04 the model is fitted to. A cut part also needs that exact picture's provenance. */
-export async function referenceHead(asset: AssetHandle, source: InputRef, size: { width: number; height: number }, dir?: Direction, wide = 0):
+export async function referenceHead(asset: AssetHandle, source: InputRef, size: { width: number; height: number }, dir?: Direction, room: CanvasRoom = NO_ROOM):
 Promise<{ chin: number | null; part?: ReferenceHead }> {
   const parts = await headMask(asset, source, dir)
   const mask = parts?.mask
@@ -68,11 +69,11 @@ Promise<{ chin: number | null; part?: ReferenceHead }> {
   const row = draft && !draft.origin?.pending && samePoseInput(draft.origin?.inputs.find(({ stageId }) => stageId === TOUCH), basis!)
     ? mannequinLayer(draft.document)?.layer.mannequin.chinRow : null
   const bounds = mask && opaqueBox(mask)
-  const chin = row != null && row >= (bounds?.top ?? 0) && row < size.height ? row : null
+  const chin = row != null && row >= (bounds?.top ?? 0) && row + room.tall < size.height ? row + room.tall : null
   if (!bounds || !mask) return { chin }
-  const bottom = (chin ?? parts?.chin ?? bounds.bottom) + 1
+  const bottom = (chin ?? (parts?.chin ?? bounds.bottom) + room.tall) + 1
   const clipped = blankImage(size.width, size.height)
-  paste(clipped, mask, wide, 0)
+  paste(clipped, mask, room.wide, room.tall)
   clipped.data.fill(0, bottom * clipped.width * 4)
   const box = opaqueBox(clipped)
   if (!box) return { chin }

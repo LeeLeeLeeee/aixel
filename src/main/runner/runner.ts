@@ -48,6 +48,7 @@ import { ACCOUNT_ENV, findTool, toolEnv, withAccount } from './executable'
 import { claudeImageTurn, codexReviewServers, TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
 import { methodContext, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
+import type { LookAt } from '../../core/stages/jointCheck'
 import { claudeLimit, codexCleanupJudge, directChoice, generationReader, generationStop, generationWarning, pictureRun, splitLines, STOP_GRACE_MS } from './pictureRun'
 import { createRunResults, type RunResultRecord, type RunResultSource } from './runResults'
 import { MotionReviewReadError } from '../../core/stages/motionRuns'
@@ -1771,9 +1772,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     // Work after the CLI answered (the shared pixel step) stops with the run and says its phase as it goes.
     const abort = new AbortController()
     l.process.abort = abort
+    const { worker } = l.record.request
+    // W240: a new conversation that knows nothing of the drawing one, at the depth it was measured with.
+    const look: LookAt | undefined = worker.type !== 'cli' ? undefined : (folder, ask) => pictureRun({ ...worker.choice, effort: 'medium' }, folder,
+      { signal: abort.signal, grace, path: opts.toolPaths?.[worker.choice.tool], reviewTimeoutSeconds: 180 }, false)(ask)
     const document = l.prepared && await opts.bridge.completeStageCli?.(
       l.prepared, l.workDir, answer, guard, first, view.runId, (note) => notes.push(note),
-      { signal: abort.signal, progress: (line) => { note(l, line); emit(l) } }
+      { signal: abort.signal, progress: (line) => { note(l, line); emit(l) }, look }
     )
     if (l.cancelRequested) return await finishCanceled(l)
     if (document) {

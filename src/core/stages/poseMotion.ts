@@ -11,7 +11,7 @@ import { opaqueBox } from '../../shared/mannequinHandles'
 import { cameraFor, partLowest, posedModel, screenBounds, type PosedModel } from '../../shared/mannequinModel'
 import { defaultView, type MannequinFit } from '../../shared/mannequin'
 import type { MotionDoc } from '../../shared/mannequinMotion'
-import type { AiMotionPlan, AiPlanCut, PlanPose } from '../../shared/motionPlan'
+import { NO_ROOM, type AiMotionPlan, type AiPlanCut, type CanvasRoom, type PlanPose } from '../../shared/motionPlan'
 import { poseDirectionFit, remadeDirections, type PoseCopy, type PoseDirection, type PoseSession } from '../../shared/motionPose'
 import { projectMotion } from '../../shared/motionPoseChecks'
 import { partLabel } from '../../shared/partNames'
@@ -32,7 +32,7 @@ import { drawnHeldArm } from './heldArm'
 import { projectDrawMotion } from '../../shared/drawMotion'
 import { referenceParts } from './directPartReferences'
 import { referenceWeapon, weaponGuides, weaponLines } from './directWeapon'
-import { widened, movedPose, wideOf } from './planCanvas'
+import { grown, movedPose, roomLack, roomOf, widened } from './planCanvas'
 import { planRows, POSE_EDIT, savePlan } from './plannedMotion'
 import { armReach } from './poseHands'
 import { cutsOutside, directPoseZoom, drawPoses, measurePose, poseMiddles, sheetMiddles, soleRow, type Outside, type PosedFrame } from './poseSheet'
@@ -45,13 +45,11 @@ const APART = 0.05
 const LEANING = 10
 
 /** W133: said on the pose screen, before the AI draws a cut its canvas cannot hold. */
-export const OUTSIDE = '그림이 잘릴 수 있으니 자세를 안으로 고쳐 주세요'
-/** W137: out at the sides only, which the motion's own wider canvas can hold. */
-export const OUTSIDE_SIDES = '자세를 안으로 고치거나, 확정한 뒤 동작 화면에서 「캔버스 넓히기」를 눌러 주세요'
+export const OUTSIDE = '그림이 잘릴 수 있으니 「캔버스 넓히기」를 누르거나 자세를 안으로 고쳐 주세요'
 
 /** W148: how many cells, and which part when it is the top. */
 const outsideWords = ({ up, across, part, stands }: Outside): string => up
-  ? `캔버스 ${stands ? '위로' : '위아래로'} ${up}칸 나감${stands ? ` (${part})` : ''} · ${OUTSIDE}` : `캔버스 옆으로 ${across}칸 나감 · ${OUTSIDE_SIDES}`
+  ? `캔버스 ${stands ? '위로' : '위아래로'} ${up}칸 나감${stands ? ` (${part})` : ''} · ${OUTSIDE}` : `캔버스 옆으로 ${across}칸 나감 · ${OUTSIDE}`
 
 /**
  * W107's side walk is seen level with the body on a 모형 sized for a camera that looks down, so it stands taller than
@@ -109,26 +107,39 @@ export async function sentMiddles(asset: AssetHandle, session: PoseSession): Pro
   return (doc) => poseMiddles(pose, projectMotion(pose.fit, doc, amount))
 }
 
+/**
+ * W240: the room the canvas of a copy's motion has now. `stage`: the motion that keeps it; without one that is drawn from
+ * poses the copy does, until its motion is registered.
+ */
+export async function poseRoomOf(asset: AssetHandle, copy: PoseCopy, dir?: Direction): Promise<{ room: CanvasRoom; stage?: StageStore<PixelDocument> }> {
+  const made = asset.meta.motions[nameOf(copy, dir)]
+  const stage = made ? new StageStore<PixelDocument>(asset, motionStageId(made)) : undefined
+  const settings = stage && await exists(settingsPath(stage)) ? await readMotion(stage) : null
+  if (settings?.aiPlan?.pose) return { room: roomOf(settings), stage }
+  return { room: copy.rooms?.[dir ?? 'base'] ?? NO_ROOM }
+}
+
 /** The model sheet's cuts as they would be sent now, for the pose screen. */
-export async function poseSheetPictures(asset: AssetHandle, session: PoseSession, dir?: Direction): Promise<Pick<PoseDirection, 'sheet' | 'sheetAt' | 'warnings'>> {
+export async function poseSheetPictures(asset: AssetHandle, session: PoseSession, dir?: Direction): Promise<Pick<PoseDirection, 'sheet' | 'sheetAt' | 'warnings' | 'lack'>> {
   const planned = await planPose(asset, session, 0, dir)
   if (!planned) throw new Error('방향 그림을 먼저 만들어 주세요.')
   const source = (await drawnReference(asset, dir))!
   const { document } = source
-  const made = asset.meta.motions[nameOf(session.copies.find(({ id }) => id === session.view!.id)!, dir)]
-  const stage = made && new StageStore<PixelDocument>(asset, motionStageId(made))
-  const wide = wideOf(stage && await exists(settingsPath(stage)) ? await readMotion(stage) : null)
-  const canvas = { width: document.width + 2 * wide, height: document.height }
-  const base = widened(await motionReferenceImage(asset, document, dir), wide)
+  const { room } = await poseRoomOf(asset, session.copies.find(({ id }) => id === session.view!.id)!, dir)
+  const canvas = grown(document, room)
+  const base = widened(await motionReferenceImage(asset, document, dir), room)
   const input = versionRef(asset, source)
-  const pose = movedPose(planned.pose, wide)
+  const pose = movedPose(planned.pose, room)
   const { fit } = pose
-  const outside = cutsOutside({ ...pose, fit: { ...fit, scale: fit.scale * planned.share } }, planned.frames, canvas, true)
+  const sized = { ...pose, fit: { ...fit, scale: fit.scale * planned.share } }
+  const outside = cutsOutside(sized, planned.frames, canvas, true)
   const zoom = directPoseZoom(canvas)
-  const parts = await referenceParts(asset, input, base, fit, planned.frames[0].model, dir, wide)
-  const weapon = await referenceWeapon(asset, input, parts, dir, wide)
+  const parts = await referenceParts(asset, input, base, fit, planned.frames[0].model, dir, room)
+  const weapon = await referenceWeapon(asset, input, parts, dir, room)
   const guides = weaponGuides(pose, planned.frames, canvas, weapon, planned.doc)
+  const lack = roomLack(sized, planned.frames, canvas, weapon, planned.doc)
   return {
+    ...(lack && { lack }),
     sheetAt: { ...canvas, ...sheetMiddles(pose, planned.frames, canvas) },
     sheet: weaponLines(await drawPoses(pose, planned.frames, canvas, zoom), guides, zoom).map((image) => `data:image/png;base64,${encodePng(image).toString('base64')}`),
     warnings: planned.frames.map(({ warnings }, i) => outside[i] ? [...warnings, outsideWords(outside[i])] : warnings)
@@ -327,6 +338,7 @@ export async function savePoseMotions(target: Omit<StageTarget, 'stageId'>, sess
         return kept && kept.poseKey === cut.poseKey ? { ...cut, poseText: kept.poseText } : cut
       })
       const { cuts: _cuts, pose: _pose, ...kept }: Partial<AiMotionPlan> = before?.aiPlan ?? {}
+      const room = before?.aiPlan?.pose ? roomOf(before) : copy.rooms?.[dir ?? 'base'] ?? NO_ROOM
       const settings: MotionSettings = {
         ...before,
         ...(replaces && { replaces }),
@@ -334,7 +346,7 @@ export async function savePoseMotions(target: Omit<StageTarget, 'stageId'>, sess
         ...(dir && { dir, of: copy.name }),
         source: before?.source ?? source,
         plan: { kind: 'draw', rows: planRows(cuts) },
-        aiPlan: { state: 'ready', reference: { name: copy.name }, basis: 'draw', ...kept, cuts, pose: movedPose(pose, wideOf(before)) }
+        aiPlan: { state: 'ready', reference: { name: copy.name }, basis: 'draw', ...kept, ...(room.wide && { wide: room.wide }), ...(room.tall && { tall: room.tall }), cuts, pose: movedPose(pose, room) }
       }
       await savePlan(stage, before, settings, POSE_EDIT)
     }

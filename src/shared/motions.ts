@@ -6,7 +6,7 @@ import type { RunWorker } from './runs'
 import type { InputVersionRef, StageFinish, StageTarget } from './stages'
 import type { CharacterGoal } from './characterTasks'
 import type { HeldArm, HeldArmChoice } from './heldArm'
-import type { AiMotionPlan, AiPlanCut, PlanCheck } from './motionPlan'
+import type { AiMotionPlan, AiPlanCut, PlanCheck, CanvasRoom } from './motionPlan'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
 /** W89 a1: a press stopped on a drawn cut's size or crop check (its run waits on 받기 or 버리기); found in `PickJob.stop.text`. */
@@ -595,8 +595,8 @@ export interface MotionView extends MotionSummary {
     /** Cuts a person painted since a run drew them: 「다시 그리기」 sends them only with 「손질한 컷도」. */
     handCuts: string[]
     /** `resize`: the cuts are not empty but drawn at another size than the ones beside them (W145). */
-    /** W137: the canvas is too narrow: 「캔버스 넓히기」 makes it `wide`, `by` cells more on each side. `blocked`: a cut is left empty by it. */
-    widen?: { wide: number; by: number; blocked: boolean }
+    /** W137: the canvas is too narrow: 「캔버스 넓히기」 makes it `room`, `by` cells more than now. `blocked`: a cut is left empty by it. */
+    widen?: { room: CanvasRoom; by: CanvasRoom; blocked: boolean }
     /** The 기준 그림's feet were not found (no 부위 뼈대, no 모형): its lowest row is the floor, for a person to check. */
     groundGuess?: true }
   /** W99 k4: an AI-planned motion's cut checks: `block` (누락, 잘림, 크기, 등록 밖 색, 바뀐 계획) stops confirming. */
@@ -703,7 +703,7 @@ export interface AixelMotionsApi {
   /** W99 k4: the cut row's plan edits (times, words, footing, add, delete, order); a draft follows in the same step. */
   editPlan(target: StageTarget, cuts: AiPlanCut[]): Promise<MotionView>
   /** W137: 「캔버스 넓히기」 of one planned motion, to `wide` cells more than the 기준 그림 on each side. */
-  widenPlan(target: StageTarget, wide: number): Promise<MotionView>
+  widenPlan(target: StageTarget, room: CanvasRoom): Promise<MotionView>
   /** W201 발 맞추기: each cut's distance (by cut id) on the draft `hash`, as one undoable step; null: back to what the app reads. */
   saveStrides(target: StageTarget, hash: string, cuts: Record<string, number> | null): Promise<MotionView>
   /** W233: the layers kept for a drawn motion's cuts, and one of them moved to every cut. */

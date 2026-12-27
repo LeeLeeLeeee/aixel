@@ -2,8 +2,8 @@
  * W233: a drawn motion keeps one joined picture a cut. The layers it was joined from are kept beside it under the joined
  * picture's own hash, so they are found only while the cut is still that very picture, and again after an undo.
  */
-import { mkdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { LAYERS_STAGE, REDRAW_COLORS, REDRAW_LIMIT, type LayerSplitFailure } from '../../shared/characterLayers'
 import type { CutLayer, CutLayersAction, CutLayersAnswer, CutLayersJob, CutLayersView, LayerMove, LayerSample, SampleView } from '../../shared/cutLayers'
 import type { JsonValue } from '../../shared/json'
@@ -25,7 +25,9 @@ import { changedLayerFiles, failureWords, measureLayers, readRedrawn, redrawColo
 import type { PreparedMotionRun } from './motionRuns'
 import { motionContext, readMotion } from './motions'
 import { changedCells } from './pictures'
-import { changesBetween, recordPlannedNotes } from './plannedRuns'
+import { jointNotes, readVerdicts, type LookAt } from './jointCheck'
+import { runRecordPath, type RunRecord } from './planRecord'
+import { changesBetween, motionLimbs, recordPlannedNotes, type PlannedLive } from './plannedRuns'
 import { celKey, isPlanned, readPlanRules } from './plannedMotion'
 import { graphLock } from './state'
 import { stillZoom, writeLook } from './stillDraw'
@@ -61,9 +63,22 @@ export async function keepCutLayers(asset: AssetHandle, stage: StageStore<PixelD
   await writeJsonAtomic(join(folderOf(stage), `${pictureKey(joined(layers, layers[0].image))}.json`), { schemaVersion: 1, layers: rows } as unknown as JsonValue)
 }
 
+/** W240: a cut pasted from another motion of the character has that motion's layers. The key holds the size, so another size is never found. */
+async function layersPath(stage: StageStore<PixelDocument>, picture: Rgba): Promise<string | null> {
+  const name = join('cut-layers', `${pictureKey(picture)}.json`)
+  const own = join(stage.dir, name)
+  if (await exists(own)) return own
+  const stages = dirname(stage.dir)
+  for (const folder of (await readdir(stages)).filter((id) => id.startsWith('motion-')).sort()) {
+    const path = join(stages, folder, name)
+    if (await exists(path)) return path
+  }
+  return null
+}
+
 async function cutLayersOf(asset: AssetHandle, stage: StageStore<PixelDocument>, picture: Rgba): Promise<KeptLayer[] | null> {
-  const path = join(folderOf(stage), `${pictureKey(picture)}.json`)
-  if (!await exists(path)) return null
+  const path = await layersPath(stage, picture)
+  if (!path) return null
   const { layers } = await readJson(path) as unknown as { layers: StoredLayer[] }
   const read = await Promise.all(layers.map(async ({ image, ...row }) => ({ ...row, image: decodePng(await asset.blobs.get(image)) })))
   return changedCells(picture, joined(read, picture)).length ? null : read
@@ -266,7 +281,8 @@ export async function cutLayersAction(target: StageTarget, action: CutLayersActi
   if (!isPlanned(await readMotion(stage))) throw new Error('AI가 그린 동작에서만 부위를 바꿉니다.')
   if (action.type === 'result') {
     const { document } = await openAiDraft(asset, target.stageId, action.runId).readDraft()
-    return { pictures: Object.fromEntries(await Promise.all(document.frames.map(async ({ id }) => [id, dataUrl(await cutPicture(asset, document, id))]))) }
+    const { joints } = await readRecord(stage, action.runId)
+    return { ...(joints && { joints }), pictures: Object.fromEntries(await Promise.all(document.frames.map(async ({ id }) => [id, dataUrl(await cutPicture(asset, document, id))]))) }
   }
   if (action.type === 'read') return { view: await readView(asset, stage) }
   const move = await graphLock(asset, () => moveLayer(asset, stage, action))
@@ -379,7 +395,7 @@ async function measureCuts(folder: string, document: PixelDocument, layerId: str
 }
 
 /** A split is kept for the cut's picture as it is and leaves the draft alone; a redrawn layer comes back as the cuts' new pictures. */
-export async function completeCutLayers(prepared: PreparedMotionRun, folder: string, job: CutLayersJob, guard: () => void, runId = ''): Promise<PixelDocument | null> {
+export async function completeCutLayers(prepared: PreparedMotionRun, folder: string, job: CutLayersJob, guard: () => void, runId = '', live: PlannedLive = {}): Promise<PixelDocument | null> {
   const { asset, stage } = prepared
   const { document } = prepared.draft!
   if (job.job === 'split') {
@@ -404,8 +420,26 @@ export async function completeCutLayers(prepared: PreparedMotionRun, folder: str
     await keepCutLayers(asset, stage, layers)
     pictures.set(cut.id, picture)
   }
+  if (job.limb && live.look) {
+    live.progress?.('다시 그린 컷의 관절을 확인하는 중')
+    const joints = await redrawnJoints(prepared, folder, pictures, live.look)
+    guard()
+    await writeJsonAtomic(runRecordPath(stage, runId), { checks: {}, joints } satisfies RunRecord as unknown as JsonValue)
+  }
   return withCutPictures(asset, document, pictures)
 }
+
+/** A picture with nothing to hold it against counts as not read: the person asked for this limb because it was off. */
+async function redrawnJoints(prepared: PreparedMotionRun, folder: string, pictures: ReadonlyMap<string, Rgba>, look: LookAt): Promise<NonNullable<RunRecord['joints']>> {
+  const limbs = await motionLimbs(prepared.asset, prepared.settings, prepared.draft!.document)
+  return Object.fromEntries(await Promise.all([...pictures].map(async ([id, picture]) => {
+    const models = limbs?.cuts.get(id)
+    return [id, limbs && models ? await readVerdicts(prepared, join(folder, 'joints', id), encodePng(picture), models, limbs.scale, look) : null] as const
+  })))
+}
+
+const readRecord = async (stage: StageStore<PixelDocument>, runId: string): Promise<Partial<RunRecord>> =>
+  await exists(runRecordPath(stage, runId)) ? await readJson(runRecordPath(stage, runId)) as unknown as RunRecord : {}
 
 /** 받기: only the cuts that were sent, each still the picture it was sent as. */
 export async function acceptCutLayers(prepared: PreparedMotionRun, document: PixelDocument, runId: string, guard?: () => void): Promise<void> {
@@ -422,5 +456,6 @@ export async function acceptCutLayers(prepared: PreparedMotionRun, document: Pix
       changes: changesBetween(now, await withCutPictures(asset, now, pictures))
     })
   })
-  await recordPlannedNotes(asset, stage, readPlanRules(prepared.resourceRoot))
+  const { joints = {} } = await readRecord(stage, runId)
+  await recordPlannedNotes(asset, stage, readPlanRules(prepared.resourceRoot), Object.entries(joints).flatMap(([id, verdicts]) => jointNotes(id, verdicts)))
 }
