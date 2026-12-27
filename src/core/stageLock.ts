@@ -64,7 +64,8 @@ async function acquire(path: string, owner: string, tokenPath: string): Promise<
     await removeEmpty(path)
     return false
   } catch (error) {
-    if (errorCode(error) === 'ENOENT') return false
+    // Another process removed the lock folder under us. macOS says EINVAL when the mkdir meets the rmdir.
+    if (['ENOENT', 'EINVAL'].includes(errorCode(error) ?? '')) return false
     await removeEmpty(tokenPath)
     await removeEmpty(path)
     throw error

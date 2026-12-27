@@ -22,7 +22,8 @@ function taskCard(page: Page, name: TaskCardName) {
 export async function waitForTaskScreen(page: Page, name: TaskName): Promise<void> {
   if (name === '디자인 고르기') return expect(page.locator('[data-workspace-design]')).toBeVisible()
   if (name === '픽셀 손질') return expect(page.locator('[data-workspace-touch]')).toBeVisible()
-  const pose = page.getByRole('button', { name: '부위 색', exact: true })
+  // 단계 지도가 있는 캐릭터의 부위 화면에는 「부위 색」이, 없는 옛 캐릭터의 자세 화면에는 「숨긴 부위 모두 보이기」가 있다.
+  const pose = page.getByRole('button', { name: /^(부위 색|숨긴 부위 모두 보이기)$/ }).first()
   const heading = page.getByRole('heading', { level: 1, name, exact: true })
   await expect(pose.or(heading).first()).toBeVisible()
   if (await pose.isVisible()) return
