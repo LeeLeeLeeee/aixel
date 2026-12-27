@@ -717,7 +717,7 @@ def start(folder, spec, args, review, *, skips=None):
                   "variants": found, "harmonized": {"changedPixels": audit["changedPixels"]}}}
 
 
-def variant_rows(variants, tiles, lower, settings, skips=None, bedding=None):
+def variant_rows(variants, tiles, lower, settings, skips=None, bedding=None, calm=None):
     """Hand-drawn or added variants keep the base tile's transparent area and border and differ enough inside."""
     sides = [(side, base) for side, base in (("upper", tiles[-1]), ("lower", lower))
              if variants[side] and wants_check(skips, f"variants-{side}")]
@@ -730,11 +730,14 @@ def variant_rows(variants, tiles, lower, settings, skips=None, bedding=None):
     for side, base in sides:
         bad = []
         bedding_count = (bedding or {}).get(side, 0)
+        calm_count = (calm or {}).get(side, 0)
         for n, tile in enumerate(variants[side], 1):
             same_shape = tile.shape == base.shape
             minimum = 0 if n <= bedding_count else normal_minimum
             if (not same_shape or not np.array_equal(tile[..., 3], base[..., 3]) or not np.array_equal(tile[border], base[border])
-                    or (tile[interior, :3] != base[interior, :3]).any(-1).sum() < minimum):
+                    # Continuous ground is drawn calm on purpose, so any change of color counts there.
+                    or ((tile[interior, :3] != base[interior, :3]).any(-1).sum() if n <= calm_count
+                        else variant_difference(tile[interior, :3], base[interior, :3])) < minimum):
                 bad.append(f"{n}번")
         name = "위" if side == "upper" else "아래"
         rule = f"테두리 같음, 안쪽 {normal_minimum}칸 이상 다름"
@@ -794,7 +797,7 @@ def check_tiles(folder, spec, args, review, *, skips=None):
     elif wants_check(skips, "neighbours"):
         mismatches, pairs = check_neighbours(tiles, lower, settings)
         checks.append(neighbours_row(mismatches, pairs))
-    checks.extend(variant_rows(variants, tiles, lower, settings, skips, args.get("beddingVariants")))
+    checks.extend(variant_rows(variants, tiles, lower, settings, skips, args.get("beddingVariants"), args.get("calmVariants")))
     meta = meta_of(tiles, lower, settings, mismatches, pairs)
     counts = {side: len(variants[side]) for side in ("upper", "lower")}
     if extra:
