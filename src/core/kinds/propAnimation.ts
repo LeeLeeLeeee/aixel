@@ -52,8 +52,11 @@ export async function pendingPropAnimation(asset: AssetHandle) {
   if (count === 1 && (!latest || latest.document.frames.length === 1)) return null
   const hash = documentHash(draft.document)
   const source = await new StageStore<PixelDocument>(asset, PROP_FINISH_STAGE).latestVersion()
-  if (!source || (latest?.documentHash === hash && await onSamePicture(asset, latest.inputs, source))) return null
-  return { stage, source, draft, count, hash, moved: !await onSamePicture(asset, draft.origin?.inputs, source) }
+  if (!source) return null
+  const current = latest && await onSamePicture(asset, latest.inputs, source) ? latest : null
+  if (current?.documentHash === hash) return null
+  const confirmed = current && current.document.frames.length > 1 ? current.version : null
+  return { stage, source, draft, count, hash, confirmed, moved: !await onSamePicture(asset, draft.origin?.inputs, source) }
 }
 
 export const PROP_ANIMATION_CHANGED = '성공 연출이나 마무리 그림이 바뀌었습니다. 성공 연출을 다시 열어 주세요.'

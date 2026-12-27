@@ -185,18 +185,47 @@ it('보내기 전에 소품 이름과 컷 수를 묻고, 보낼 수 없는 작�
   await finish()
   await swing()
   const asked: string[] = []
-  const send = (version: number, answer: boolean) => sendToGame(lib, id(), version, { confirmProp: async (name, cuts) => { asked.push(`${name} ${cuts}`); return answer } })
-  await expect(send(1, false)).rejects.toThrow('확정하지 않았습니다')
+  const send = (version: number, answer: 'draft' | 'cancel') => sendToGame(lib, id(), version, { confirmProp: async (name, cuts) => { asked.push(`${name} ${cuts}`); return answer } })
+  await expect(send(1, 'cancel')).rejects.toThrow('확정하지 않았습니다')
   expect(asked.splice(0)).toEqual(['괘종시계 2'])
   await expect(files()).rejects.toThrow()
 
   const retouched = box(5)
   setPixel(retouched, 9, 20, DARK)
   await finish(retouched)
-  await expect(send(1, true)).rejects.toThrow('2판이 확정됐습니다')
-  await expect(send(2, true)).rejects.toThrow('성공 연출을 다시 열어 주세요')
+  await expect(send(1, 'draft')).rejects.toThrow('2판이 확정됐습니다')
+  await expect(send(2, 'draft')).rejects.toThrow('성공 연출을 다시 열어 주세요')
   expect(asked).toEqual([])
   await open()
-  await send(2, true)
+  await send(2, 'draft')
   expect((await propJson()).animation?.frameCount).toBe(2)
+})
+
+it('확정한 성공 연출만 보내면 작업본에 더한 컷이 그대로 남는다', async () => {
+  await finish()
+  const editor = await swing()
+  await editor.commit(await hash(editor))
+  await editor.act({ type: 'duplicateFrame', frameId: 'f1' })
+  const draft = await hash(editor)
+  await sendToGame(lib, id(), 1, { confirmProp: async (_, cuts, hasConfirmed) => {
+    expect([cuts, hasConfirmed]).toEqual([3, true])
+    return 'confirmed'
+  } })
+  expect((await propJson()).animation?.frameCount).toBe(2)
+  expect(await hash(editor)).toBe(draft)
+  await sendToGame(lib, id(), 1, { confirmProp: async () => 'draft' })
+  expect((await propJson()).animation?.frameCount).toBe(3)
+})
+
+it('보낼 판을 고르는 사이 성공 연출이 새로 확정되면 바뀐 판을 보내지 않는다', async () => {
+  await finish()
+  const editor = await swing()
+  await editor.commit(await hash(editor))
+  await editor.act({ type: 'deleteFrame', frameId: (await editor.view(true)).frames[1].id })
+  await expect(sendToGame(lib, id(), 1, { confirmProp: async (_, cuts, hasConfirmed) => {
+    expect([cuts, hasConfirmed]).toEqual([1, true])
+    await editor.commit(await hash(editor))
+    return 'confirmed'
+  } })).rejects.toThrow('성공 연출이나 마무리 그림이 바뀌었습니다')
+  await expect(files()).rejects.toThrow()
 })

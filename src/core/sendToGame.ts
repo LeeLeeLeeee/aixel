@@ -206,16 +206,17 @@ function assertNewest(latest: { version: number } | null, version: number): void
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
-export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions' | 'allowOmittedPriorMotions'> & { confirmProp?: (name: string, cuts: number) => Promise<boolean> }): Promise<{ version: number; exportVersion: number; background?: boolean; olderSourceMotions?: string[] }> {
+export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions' | 'allowOmittedPriorMotions'> & { confirmProp?: (name: string, cuts: number, hasConfirmed: boolean) => Promise<'draft' | 'confirmed' | 'cancel'> }): Promise<{ version: number; exportVersion: number; background?: boolean; olderSourceMotions?: string[] }> {
   const first = await openAsset(lib, assetId)
   const pending = options?.confirmProp && await pendingPropAnimation(first)
+  let useConfirmed = false
   if (pending && options?.confirmProp) {
     // Ask only when a yes can be sent.
     assertNewest(await new StageStore(first, await exportStageOf(first)).latestVersion(), version)
     if (pending.moved) throw new Error(PROP_ANIMATION_CHANGED)
-    if (!await options.confirmProp(first.meta.name, pending.count)) {
-      throw new Error('성공 연출을 확정하지 않았습니다. 작업본은 그대로 남아 있습니다.')
-    }
+    const choice = await options.confirmProp(first.meta.name, pending.count, pending.confirmed !== null)
+    if (choice === 'cancel') throw new Error('성공 연출을 확정하지 않았습니다. 작업본은 그대로 남아 있습니다.')
+    useConfirmed = choice === 'confirmed'
   }
   return withStageLock(join(first.dir, '.stage-graph-lock'), async () => {
     const asset = await openAsset(lib, assetId)
@@ -223,7 +224,10 @@ export async function sendToGame(lib: Library, assetId: string, version: number,
     const latest = await stage.latestVersion()
     if (!latest) throw new Error(options?.expectedVersions ? `${EXPORT_PLAN_CHANGED}확정한 기준 판이 없어졌습니다.` : NO_BASE)
     assertNewest(latest, version)
-    if (pending) await confirmPendingProp(asset, pending.hash)
+    if (pending && useConfirmed && (!pending.confirmed || (await pending.stage.latestVersion())?.version !== pending.confirmed)) {
+      throw new Error(PROP_ANIMATION_CHANGED)
+    }
+    if (pending && !useConfirmed) await confirmPendingProp(asset, pending.hash)
     if ((options?.expectedVersions === undefined && !await exportTargetId(asset, options?.exportGameId)) || asset.meta.method !== 'pixel' || asset.meta.kind !== 'character') {
       const sent = await bundleExportedAs(stage, version, true, options?.exportGameId)
       if (sent !== null) throw new Error(alreadySent(version, sent))

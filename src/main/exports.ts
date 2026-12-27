@@ -93,17 +93,20 @@ export function registerExportIpc(): void {
     try {
       const sent = await sendToGame(await openLibrary(target.root), target.assetId, version, {
         ...await getExportOptions(), exportGameId: gameId, expectedVersions, allowOmittedPriorMotions,
-        confirmProp: async (name, cuts) => {
+        confirmProp: async (name, cuts, hasConfirmed) => {
           const win = BrowserWindow.fromWebContents(event.sender)
           if (!win) throw new Error('창이 없습니다')
           const remove = cuts === 1
+          const buttons = hasConfirmed ? ['지금 것 확정하고 보내기', '확정한 판만 보내기', '그만두기'] : [remove ? '빼고 보내기' : '확정하고 보내기', '그만두기']
           const answer = await dialog.showMessageBox(win, {
-            type: 'question', defaultId: 0, cancelId: 1,
-            message: `「${name}」의 성공 연출${remove ? '을 빼고' : ` ${cuts}컷을 확정하고`} 보낼까요?`,
-            detail: '작업본의 변경이 아직 확정한 판에 들어가지 않았습니다. 그만두면 작업본은 그대로 남습니다.',
-            buttons: [remove ? '빼고 보내기' : '확정하고 보내기', '그만두기']
+            type: 'question', defaultId: 0, cancelId: buttons.length - 1, buttons,
+            message: hasConfirmed ? `「${name}」의 성공 연출은 어느 판을 보낼까요?` : `「${name}」의 성공 연출${remove ? '을 빼고' : ` ${cuts}컷을 확정하고`} 보낼까요?`,
+            detail: hasConfirmed
+              ? `지금 것을 확정하면 ${remove ? '성공 연출을 뺍니다' : `${cuts}컷을 보냅니다`}. 확정한 판만 보내면 작업본은 그대로 남습니다.`
+              : '작업본의 변경이 아직 확정한 판에 들어가지 않았습니다. 그만두면 작업본은 그대로 남습니다.'
           })
-          return answer.response === 0
+          if (answer.response === 0) return 'draft'
+          return hasConfirmed && answer.response === 1 ? 'confirmed' : 'cancel'
         }
       })
       return { ok: true, ...sent, message: sentText(sent) }

@@ -12,7 +12,8 @@ import { versionRef } from '../../src/core/stages/state'
 import { button, lnFixture } from './w74LnFixture'
 import { openStage } from './w82Tabs'
 
-for (const pending of [false, true]) test(`makes a prop and sends goal cuts confirmed at ${pending ? 'send' : 'edit'}`, async ({}, testInfo) => {
+for (const mode of ['edit', 'send', 'keep draft']) test(`makes a prop and sends goal cuts · ${mode}`, async ({}, testInfo) => {
+  const pending = mode === 'send'
   const fixture = await lnFixture('성공 연출 시험')
   try {
     const root = fixture.library.root
@@ -81,6 +82,17 @@ for (const pending of [false, true]) test(`makes a prop and sends goal cuts conf
         await confirm.click()
         await expect(confirm).toBeDisabled()
       }
+      if (mode === 'keep draft') {
+        await button(page, '컷 더하기').click()
+        await expect(columns).toHaveCount(3)
+        await app.evaluate(({ dialog }) => {
+          dialog.showMessageBox = (async (_win: Electron.BrowserWindow, options: Electron.MessageBoxOptions) => {
+            const expected = ['지금 것 확정하고 보내기', '확정한 판만 보내기', '그만두기']
+            if (options.cancelId !== 2 || options.buttons?.join() !== expected.join()) throw new Error('성공 연출 선택지를 확인하세요')
+            return { response: 1, checkboxChecked: false }
+          }) as typeof dialog.showMessageBox
+        })
+      }
       await button(page, '마무리로 돌아가기').click()
       await button(page, '게임에 보내기').click()
       if (pending) {
@@ -90,7 +102,11 @@ for (const pending of [false, true]) test(`makes a prop and sends goal cuts conf
         })
         await button(page, '게임에 보내기').click()
       }
-      await expect(button(page, '보냄')).toBeVisible()
+      if (mode === 'keep draft') {
+        await expect(page.getByText(/보냈습니다/).first()).toBeVisible()
+        await button(page, '성공 연출').click()
+        await expect(columns).toHaveCount(3)
+      } else await expect(button(page, '보냄')).toBeVisible()
     })
 
     const [made] = (await readdir(libraryPaths.assets(root))).filter((name) => !before.has(name))
