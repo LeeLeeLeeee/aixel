@@ -707,6 +707,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   requestLayerPictures(target: StageTarget, seenHash: string, request: LayerPictureRequest): Promise<LayerPictureResult>
   putLayerImage(target: StageTarget, seenHash: string, layerId: string, png: string | LayerPictureSelection | LayerPicturePaint): Promise<StageResult>
   resizeLayerPicture(target: StageTarget, seenHash: string, layerId: string, resize: LayerPictureResize): Promise<StageResult>
+  stopHoldingItem(target: StageTarget, draftHash: string): Promise<StageResult>
   setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
   /** M41 06 움직임: one undoable edit of `finish.motion` with its reason (m41-tile-motion.md 1-2). */
   setTileMotion(target: StageTarget, draftHash: string, motion: TileMotion, reason: string): Promise<StageResult>
@@ -800,6 +801,7 @@ export const STAGE_IPC = {
   confirm: 'stages:confirm',
   skipClean: 'stages:skip-clean',
   chooseUpstream: 'stages:choose-upstream',
+  stopHoldingItem: 'stages:stop-holding-item',
   setFinish: 'stages:set-finish',
   setTileMotion: 'stages:set-tile-motion',
   takeTileMotionMaterial: 'stages:take-tile-motion-material',

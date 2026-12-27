@@ -51,7 +51,7 @@ import { passRigLook } from '../core/stages/rigLook'
 import { setRigWeapon, type RigWeaponRequest } from '../core/stages/rigWeapon'
 import {
   addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, chooseUpstream, confirmStage, createCharacter, defaultsFor,
-  openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, undoFinish
+  openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, stopHoldingItem, undoFinish
 } from '../core/stages'
 import { type AnyRunView, type PixelLogicalSize, type RunAcceptRequest, type RunActResult, type RunResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
@@ -704,6 +704,11 @@ export function registerStageIpc(): void {
   handleErrorIpc(STAGE_IPC.transformTile, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, transform: TileTransform, hash: string) =>
     act(target, () => transformTile(target, transform, hash))
   )
+  handleErrorIpc(STAGE_IPC.stopHoldingItem, '손 설정 변경', 'ipc-rejected', (_event, target: StageTarget, hash: string) =>
+    act(target, async () => {
+      if (runs?.active(target)) throw new Error('실행을 마친 뒤 손 설정을 바꿔 주세요.')
+      return stopHoldingItem(target, hash)
+    }, () => '손에 듦을 껐습니다. 실행하면 앱에서 점 없이 검사합니다.'))
   handleErrorIpc(STAGE_IPC.setFinish, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, finish: KindFinish, hash: string) =>
     act(target, () => setFinish(target, finish, hash))
   )

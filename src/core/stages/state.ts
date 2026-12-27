@@ -1675,6 +1675,26 @@ export async function skipClean(target: StageTarget): Promise<StageView> {
   return seen.already ? viewStage(ctx) : confirmStage(target, seen.hash)
 }
 
+export async function stopHoldingItem(target: StageTarget, draftHash: string): Promise<StageView> {
+  const ctx = await stageContext(target)
+  if (ctx.id !== ITEM_FINISH_STAGE) throw new Error('아이템 마무리에서 손 설정을 바꿔 주세요.')
+  await graphLock(ctx.asset, async () => {
+    const draft = await readDraft(ctx)
+    if (!draft || documentHash(draft.document) !== draftHash) throw new Error('작업본이 바뀌었습니다. 다시 열어 주세요.')
+    const { finish } = draft.document
+    if ((finish?.kind === 'item' && finish.grip) || await store(ctx).latestVersion()) {
+      throw new Error('잡는 점을 정하거나 첫 판을 확정하기 전에만 끌 수 있습니다.')
+    }
+    const request = await readKindRequest(ctx.asset)
+    if (request?.settings.kind !== 'item') throw new Error('아이템 설정을 찾지 못했습니다.')
+    const item = { ...request.settings.item, held: false, madeFor: null }
+    await writeJsonAtomic(join(ctx.asset.dir, 'kind-request.json'), {
+      ...request, defaults: itemDefaults(request.defaults, item), settings: { kind: 'item', item }
+    })
+  })
+  return openStage(target)
+}
+
 /**
  * M6a (2-3): the finishing values moved on the stage screen, as one undoable value edit on `['finish']`. `draftHash`
  * is the draft the person moved them on; a draft changed since is refused under the stage lock.

@@ -2557,8 +2557,15 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       onPresent={stateCell ? () => p.onStage(PROP_FINISH_STAGE) : null} onShow={showState} onPicture={(state, picture) => void changeState(state, picture)} setMessage={p.setMessage} />
     const draftPoses = stage.draft && kindPanel?.poseCuts && finishValue?.kind === 'poses' && size ? { finish: finishValue, view: kindPanel, size } : null
     const posesSetAside = result && oldPoses === result.runId ? draftPoses : null
+    const stopHolding = finishValue?.kind === 'item' && kindPanel?.held && !finishValue.grip && !stage.versions.length && draftHash &&
+      <button type="button" className="ws-btn" disabled={p.busy || going || !!stage.heldWhy}
+        onClick={() => void once(async () => {
+          const result = await window.aixelStages.stopHoldingItem(target, draftHash)
+          p.applyStage(result, stage.def.id)
+          if (result.ok) await p.onGraphChanged()
+        })}>손에 듦 끄기{kindPanel.holder ? ' · 들 캐릭터 해제' : ''}</button>
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
-      ? <KindWorkspace key={stage.def.id} {...frame} bar={<>{itemAnimation}{copyItem}{propAnimation}{gamePicker}</>}
+      ? <KindWorkspace key={stage.def.id + String(kindPanel.held)} {...frame} bar={<>{stopHolding}{itemAnimation}{copyItem}{propAnimation}{gamePicker}</>}
         target={target} finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
         legacyAnchor={itemAnchor.point} timeline={strip}
         propSize={propSize} onSize={propSize ? () => {
