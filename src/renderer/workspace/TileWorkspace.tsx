@@ -5,6 +5,7 @@ import type { RunResult } from '../../shared/runs'
 import type { CellPoint, StageCheck, StageResult, StageTarget, StageView, TilePreviewResult } from '../../shared/stages'
 import { TILE_PACK_BORDER_CHECK } from '../../shared/tilePack'
 import type { TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
+import { soleDesignCandidate } from '../stage/words'
 import { Band } from '../stage/TileMotionCard'
 import { MaterialPatternNotice, useWallMaterialPattern, WallMaterialNotice } from '../stage/MaterialPatternNotice'
 import { TileCanvas, type TileCanvasMode, type TileCanvasPart } from './TileCanvas'
@@ -58,7 +59,7 @@ type Props = {
   onClassic?: () => void
   /** W96: 「이 벽에 맞는 문틀 벌 만들기」 on a confirmed box wall set's 05: 새 에셋 as 문틀 벌 with this wall set picked. */
   onMakeDoorSet?: () => void
-  onPick(id: string): void
+  onPick(id: string, automatic?: boolean): void
   onEdit(view: StageView): void
   materialRedoReason?: string
   onRegion?: (cut: string, layer: string, cells: CellPoint[], reason: string) => void
@@ -216,13 +217,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const motion = p.candidate || p.going || check ? null : p.waiting ? result?.tileMotion : savedMotion
   const draftPicture = stage.draft?.preview ?? stage.versions.at(-1)?.preview
   const design = stage.design?.candidates ?? []
-  const sole = p.kind === 'material' && !stage.versions.length && !stage.design?.pickedId && design.length === 1 ? design[0].id : null
+  const sole = p.kind === 'material' ? soleDesignCandidate(stage, p.busy || p.going || !!p.opening) : null
   const autoPicked = useRef<string | null>(null)
   useEffect(() => {
-    if (!sole || p.busy || p.going || p.opening || autoPicked.current === sole) return
+    if (!sole || autoPicked.current === sole) return
     autoPicked.current = sole
-    p.onPick(sole)
-  }, [sole, p.busy, p.going, p.opening, p.onPick])
+    p.onPick(sole, true)
+  }, [sole, p.onPick])
   const designPicture = design.find(({ id }) => id === stage.design?.pickedId) ?? design[0]
   const settings = work?.settings ?? p.stages.find(({ kindPanel }) => kindPanel?.tileSettings)?.kindPanel?.tileSettings
   // W82 T1: a 16-piece tileset has a 시험 맵 (W83 qmap: quarter view too); the main process says so with the map itself.

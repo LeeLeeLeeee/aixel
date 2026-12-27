@@ -13,7 +13,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { createKindAsset, readCoverPlan, readTileRequest } from '../../src/core/stages/kinds'
 import { choiceRef, readAssetInputs } from '../../src/core/stages/assetInputs'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { openStage as readStage } from '../../src/core/stages'
+import { appendDesignCandidates, openStage as readStage } from '../../src/core/stages'
 import { readEdgeAsk } from '../../src/core/stages/edgePieces'
 import { saveEdgeShape } from '../../src/core/kinds/tileEdgeShape'
 import { TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
@@ -130,6 +130,62 @@ test('라이브러리와 새 에셋의 재질 목록은 합성 PNG를 쓰거나 
   } finally {
     await fixture.dispose()
   }
+})
+
+for (const mode of ['두 AI의 응답', '자동 선택', '다시 눌러 직접 선택'] as const) test(`재질 시안 · ${mode} 뒤 두 장이 되면 직접 고른 것만 남긴다`, async () => {
+  const fixture = await lnFixture('AI 둘의 재질 시안')
+  try {
+    const { dir, ai, library: { root } } = fixture
+    await fixture.settings({ defaultTool: 'codex', pythonPath: python })
+    const { asset } = await createKindAsset({ root, name: '갈색 흙바닥', request: '갈색 흙바닥', gameId: null,
+      settings: { kind: 'material', material: { tileSize: 16, view: 'side', repeat: 'both', variants: 1 } } })
+    const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+    const first = texture([170, 120, 78], 4), second = texture([220, 160, 100], 5)
+    const release = join(dir, 'release')
+    const manual = mode === '다시 눌러 직접 선택'
+    if (mode === '두 AI의 응답') {
+      // 재질은 Codex와 Claude만 그릴 수 있다. Codex를 기다리는 동안 Claude가 먼저 한 장을 보낸다.
+      await writeFile(join(dir, 'soil.png'), first)
+      await writeFile(join(dir, 'sand.png'), second)
+      await ai.setPlan({ savedOriginal: join(dir, 'sand.png'), codexEvents: [{ waitForFile: release, event: { type: 'turn.completed' } }] })
+      await writeFile(join(dir, 'bin', 'claude'), `#!/bin/sh
+cp "${dir}/soil.png" out/candidate-1.png
+echo '{"type":"result","subtype":"success","result":"ok","is_error":false}'
+`)
+    } else {
+      await appendDesignCandidates(target, [{ bytes: first, tool: 'claude' }])
+    }
+    await fixture.run(async (page) => {
+      await page.getByRole('button', { name: '갈색 흙바닥', exact: true }).first().click()
+      const choices = page.locator('.tw-list-item')
+      if (mode !== '두 AI의 응답') {
+        await expect(choices.first()).toHaveAttribute('aria-pressed', 'true')
+        expect((await readStage(target)).design?.autoPicked).toBe(true)
+        if (manual) await choices.first().click()
+        await expect.poll(async () => !!(await readStage(target)).design?.autoPicked).toBe(!manual)
+        return
+      }
+      for (const tool of ['codex', 'claude'] as const) {
+        const run = await page.evaluate((request) => window.aixelRuns.startRun(request), {
+          target, task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null,
+          worker: { type: 'cli', choice: { tool, account: null, model: null, effort: null } }
+        } satisfies RunStartRequest)
+        if (!run.ok) throw new Error(run.error)
+      }
+      await expect(choices).toHaveCount(1, { timeout: 15_000 })
+      await expect(choices.first()).toHaveAttribute('aria-pressed', 'false')
+      await shot(page, '6-dual-after-1')
+      await writeFile(release, '')
+      await expect(choices).toHaveCount(2, { timeout: 15_000 })
+      await expect(choices.first()).toHaveAttribute('aria-pressed', 'false')
+      await expect(choices.last()).toHaveAttribute('aria-pressed', 'false')
+      await shot(page, '6-dual-after-2')
+    })
+    if (mode !== '두 AI의 응답') await appendDesignCandidates(target, [{ bytes: second, tool: 'codex' }])
+    const { design } = await readStage(target)
+    expect(design?.candidates).toHaveLength(2)
+    expect(design?.pickedId).toBe(manual ? design?.candidates[0].id : null)
+  } finally { await fixture.dispose() }
 })
 
 for (const count of [1, 2]) test(`재질 시안 ${count}장 · 첫 계산은 작업본에 받고 각 판은 직접 확정한다`, async () => {
