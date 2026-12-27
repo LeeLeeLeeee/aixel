@@ -296,6 +296,7 @@ const exportApi: AixelExportApi = {
   sendToGame: (target, version, gameId, expectedVersions, allowOmittedPriorMotions) => ipcRenderer.invoke(EXPORT_IPC.send, target, version, gameId, expectedVersions, allowOmittedPriorMotions),
   openWorkbench: (target, exportVersion) => ipcRenderer.invoke(EXPORT_IPC.workbench, target, exportVersion),
   characterPaletteFix: (target, action) => ipcRenderer.invoke(EXPORT_IPC.characterPaletteFix, target, action),
+  inspectSendParts: (target, version) => ipcRenderer.invoke(EXPORT_IPC.inspectSendParts, target, version),
   inspectCharacterSend: (target) => ipcRenderer.invoke(EXPORT_IPC.inspectCharacterSend, target),
   inspectLayeredProp: (target, version, gameId) => ipcRenderer.invoke(EXPORT_IPC.inspectLayeredProp, target, version, gameId),
   inspectEffects: (root, entries, gameId) => ipcRenderer.invoke(EXPORT_IPC.inspectEffects, root, entries, gameId),

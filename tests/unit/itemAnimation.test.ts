@@ -7,6 +7,7 @@ import { gameExportDir } from '../../src/core/gameExport'
 import { sha256 } from '../../src/core/hash'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { readSendParts } from '../../src/core/sendParts'
 import { bundleExportedAs, sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -112,6 +113,11 @@ it('keeps the paired pose sheet, icon and grip when adding placement animation',
   const poses = await read(still.poseSet!.sheet)
   const icon = await read('item.png')
   await editor.commit((await editor.view(true)).docHash)
+  expect((await readSendParts(lib, id, 1)).parts).toEqual([
+    { text: '아이콘 1판', changed: false },
+    { text: '자세 1판', changed: false },
+    { text: '배치 애니메이션 1판(2컷)', changed: true }
+  ])
   await sendToGame(lib, id, 1)
   expect(await itemJson()).toEqual({ ...still, animation: { sheet: 'item.animation.png', frameCount: 2, durations: [100, 100], loop: true } })
   expect(await read(still.poseSet!.sheet)).toEqual(poses)

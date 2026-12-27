@@ -10,6 +10,7 @@ import type { Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { readSendParts } from '../../src/core/sendParts'
 import { bundleExportedAs, sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -228,4 +229,21 @@ it('보낼 판을 고르는 사이 성공 연출이 새로 확정되면 바뀐 �
     return 'confirmed'
   } })).rejects.toThrow('성공 연출이나 마무리 그림이 바뀌었습니다')
   await expect(files()).rejects.toThrow()
+})
+
+it('보낼 판은 그림과 성공 연출을 따로 비교하고 바뀐 연출의 컷 수만 대조한다', async () => {
+  await finish()
+  const editor = await swing()
+  await editor.commit(await hash(editor))
+  expect((await readSendParts(lib, id(), 1)).note).toBe('처음 보냄')
+  await sendToGame(lib, id(), 1)
+  expect((await readSendParts(lib, id(), 1)).note).toBe('달라진 판 없음')
+  const again = await open()
+  await again.act({ type: 'duplicateFrame', frameId: 'f1' })
+  expect((await readSendParts(lib, id(), 1)).note).toContain('작업본 3컷')
+  await again.commit(await hash(again))
+  expect((await readSendParts(lib, id(), 1)).parts).toEqual([
+    { text: '그림 1판', changed: false },
+    { text: '성공 연출 2판(2컷 → 3컷)', changed: true }
+  ])
 })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { EXPORT_PLAN_CHANGED, PALETTE_OUTSIDE, type ExportPreview } from '../../../shared/exportPreview'
+import { characterPartChanged, EXPORT_PLAN_CHANGED, PALETTE_OUTSIDE, type ExportPreview } from '../../../shared/exportPreview'
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import { DIRECTION_WORDS } from '../../../shared/rig'
 import { rememberSentGame, useSendGame } from '../../stage/useSendGameName'
@@ -71,15 +71,15 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails, onStage }: 
       <div className="wa-side-head"><h2>게임에 보내기</h2><span className="wa-bar-text">{summary}</span></div>
       <dl>
         <dt>받는 곳</dt><dd><span className="wa-chip wa-chip-off">aixel 보관함 → {gameName}</span></dd>
-        <dt>보낼 판</dt><dd><span className="wa-chip">{base ? `${base.label} ${base.version ?? '-'}판` : loading ? '읽는 중' : '보낼 판 없음'}</span></dd>
+        <dt>보낼 판</dt><dd><span className={base && characterPartChanged(base) ? 'wa-chip send-changed' : 'wa-chip'}>{base ? `${base.label} ${base.version ?? '-'}판` : loading ? '읽는 중' : '보낼 판 없음'}</span></dd>
         <dt>동작</dt><dd>{baseMotions.length ? baseMotions.map((row) => (
-          <span key={row.id} className={row.exclusion ? 'wa-chip wa-chip-off' : 'wa-chip'} title={row.exclusion?.reason}>
+          <span key={row.id} className={row.exclusion ? 'wa-chip wa-chip-off' : characterPartChanged(row) ? 'wa-chip send-changed' : 'wa-chip'} title={row.exclusion?.reason}>
             {row.exclusion ? `${row.name} 제외` : `✓${row.name} ${row.version}판 · ${row.frameCount}컷${row.olderSource ? ' · 옛 기준' : ''}`}
           </span>
         )) : <span className="wa-chip wa-chip-off">동작 없음 · 자세만</span>}</dd>
         <dt>방향</dt><dd>{directions.length ? directions.map((row) => (
-          <span key={row.id} className={row.exclusion ? 'wa-chip wa-chip-off' : 'wa-chip'} title={row.exclusion?.reason}>
-            {row.exclusion ? '' : '✓'}{row.direction ? DIRECTION_WORDS[row.direction] : row.label}{row.kind === 'motion' ? ` · ${row.name}` : ''}{row.exclusion ? row.exclusion.kind === 'mirrored' ? ' 뒤집어 씀' : ' 제외' : ''}
+          <span key={row.id} className={row.exclusion ? 'wa-chip wa-chip-off' : characterPartChanged(row) ? 'wa-chip send-changed' : 'wa-chip'} title={row.exclusion?.reason}>
+            {row.exclusion ? '' : '✓'}{row.direction ? DIRECTION_WORDS[row.direction] : row.label}{row.kind === 'motion' ? ` · ${row.name}` : ''}{row.exclusion ? row.exclusion.kind === 'mirrored' ? ' 뒤집어 씀' : ' 제외' : ` ${row.version}판`}
           </span>
         )) : <span className={base ? 'wa-chip' : 'wa-chip wa-chip-off'}>{base ? directionHint : loading ? '읽는 중' : '보낼 그림 없음'}</span>}</dd>
       </dl>

@@ -30,8 +30,11 @@ describe('W65a 스킬 그림 묶음 보낸 기록', () => {
     expect(setSentText(after.sent)).toBe('1번째 보냄')
     expect((await listEffectSets(lib))[0].sent).toMatchObject({ exportVersion: 1, current: true })
 
+    const replacement = entries.find(entry => entry.assetId !== view.file.phases.hit?.assetId)!
+    const swapped = await setPhaseEffect(lib, setId, 'hit', replacement.assetId)
+    expect(swapped.sent?.changes).toEqual([{ phase: 'hit', ref: replacement }])
     const changed = await setPhaseEffect(lib, setId, 'hit', null)
-    expect(changed.sent).toMatchObject({ exportVersion: 1, current: false })
+    expect(changed.sent).toMatchObject({ exportVersion: 1, current: false, changes: [{ phase: 'hit', ref: null }] })
     expect(setSentText(changed.sent)).toBe('1번째 보냄 · 그 뒤 고친 것 있음')
   })
 

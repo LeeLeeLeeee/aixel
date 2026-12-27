@@ -1,5 +1,5 @@
 import type { Direction } from './rig'
-import type { TrailSend } from './trail'
+import { TRAIL_KIND_WORDS, TRAIL_STAGE, type TrailSend } from './trail'
 
 export const EXPORT_PLAN_CHANGED = '보내려던 사이 '
 export const PALETTE_OUTSIDE = '받는 게임의 팔레트 밖 색'
@@ -153,3 +153,29 @@ export type PaletteFixResult =
   | { ok: true; reasonFor: string }
   | { ok: true; reviewNeeded: { stageId: string; producer: 'claude' | 'codex' | null } }
   | { ok: false; error: string }
+
+export interface SendParts {
+  parts: { text: string; changed: boolean }[]
+  note?: string
+}
+
+export function characterPartChanged(row: ExportPreviewRow): boolean {
+  const comparison = row.comparison
+  return !!comparison && (comparison.status === 'new' || comparison.previousVersion !== null && comparison.previousVersion !== row.version ||
+    !!comparison.changedCells || !!comparison.movedPoints)
+}
+
+export function characterParts(preview: ExportPreview): SendParts {
+  const parts = preview.rows.filter(row => !row.exclusion && row.version !== null).map(row => ({
+    text: `${row.label} ${row.version}판${row.kind === 'motion' ? `(${row.frameCount}컷)` : ''}`, changed: characterPartChanged(row)
+  }))
+  const last = preview.history.find(entry => entry.exportVersion === preview.lastExport?.exportVersion)
+  if (preview.trail && preview.expectedVersions.stages[TRAIL_STAGE]) {
+    const version = preview.expectedVersions.stages[TRAIL_STAGE]
+    parts.push({ text: `${TRAIL_KIND_WORDS[preview.trail.kind]} ${version}판`, changed: version !== last?.stages.find(s => s.stageId === TRAIL_STAGE)?.version })
+  }
+  for (const name of preview.omittedPriorMotions ?? []) parts.push({ text: `${name} 제외`, changed: true })
+  if (!preview.lastExport) return { parts, note: '처음 보냄' }
+  if (!last || preview.rows.some(row => row.comparison?.status === 'record-missing')) return { parts, note: '지난 판 확인 못 함' }
+  return { parts, note: parts.some(part => part.changed) ? undefined : '달라진 판 없음' }
+}

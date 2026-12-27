@@ -35,7 +35,7 @@ import { StyleEditor } from './StyleEditor'
 import type { LibraryStyle, StyleTarget } from '../../shared/styles'
 import { palettePictureStageIds } from '../../shared/palettes'
 import { SCENE_METHOD } from '../../shared/scene'
-import type { ExportPreviewResult } from '../../shared/exportPreview'
+import { characterParts, type ExportPreviewResult, type SendParts } from '../../shared/exportPreview'
 
 export type { PortraitFields, SketchCharacterFields } from './NewAssetScreen'
 
@@ -856,7 +856,7 @@ function AssetTable({ rows, available, picked, toggleSend, onOpen, justMade, rem
                     onChange={() => toggleSend(row.assetId, version)} />{version}판 선택
                 </label>}
                 <div title={row.exportText}>{row.exportText === '아직 안 보냄' ? '안 보냄'
-                  : row.exportVersion != null && row.exportText === sendCount(row.exportVersion) ? `보냄 ${row.exportVersion}판` : row.exportText}</div>
+                  : row.exportVersion != null && row.exportText === sendCount(row.exportVersion) ? `${row.exportVersion}번 보냄` : row.exportText}</div>
                 {!row.migrationState && row.exportDate ? <div className="dim">{sentWhen(row.exportDate)}</div> : null}
               </td>
             </tr>
@@ -897,7 +897,7 @@ function ExportCard({ library, unsent, selected, openPicked, onCancel, read, onS
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [request, setRequest] = useState<SendItems | null>(openPicked ? selected : null)
-  const [plans, setPlans] = useState<Map<string, ExportPreviewResult> | null>(null)
+  const [plans, setPlans] = useState<Map<string, { plan?: ExportPreviewResult; details?: SendParts }> | null>(null)
   const checking = !!request && !plans
   const inspect = (items: SendItems | null): void => {
     setPlans(null)
@@ -913,7 +913,7 @@ function ExportCard({ library, unsent, selected, openPicked, onCancel, read, onS
   const confirm = ready && plans && items.length > 0 && items.every(item =>
     unsent.some(current => current.assetId === item.assetId && current.version === item.version))
   const olderMotions = confirm ? items.flatMap((item) => {
-    const plan = plans.get(item.assetId)
+    const plan = plans.get(item.assetId)?.plan
     if (!plan?.ok || plan.preview.baseVersion !== item.version) return []
     const motions = plan.preview.rows.filter(({ kind, olderSource, exclusion }) => kind === 'motion' && olderSource && !exclusion)
     return motions.length ? [{ ...item, motions }] : []
@@ -926,10 +926,15 @@ function ExportCard({ library, unsent, selected, openPicked, onCancel, read, onS
   useEffect(() => {
     if (!request) return
     let live = true
-    void Promise.all(request.filter(({ kind }) => kind === 'character').map(async ({ assetId }) => {
-      const plan = await window.aixelExport.inspectCharacterSend({ root: library.root, assetId })
+    void Promise.all(request.map(async ({ assetId, kind, version }) => {
+      const target = { root: library.root, assetId }
+      if (kind !== 'character') {
+        const details = await window.aixelExport.inspectSendParts(target, version).catch(() => undefined)
+        return [assetId, { details }] as const
+      }
+      const plan = await window.aixelExport.inspectCharacterSend(target)
         .catch((error: unknown) => ({ ok: false as const, error: error instanceof Error ? error.message : String(error) }))
-      return [assetId, plan] as const
+      return [assetId, { plan, details: plan.ok ? characterParts(plan.preview) : undefined }] as const
     })).then(results => { if (live) setPlans(new Map(results)) })
     return () => { live = false }
   }, [request, library.root])
@@ -943,7 +948,7 @@ function ExportCard({ library, unsent, selected, openPicked, onCancel, read, onS
     let backgrounds = 0
     try {
       for (const item of items) {
-        const plan = plans.get(item.assetId)
+        const plan = plans.get(item.assetId)?.plan
         if (plan && !plan.ok) {
           failed.push(`${item.name}: ${plan.error}`)
           continue
@@ -1007,9 +1012,16 @@ function ExportCard({ library, unsent, selected, openPicked, onCancel, read, onS
         ? <p key={assetId} className="hint hint-warn">「{name}」 {roomWarning}</p> : null)}
       {confirm ? <>
         <p className="hint" role="status">확정 판 {items.length}개를 게임에 보냅니다.</p>
-        <ul className="lib-send-items">{items.map(({ assetId, name, preview, version }) => <li key={assetId}>
-          {preview && <img src={preview} alt="" />}<span>{name} · {version}판</span>
-        </li>)}</ul>
+        <ul className="lib-send-items">{items.map(({ assetId, name, preview, version }) => {
+          const details = plans.get(assetId)?.details
+          return <li key={assetId}>
+            {preview && <img src={preview} alt="" />}
+            <span>{name}{details?.parts.length ? details.parts.map(({ text, changed }, index) =>
+              <span key={index}> · {changed ? <strong className="send-changed">{text}</strong> : text}</span>
+            ) : ` · ${version}판 · 판 내역 확인 못 함`}
+            {details?.note && <span className="hint"> · {details.note}</span>}</span>
+          </li>
+        })}</ul>
         {olderMotions.length ? <div role="group" aria-label="옛 기준 동작과 함께 보내기">
           <p className="hint hint-warn">옛 기준 동작과 함께 보냅니다.</p>
           <ul>{olderMotions.map(({ assetId, name, motions }) => <li key={assetId}>

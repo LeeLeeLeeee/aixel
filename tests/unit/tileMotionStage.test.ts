@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { CheckSupersededError } from '../../src/core/draftErrors'
 import { libraryPaths, openLibrary, type Library } from '../../src/core/library'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { readSendParts } from '../../src/core/sendParts'
 import { sendToGame } from '../../src/core/sendToGame'
 import {
   acceptPixelStage, chooseUpstream, confirmStage, listStages, openStage, prepareStageRun, runPixelStage, setFinish, undoFinish
@@ -304,11 +305,15 @@ describe.skipIf(!pythonPath)('움직임 단계', () => {
     const baked = await t.recheck(TILESET_MOTION_STAGE)
     const note = baked.confirmReason ? { reason: '경계 검사 확인함', checks: baked.confirmReason.checks } : undefined
     const v06 = (await t.confirm(TILESET_MOTION_STAGE, note)).versions[0].version
+    const preview = await readSendParts(lib, t.asset.meta.assetId, v06)
+    expect(preview.parts).toContainEqual({ text: `타일셋 ${v05}판`, changed: false })
+    expect(preview.parts).toContainEqual({ text: expect.stringContaining(`움직임 ${v06}판(`), changed: true })
     await sendNow(v06)
     expect(Object.keys(await bundleFiles(t.lib.root, t.asset.meta.assetId))).toContain('motion/tiles.png')
 
     await setTilesetMotion(t.assetTarget, false)
     expect((await openStage(t.target('05-tileset'))).versions[0].exportVersion ?? null).toBeNull()
+    expect((await readSendParts(lib, t.asset.meta.assetId, v05)).parts).toContainEqual({ text: '움직임 제외', changed: true })
     await sendNow(v05)
     const still = await bundleFiles(t.lib.root, t.asset.meta.assetId)
     expect(Object.keys(still).filter((file) => file.startsWith('motion/'))).toEqual([])

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { gameLabel } from '../../shared/stages'
-import { setSentText, type SetSent } from '../../shared/effectSets'
+import { SET_PHASE_LABELS, setSentText, type SetSent } from '../../shared/effectSets'
 import type { EffectSendEntry, EffectSendOutcome, EffectSendRow, LayeredEffectSendInfo } from '../../shared/api'
 import { useProfileRefresh } from '../useFocus'
 import './effectSend.css'
@@ -124,6 +124,8 @@ export function EffectSendDialog({ root, setId, title, summary, entries, default
   const [justSent, setJustSent] = useState(false)
   const [done, setDone] = useState(false)
   const list = JSON.stringify(entries)
+  const previous = setId && (!gameId || gameId === defaultGameId) ? setSent : null
+  const removed = previous?.changes?.filter(change => !change.ref)
 
   useEffect(() => {
     const element = dialog.current
@@ -226,6 +228,8 @@ export function EffectSendDialog({ root, setId, title, summary, entries, default
     <p className="hint" role="status">{busy || done ? sendLabel : readiness}</p>
     <h3>{setId ? '보낼 스킬 그림 묶음' : '보낼 이펙트'}</h3>
     {error ? <details><summary>실패 상세</summary><p className="hint hint-warn">{error.detail}</p></details> : null}
+    {!justSent && (setId ? previous?.current : !!rows?.length && rows.every(row => row.alreadySent)) && <p className="hint">달라진 판 없음</p>}
+    {!justSent && removed?.map(({ phase }) => <strong key={phase} className="send-changed">{SET_PHASE_LABELS[phase]} 제외 </strong>)}
     {rows?.length ? <ul className="effect-send-rows" aria-live="polite">{rows.map((row) => {
       const key = entryKey(row)
       const outcome = outcomes[key]
@@ -234,8 +238,10 @@ export function EffectSendDialog({ root, setId, title, summary, entries, default
         : skipped ? '이미 보냄 · 건너뜀' : outcome?.state === 'failed' ? '못 보냄' : '보낼 예정'
       const sheet = row.sheet
       const newer = row.latestVersion !== null && row.latestVersion > row.version
+      const changed = previous?.changes?.filter(({ ref }) => ref?.assetId === row.assetId && ref.version === row.version).map(change => SET_PHASE_LABELS[change.phase])
+      const title = `${row.name} ${row.version}판`
       return <li key={key}>
-        <div><strong>{row.name} {row.version}판</strong>
+        <div>{changed?.length && !justSent ? <strong className="send-changed">{changed.join('·')} · {title}</strong> : setId ? <span>{title}</span> : <strong>{title}</strong>}
           <span>{state}</span>
         </div>
         {sheet ? <p className="hint">

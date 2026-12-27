@@ -88,6 +88,7 @@ export interface SetSent {
   exportVersion: number
   /** 지금 묶음의 단계 칸(이펙트와 판)이 보낸 것과 같음. null: W65 전에 보낸 묶음이라 보낸 묶음 파일로도 확인하지 못함. */
   current: boolean | null
+  changes?: { phase: SetPhase; ref: { assetId: string; version: number } | null }[]
   sentAt: string
 }
 

@@ -19,7 +19,7 @@ import { StageStore, type InputRef } from '../../src/core/stage'
 import { listMotions, motionStageId, readMotion, settingsPath, type MotionSettings } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { setAssetFinish, versionRef } from '../../src/core/stages/state'
-import { STAND_MISSING, type ExpectedExportVersions } from '../../src/shared/exportPreview'
+import { characterParts, STAND_MISSING, type ExpectedExportVersions } from '../../src/shared/exportPreview'
 import { FINISH_OFF, FINISH_STEP_ON } from '../../src/shared/finish'
 import { directionPartsStage, DIRECTIONS_STAGE, RIG_STAGES, withFlips, type Direction } from '../../src/shared/rig'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -133,8 +133,15 @@ describe('게임에 보낼 판 미리 보기', () => {
     await cp(f.lib.root, baselineRoot, { recursive: true })
     const baseline = await openLibrary(baselineRoot)
     await sendToGame(baseline, f.assetId, preview.baseVersion!)
+    const listed = characterParts(preview)
+    expect(listed.parts.map(part => part.text).join(' ')).toContain('걷기 1판')
+    expect(listed.parts.map(part => part.text).join(' ')).not.toMatch(/작업본|빠진 원동작/)
     const beforeBundle = await bundleFiles(libraryPaths.export(baseline.root, f.assetId))
     await sendToGame(f.lib, f.assetId, preview.baseVersion!, { expectedVersions: preview.expectedVersions })
+    expect(characterParts(await f.preview()).note).toBe('달라진 판 없음')
+    await f.addMotion('달리기')
+    const added = characterParts(await f.preview()).parts.filter(part => part.changed)
+    expect(added.map(part => part.text)).toEqual([expect.stringContaining('달리기 1판')])
     const afterBundle = await bundleFiles(f.dir)
     const manifest = JSON.parse(afterBundle['export.json'].toString())
     const baselineManifest = JSON.parse(beforeBundle['export.json'].toString())

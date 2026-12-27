@@ -180,8 +180,11 @@ async function readSetSent(lib: Library, file: EffectSetFile): Promise<SetSent |
     const exportedAt = typeof manifest.exportedAt === 'string' ? manifest.exportedAt : ''
     if (await exists(sentPath(lib, file.setId))) {
       const raw = asRecord(await readJson(sentPath(lib, file.setId)), 'sent.json')
-      const same = raw.exportVersion === exportVersion && JSON.stringify(raw.phases) === JSON.stringify(sentRefs(file.phases))
-      return { exportVersion, current: same, sentAt: typeof raw.sentAt === 'string' ? raw.sentAt : exportedAt }
+      const refs = sentRefs(file.phases)
+      const prior = raw.exportVersion === exportVersion && raw.phases ? asRecord(raw.phases, 'sent.json phases') : null
+      const changes = prior ? SET_PHASES.filter(phase => JSON.stringify(prior[phase]) !== JSON.stringify(refs[phase]))
+        .map(phase => ({ phase, ref: refs[phase] })) : undefined
+      return { exportVersion, current: changes?.length === 0, changes, sentAt: typeof raw.sentAt === 'string' ? raw.sentAt : exportedAt }
     }
     return { exportVersion, current: await legacySentCurrent(lib, file), sentAt: exportedAt }
   } catch {

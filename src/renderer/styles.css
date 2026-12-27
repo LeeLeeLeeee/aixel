@@ -630,6 +630,7 @@ input.step-chips-type {
 /* 내보내기 (M3) */
 .lib-pick { display: flex; align-items: center; gap: 6px; min-height: 36px; width: fit-content; cursor: pointer; }
 .lib-pick input { width: 18px; height: 18px; margin: 0; }
+.wa-chip.send-changed, .send-changed { color: #ffbc75; font-weight: 700; }
 .lib-send-items { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; }
 .lib-send-items li { display: flex; align-items: center; gap: 8px; max-width: 100%; overflow-wrap: anywhere; }
 .lib-send-items img { width: 72px; height: 48px; object-fit: contain; background: #171717; image-rendering: pixelated; }

@@ -12,6 +12,7 @@ import { exportPixelPng } from '../core/methods/pixel/exportPng'
 import { SendCheckError } from '../core/sendCheckError'
 import { captureError, handleErrorIpc } from './errorJournal'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { readSendParts } from '../core/sendParts'
 import { openLibrary, libraryPaths } from '../core/library'
 import { assetGameState, inspectLayeredProp, readExportPreview, saveWeaponFills, sendToGame } from '../core/sendToGame'
 import { effectSetExportFolder, inspectEffects, sendEffect, sendEffectSet } from '../core/sendEffects'
@@ -138,6 +139,8 @@ export function registerExportIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  ipcMain.handle(EXPORT_IPC.inspectSendParts, async (_event, target: AssetTarget, version: number) =>
+    readSendParts(await openLibrary(target.root), target.assetId, version))
   ipcMain.handle(EXPORT_IPC.inspectCharacterSend, async (_event, target: AssetTarget): Promise<ExportPreviewResult> => {
     try {
       return { ok: true, preview: await readExportPreview(await openLibrary(target.root), target.assetId, target.gameId) }

@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import type { RunStartRequest, RunTask } from '../../src/shared/runs'
 import { joinedTilesetWords, tilesetCanvas, tileKindSettingsProblem, type TilesetSettings } from '../../src/shared/tileKinds'
+import { readSendParts } from '../../src/core/sendParts'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { tileClasses, tilesetBandWidth, tilesetComposed } from '../../src/core/kinds/tileReferences'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
@@ -242,7 +243,7 @@ describe('M54 두 재질로 타일셋', () => {
 
   it.skipIf(!pythonPath).each([[16, 'top-down'], [47, 'top-down'], [16, 'side'], [47, 'side']] as const)(
     '두 재질을 1:1로 합쳐 마무리까지 정지 검사를 통과한다 (%s장 %s)', async (layout, view) => {
-    const { asset } = await tileset({ layout, view }, STONE, true)
+    const { asset, lower } = await tileset({ layout, view }, STONE, true)
     await openStage(target(asset))
     await confirmDesign(asset)
     for (const stageId of ['02-pixel', '03-clean', '04-touch', '05-tileset']) {
@@ -267,6 +268,10 @@ describe('M54 두 재질로 타일셋', () => {
       const { draft } = await openStage(target(asset, stageId))
       await confirmStage(target(asset, stageId), draft!.documentHash)
     }
+    await publish(lower, LAKE)
+    expect((await readSendParts(asset.lib, asset.meta.assetId, 1)).parts).toEqual(expect.arrayContaining([
+      { text: '위 재질 풀밭 1판', changed: true }, { text: '아래 재질 돌바닥 1판', changed: true }
+    ]))
   }, 60_000)
 
   it.skipIf(!pythonPath).each([16, 47] as const)('마름모 격자에서 그린 두 재질의 마스크와 접합을 검사하고 확정한다 (%s장)', async layout => {
