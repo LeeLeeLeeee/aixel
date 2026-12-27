@@ -225,7 +225,7 @@ export function nextAfterBasis(goal: CharacterGoal, steps: readonly CharacterSte
 export function sideMirrored(base: Direction, direction: Direction, motions: readonly MotionSummary[]): boolean {
   const has = (side: Direction): boolean => motions.some(({ name, version, direction: of }) =>
     version !== null && !standingName(of?.of ?? name) && (of?.dir ?? base) === side)
-  return !has(direction) && !!mirroredMotionFrom({ base, flip: {} }, direction, has)
+  return !has(direction) && !!mirroredMotionFrom(direction, has)
 }
 
 /**

@@ -182,6 +182,27 @@ describe('게임에 보낼 판 미리 보기', () => {
     expect(await read()).toMatchObject({ walk: ['mirrored', 'e'], stand: ['mirrored', 'e'] })
   })
 
+  it('mirrors a quarter walk even with all four standing pictures drawn', async () => {
+    const f = await fixture()
+    const doc = pixelDocument(6, 4, [DARK, RED], await f.cut(1))
+    doc.directions = withFlips({ set: 'quarter', base: 'se', drawn: { ne: 'f1', sw: 'f1', nw: 'f1' }, flip: {} })
+    await f.confirm(f.directions, doc)
+    await f.addMotion('대기')
+    for (const dir of ['ne', 'sw', 'nw'] as const) await f.addMotion(`대기-${dir}`, { dir, of: '대기' })
+    await f.addMotion('걷기')
+    await f.addMotion('걷기-ne', { dir: 'ne', of: '걷기' })
+    const { stageId } = await f.addMotion('걷기-nw', { dir: 'nw', of: '걷기', draft: true })
+    const preview = await f.preview()
+    const { motions } = await listMotions({ root: f.lib.root, assetId: f.assetId })
+    expect(motions.find(m => m.stageId === stageId)?.mirroredFrom).toBe('ne')
+    expect(preview.rows.find(row => row.id === stageId)?.exclusion?.kind).toBe('mirrored')
+    await sendToGame(f.lib, f.assetId, preview.baseVersion!, { expectedVersions: preview.expectedVersions })
+    const data = JSON.parse(await readFile(join(f.dir, 'asset.json'), 'utf8'))
+    expect(data.directions.flip).toEqual({})
+    expect(data.motions['걷기-ne']).toMatchObject({ dir: 'ne', of: '걷기' })
+    expect(data.motions).not.toHaveProperty('걷기-nw')
+  })
+
   it('refuses a different base stage with the same confirmed version number', async () => {
     const f = await fixture()
     const first = await f.preview()

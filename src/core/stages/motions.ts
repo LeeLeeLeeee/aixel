@@ -313,7 +313,7 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
   const copies = found.some(item => item.settings.model || item.settings.aiPlan?.pose) ? (await lookOf(asset)).copies : []
   const set = (await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion())?.document.directions
   const mirrored = ({ settings: { dir, of }, latest }: (typeof found)[number]): Direction | undefined =>
-    set && dir && of && !latest ? mirroredMotionFrom(set, dir, (side) => found.some((other) =>
+    set && dir && of && !latest ? mirroredMotionFrom(dir, (side) => found.some((other) =>
       !!other.latest && (side === set.base ? !other.settings.dir && other.settings.request.name === of : other.settings.dir === side && other.settings.of === of))) : undefined
   const motions = await Promise.all(found.map(async (item) => {
     const { stage, settings, latest: version } = item
