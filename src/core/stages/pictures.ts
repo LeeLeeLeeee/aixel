@@ -50,6 +50,21 @@ export function frameSheet(doc: PixelDocument): FrameSheet {
   return { frameIds: doc.frames.map(({ id }) => id), width: doc.width, height: doc.height, columns: Math.ceil(Math.sqrt(doc.frames.length)) }
 }
 
+export async function frameChanges(asset: AssetHandle, base: PixelDocument | null, doc: PixelDocument) {
+  const count = Math.max(doc.frames.length, base?.frames.length ?? 0)
+  const cut = (source: PixelDocument | null, i: number) => source?.frames[i]
+    ? renderFrame(source, asset, source.frames[i].id, PREVIEW_KINDS) : blankImage(1, 1)
+  let changed = 0
+  let changedFrames = 0
+  for (let i = 0; i < count; i++) {
+    const cells = changedCells(await cut(base, i), await cut(doc, i)).length
+    if (!cells) continue
+    changed += cells
+    changedFrames++
+  }
+  return { changedCells: changed, changedFrames }
+}
+
 /** The size of `sheetPreview(doc)`. */
 export function sheetSize(doc: PixelDocument): { width: number; height: number } {
   const { frameIds, width, height, columns } = frameSheet(doc)
