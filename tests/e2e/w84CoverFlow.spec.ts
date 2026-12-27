@@ -251,6 +251,46 @@ for (const count of [1, 2]) test(`재질 시안 ${count}장 · 첫 계산은 작
   } finally { await fixture.dispose() }
 })
 
+test('재질을 확정하는 사이 라이브러리로 나가면 다음 단계로 끌려오지 않는다', async () => {
+  const fixture = await lnFixture('확정 중 나가기')
+  try {
+    await fixture.settings({ defaultTool: 'codex', pythonPath: python })
+    const file = join(fixture.dir, 'soil.png')
+    await writeFile(file, texture([170, 120, 78], 4))
+    await fixture.ai.setPlan({ designFiles: [file] })
+    await fixture.run(async (page, app) => {
+      await openNewAsset(page)
+      const form = page.locator('.new-screen')
+      await form.getByRole('button', { name: '타일셋', exact: true }).click()
+      await pickIn(page, 'lower', '빈 곳')
+      await openPart(page, 'upper')
+      await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption('')
+      await form.getByLabel('만들 재질 설명').fill('갈색 흙바닥')
+      await form.locator('#new-request').fill('새싹이 자라는 갈색 흙바닥')
+      await form.getByLabel('시안 수', { exact: true }).selectOption('1')
+      await form.getByRole('button', { name: /^재질부터 만들기/ }).click()
+      const next = page.locator('.ws-next')
+      await expect(next).toHaveText('시안 1로 확정', { timeout: 30_000 })
+      // The confirmation answers only after the person has left.
+      await app.evaluate(({ ipcMain }) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> })._invokeHandlers
+        const confirm = handlers.get('stages:confirm')!
+        handlers.set('stages:confirm', async (...args) => {
+          const reply = await confirm(...args)
+          await new Promise((done) => setTimeout(done, 1_000))
+          return reply
+        })
+      })
+      await next.click()
+      await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+      await expect(page.locator('.lib-main')).toBeVisible()
+      await page.waitForTimeout(1_500)
+      await expect(page.locator('.lib-main')).toBeVisible()
+      expect(await fixture.calls()).toHaveLength(1)
+    })
+  } finally { await fixture.dispose() }
+})
+
 test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 확정 → 「AI 타일 만들기」 → AI 타일 · 옛 계획의 「덮개 타일셋 만들기」도 AI 타일', async () => {
   test.setTimeout(360_000)
   const fixture = await lnFixture('말로 설명 덮개')

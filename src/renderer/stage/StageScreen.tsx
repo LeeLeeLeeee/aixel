@@ -1101,6 +1101,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: made.stageId, note: made.note })
     else p.setMessage(made.error)
   }
+  // Moving on after a confirmation is only for a person still on this stage.
+  const onScreen = useRef(true)
+  useEffect(() => {
+    onScreen.current = true
+    return () => { onScreen.current = false }
+  }, [])
   const toTiles = materialPlan && p.continuingMaterial && stage.def.id === MATERIAL_FINISH_STAGE && p.onOpenAsset
   const confirmWithAreas = async (accepted: typeof areaReview): Promise<void> => {
     if (!stage.draft || p.busy) return
@@ -1142,6 +1148,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       p.applyStage(result, stage.def.id)
       if (result.ok) setConfirmReason('')
       if (result.ok && materialPlan) {
+        if (!onScreen.current) return
         if (toTiles) return await openCover(materialPlan)
         const after = stages.find(({ def }) => def.inputs.includes(stage.def.id))
         if (after && !after.versions.length && !after.draft && !runs.some(({ target }) => target.stageId === after.def.id)) p.onMaterialStep(after.def.id)
