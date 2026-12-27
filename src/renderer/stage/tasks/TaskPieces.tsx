@@ -151,7 +151,8 @@ export function VersionStrip({ stage, labels, startedPreview, activeCompare, onC
         <div className="ver-card ver-static">
           <Mini src={stage.draft.preview} width={112} height={60} />
           <span>
-            <span className="strong">작업본</span>
+            <span className="strong">작업본{stage.draft.changedFrames && stage.frameSheet
+              ? ` · ${stage.frameSheet.frameIds.length}컷 중 ${stage.draft.changedFrames}컷` : ''}</span>
             <span className="ver-line">{draftWords ?? (refText(startedFrom, labels) ? `${refText(startedFrom, labels)}에서 시작` : '빈 그림에서 시작')}</span>
             {stage.model ? <span className="ver-line">마지막 편집 · {stage.model.lastEdit ?? '없음'}</span> : null}
             <span className="ver-line">{countCells && !draftWords ? `${draftChanges || (stage.draft.changedCells ? `고친 칸 ${stage.draft.changedCells}개` : '고친 칸 없음')} · ` : ''}{state}</span>

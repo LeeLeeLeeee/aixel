@@ -50,7 +50,7 @@ import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readCoverPlan, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { wallFloorJudged } from './wallRoom'
-import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
+import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameChanges, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { kindPixelizationTake, redrawRunning } from './designRedraw'
 import { drawnOutlineRule, type KindPixelizationPin } from './kindPixelization'
 import { regionReference } from './regionReference'
@@ -1082,19 +1082,20 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
           : ctx.id === PARTS || isDirectionParts(ctx.id) ? limbWords(partsReasonText(failedChecks.map(({ id }) => id), ctx.id), stageBody(ctx.asset.meta)) : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??
     (latest ? versionRef(ctx.asset, latest) : null)
-  let changed = 0
-  if (ready && ctx.id !== DESIGN) {
-    const image = await body(ctx.asset, ready.document)
+  const sheet = FRAME_SHEET_STAGES.includes(ctx.id)
+  const draftChanges = async () => {
+    if (!ready || ctx.id === DESIGN) return { changedCells: 0 }
     const base = activeTaskBase ?? poseSource?.touch.document ?? (startedFrom && startedFrom.stageId !== DESIGN ? await pinnedDocument(startedFrom) : null)
+    if (lostInput && !base) return { changedCells: 0 }
+    if (sheet) return frameChanges(ctx.asset, base, ready.document)
+    const image = await body(ctx.asset, ready.document)
     const start = base ? await body(ctx.asset, base) : blankImage(image.width, image.height)
-    changed = lostInput && !base ? 0 : changedCells(start, image).length
+    return { changedCells: changedCells(start, image).length }
   }
   const missingInput = ctx.def.inputs.length > newest.filter((input) => !isAssetInputRef(input)).length
   const setupRef = (ready ? origin?.inputs : latest?.inputs)?.find((input) => !isAssetInputRef(input) && ctx.def.inputs.includes(input.stageId))
   const taskConfirmWhy = activeTaskBase && (!setupRef || documentHash(activeTaskBase) !== setupRef.hash)
     ? '픽셀 손질 일에서 함께 확정해 주세요.' : null
-  // 흠 12: an effect's 04 and 05 show every cut on one sheet.
-  const sheet = FRAME_SHEET_STAGES.includes(ctx.id)
   // 2판 2-1: 06 부위 shows its part colours on the picture. W66 리뷰 10: 05 관절 sends its joints (`rig`) for the
   // screen to draw over the picture as a 관절 run's result is drawn, so the picture itself stays plain.
   const method = { blobs: ctx.asset.blobs }
@@ -1176,7 +1177,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     // M13e 리뷰 중간 1: the same document on other pinned inputs (06 cut again from a new 05) is a new version to
     // confirm, not the confirmed one: the screen reads this, not the document hash alone.
     draft: ready && hash ? {
-      documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, changedCells: changed, preview: await picture(ready.document), ...jointRig(ready.document),
+      documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, ...await draftChanges(), preview: await picture(ready.document), ...jointRig(ready.document),
       ...(reference ? { regionReference: reference.kind } : {}),
       referenceOrigin: designReferenceOrigin(origin),
       ...(firstJoints ? { startRig: jointSnapshot(firstJoints) } : {}),

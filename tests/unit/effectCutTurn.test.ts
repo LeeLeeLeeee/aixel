@@ -3,10 +3,11 @@ import { prepareEffectWorkspace, setEffectCutMark, turnEffectCut } from '../../s
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { renderFrame, PREVIEW_KINDS } from '../../src/core/methods/pixel/render'
-import { blankImage, encodePng } from '../../src/core/png'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { openStage, versionRef } from '../../src/core/stages/state'
 import { EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
 import { tempLibrary } from './helpers'
 
@@ -62,4 +63,22 @@ it('첫 컷, 잠긴 컷, 빈 앞 컷, 정사각이 아닌 그림은 돌리지 �
   const wide = await effect(24, 16)
   const cut = (await wide.stage.readDraft()).document.frames[1]
   await expect(turnEffectCut(wide.target, cut.id, wide.hash)).rejects.toThrow('가로와 세로가 같은 그림만')
+})
+
+it('이펙트 작업본은 뒤쪽 컷에서만 바꾼 칸도 세고 되돌리면 0이 된다', async () => {
+  const { asset, stage, target } = await effect(16, 16)
+  const version = await stage.commitVersion('human')
+  const doc = structuredClone(version.document)
+  const layer = doc.layers[0]
+  if (layer.kind !== 'pixel') throw new Error('픽셀 레이어가 필요합니다.')
+  const origin = { inputs: version.inputs, startedFrom: versionRef(asset, version) }
+  for (const [n, count] of [7, 4, 6].entries()) {
+    const image = await renderFrame(doc, asset, doc.frames[n + 2].id, PREVIEW_KINDS)
+    for (let i = 0; i < count; i++) setPixel(image, i, 14, '#c82828')
+    layer.cels[doc.frames[n + 2].id] = { image: await asset.blobs.put(encodePng(image), 'png'), x: 0, y: 0, z: 0 }
+  }
+  await stage.replaceDraft(doc, 'human', origin, await stage.readDraft())
+  expect((await openStage(target)).draft).toMatchObject({ changedCells: 17, changedFrames: 3 })
+  await stage.replaceDraft(version.document, 'human', origin, await stage.readDraft())
+  expect((await openStage(target)).draft).toMatchObject({ changedCells: 0, changedFrames: 0 })
 })
