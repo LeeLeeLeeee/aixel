@@ -2211,19 +2211,24 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     .filter(({ ok, level, id }) => !ok && level === 'block' && id !== 'motion-pattern' && !takenPastCheck(stage.def.id, id))
   const sentMaterial = useRef(false)
   const receivedMaterial = useRef(false)
+  const [materialPhase, setMaterialPhase] = useState<'start' | 'receiving' | 'retry'>('start')
+  const autoMaterial = materialPlan && p.continuingMaterial && !stopped && !stage.heldWhy && !upstreamShown
+  // Confirming 픽셀 already queues 정리 in the main process.
+  const startMaterial = firstRun && !sendWhy && ['02-pixel', MATERIAL_FINISH_STAGE].includes(stage.def.id)
+  const receiveMaterial = reviewEdit && result && !review.reading && run?.worker.type === 'app' && run.task.kind === 'stage' &&
+    !stage.draft?.changedCells && !blocks.length && !result.tileRepair && !result.pixelClashBlockedWhy && !result.mineCount && !result.overlaps.length
   useEffect(() => {
-    if (!materialPlan || !p.continuingMaterial || p.opening || p.busy || going || stopped || stage.heldWhy || upstreamShown) return
+    if (!autoMaterial || p.opening || p.busy || going) return
     if (!waiting) {
-      // Confirming 픽셀 already queues 정리 in the main process.
-      if (sentMaterial.current || !firstRun || sendWhy || !['02-pixel', MATERIAL_FINISH_STAGE].includes(stage.def.id)) return
+      if (sentMaterial.current || !startMaterial) return
       sentMaterial.current = true
-      void send()
+      void send().then(ok => { if (!ok) setMaterialPhase('retry') })
       return
     }
-    if ((!sentMaterial.current && stage.def.id !== '03-clean') || receivedMaterial.current || !reviewEdit || !result || review.reading || run?.worker.type !== 'app' || run.task.kind !== 'stage') return
-    if (stage.draft?.changedCells || blocks.length || result.tileRepair || result.pixelClashBlockedWhy || result.mineCount || result.overlaps.length) return
+    if ((!sentMaterial.current && stage.def.id !== '03-clean') || receivedMaterial.current || !receiveMaterial) return
     receivedMaterial.current = true
-    void accept(false)
+    setMaterialPhase('receiving')
+    void accept(false).then(ok => { if (!ok) setMaterialPhase('retry') })
   })
 
   if ((p.workspace || (graph.pngOnly && !p.classic)) && kindDesignOn) return (
@@ -2315,6 +2320,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (sendable && !sentHere(sendable.exportVersion) && !following) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
       disabledWhy: stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
     else if (stage.state === 'confirmed' && following) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
+    // Keep the confirmation target inert across the run and draft notifications, which arrive separately.
+    const autoCancel = autoMaterial && going && materialPhase === 'start' ? command : null
+    const preparing = command?.id === 'run' && (p.opening || startMaterial || stage.activeRunId || materialPhase === 'receiving')
+    if (autoMaterial && materialPhase !== 'retry' && (preparing || autoCancel || (reviewEdit && (receiveMaterial || review.reading || !result)))) {
+      const label = going ? '계산 중…' : waiting || materialPhase === 'receiving' ? '결과 받는 중…' : '준비 중…'
+      command = { id: 'progress', label, disabledWhy: label, run: () => {} }
+    }
     const tileSendError = sendError?.version === (sendable ?? savedTileset)?.version ? sendError?.text : null
     const coverWords = coverPlan && !p.message ? (coverPlan.journey === 'ai-tile' ? '재질 마무리를 확정하면 AI 타일을 만듭니다.' : coverPlan.journey === 'join-materials' ? '두 재질을 모두 확정하면 타일셋을 만듭니다.' : stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed'
       ? '빈 곳 덮개 대기 · 덮개 타일셋 만들기' : '빈 곳 덮개 대기 · 마무리 확정 뒤 덮개 타일셋') : null
@@ -2362,7 +2374,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         const reply = await window.aixelStageSetup.cancelTileJourney(root, assetId)
         if (reply.ok) p.onGraphChanged()
         else p.setMessage(reply.error)
-      })}>타일셋 만들기 그만두기</button> : null}</>} busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
+      })}>타일셋 만들기 그만두기</button> : null}
+      {autoCancel && <button type="button" className="ws-btn" disabled={!!autoCancel.disabledWhy} onClick={autoCancel.run}>{autoCancel.label}</button>}</>} busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
       message={withGenerationNotice(tileSendError ?? stageMessage, generationNotice ?? (going ? run?.progress.referenceNotice : undefined)) ?? coverWords ?? (legacyTilesetRun ? LEGACY_TILESET_REMAKE : null) ?? (going || waiting ? null : stage.gridRedraw?.text ?? null)} onLibrary={p.onLibrary} onStage={p.onStage}
       onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}
       onPick={pickCandidate} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}

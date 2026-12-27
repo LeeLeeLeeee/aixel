@@ -215,10 +215,27 @@ for (const count of [1, 2]) test(`재질 시안 ${count}장 · 첫 계산은 작
         await choices.last().click()
       }
       await expect(next).toHaveText(count === 1 ? '시안 1로 확정' : '시안 2로 확정')
+      // A short-lived 실행 → 실행 취소 between two assertions is still clickable.
+      const commands = await page.evaluateHandle(() => {
+        const seen = new Set<string>()
+        const observer = new MutationObserver(() => {
+          const action = document.querySelector<HTMLButtonElement>('.ws-next')
+          if (action?.dataset.command) seen.add(action.dataset.command + (action.disabled ? ':disabled' : ''))
+        })
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'data-command'] })
+        return { seen, observer }
+      })
       await next.click()
       for (const label of ['픽셀', '정리', '손질', '마무리']) {
         await expect(currentStage(page)).toHaveText(label)
         await expect(next).toHaveText(label === '마무리' ? '1판 확정 · AI 타일로' : '1판으로 확정', { timeout: 30_000 })
+        if (label === '마무리') {
+          const seen = await commands.evaluate(({ seen, observer }) => {
+            observer.disconnect()
+            return [...seen]
+          })
+          expect(seen.filter(id => /^(run|cancel|accept|progress)(:|$)/.test(id))).toEqual(['progress:disabled'])
+        }
         if (label === '마무리' && count === 2) {
           await openStage(page, '손질')
           await expect(currentStage(page)).toHaveText('손질')
