@@ -1,3 +1,4 @@
+import type { RoomCell } from './roomRepeats'
 import rules from '../../../resources/rules/tilesetRules.json'
 import { tilesetIslandCanvas, tilesetTileSize, type TilesetSettings } from '../../shared/tileKinds'
 import { blankImage, paste, pixelAt, type Rgba } from '../png'
@@ -104,17 +105,35 @@ export function quarterSeamNotices(settings: TilesetSettings, images: ReadonlyMa
     pairs.size ? [`${label}가 맞닿는 곳에서 색이 달라집니다. ${pairs.size}쌍 · ${[...pairs].slice(0, 10).join(', ')}`] : [])
 }
 
-export function quarterPlacements(settings: TilesetSettings) {
-  return tilesetIslandPieces(settings).map(({ x, y, mask }, i) => ({
+const sampleIsland = [
+  '00000000000000',
+  '01111111111100',
+  '00000000000100',
+  '00100000000100',
+  '00000000000100',
+  '00000000000100',
+  '01111111111100',
+  '01111111111100',
+  '01111111111100',
+  '01111111111100',
+  '01111111111100',
+  '01111111111100',
+  '00000000000000',
+  '00000000000000'
+]
+
+export function quarterPlacements(settings: TilesetSettings, grid = rules.island) {
+  return tilesetIslandPieces(settings, grid).map(({ x, y, mask }, i) => ({
     x, y, id: mask === fullMask(settings) ? QUARTER_BASES[(i * 31 ^ i >>> 2) & 3] :
       paired(settings) && (mask === lowerMask(settings) || mask === null) ? QUARTER_LOWERS[(i * 31 ^ i >>> 2) & 3] : quarterTileId(settings, mask)
   }))
 }
 
-export function quarterRoom(settings: TilesetSettings, images: ReadonlyMap<string, Rgba>) {
+export function quarterRoom(settings: TilesetSettings, images: ReadonlyMap<string, Rgba>, sample?: RoomCell[]) {
   const { width, height } = tilesetIslandCanvas(settings)
   const room = blankImage(width, height)
-  for (const { x, y, id } of quarterPlacements(settings)) {
+  for (const { x, y, id } of quarterPlacements(settings, sample ? sampleIsland : rules.island)) {
+    if (images.has(id)) sample?.push({ x, y, id })
     const image = images.get(id)
     if (image) paste(room, image, x, y)
   }

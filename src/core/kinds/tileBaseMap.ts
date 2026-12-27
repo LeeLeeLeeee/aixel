@@ -1,3 +1,4 @@
+import { roomRepeats, type RoomCell } from './roomRepeats'
 import { TILE_PACK_BASES } from '../../shared/tilePack'
 import { tilePackRoom } from './tilePack'
 import { quarterPartName, quarterRoom, quarterParts } from './quarterTiles'
@@ -17,7 +18,7 @@ import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
-import { decodePng, encodePng } from '../png'
+import { decodePng, encodePng, type Rgba } from '../png'
 import { StageStore } from '../stage'
 import { readTileDrawingRequest, readTileRequest } from '../stages/kinds'
 import { pngUrl } from '../stages/pictures'
@@ -113,6 +114,11 @@ export async function readBaseMap(root: string, assetId: string): Promise<BaseMa
   if (request?.settings.kind !== 'material') return null
   const { variants, ids, from, palette, doc } = await variantsOf(asset)
   const details = doc?.finish?.kind === 'material' ? doc.finish.terrainPack : undefined
+  const cells: RoomCell[] = []
+  const preview = (room: Rgba, cellWidth: number, cellHeight: number) => ({
+    room: pngUrl(encodePng(room)), width: room.width, height: room.height, cellWidth, cellHeight,
+    repeats: roomRepeats(room, cells, cellWidth, cellHeight)
+  })
   let tilePack: BaseMapView['tilePack']
   if (doc?.finish?.kind === 'tileset') {
     const native = (await readTileRequest(asset))?.settings
@@ -122,7 +128,7 @@ export async function readBaseMap(root: string, assetId: string): Promise<BaseMa
       })))
       const images = new Map(parts.map(({ id, bytes }) => [id, decodePng(bytes)]))
       const { checks = [] } = await stageArtifactsOf(asset, MATERIAL_FINISH_STAGE, doc) ?? {}
-      tilePack = { room: pngUrl(encodePng(quarterRoom(native.tileset, images))),
+      tilePack = { ...preview(quarterRoom(native.tileset, images, cells), doc.width, doc.height),
         pictures: parts.map(({ id, name, bytes }) => ({ id, name, url: pngUrl(bytes) })),
         notices: checks.filter(({ id }) => id.startsWith('tile-pack-')).map(({ text }) => text) }
     }
@@ -133,7 +139,7 @@ export async function readBaseMap(root: string, assetId: string): Promise<BaseMa
     ]
     const images = new Map(pictures.map(({ id, url }) => [id, decodePng(Buffer.from(url.split(',')[1], 'base64'))]))
     const { checks = [] } = await stageArtifactsOf(asset, MATERIAL_FINISH_STAGE, doc) ?? {}
-    tilePack = { room: pngUrl(encodePng(tilePackRoom(doc.width, images))), pictures,
+    tilePack = { ...preview(tilePackRoom(doc.width, images, cells), doc.width, doc.height), pictures,
       notices: checks.filter(({ id }) => id.startsWith('tile-pack-')).map(({ text }) => text) }
   }
   const map = await readBaseMapFile(asset, variants.length || 1)

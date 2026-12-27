@@ -1,5 +1,6 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { RoomCell } from './roomRepeats'
 import type { CellPoint } from '../../shared/stages'
 import { TILE_PACK_BASES, TILE_PACK_PARTS, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, fittedRoomParts, tilePackLimit, tilePackRoomBase } from '../../shared/tilePack'
 import { legacyShape } from '../../shared/tileEdgeShape'
@@ -118,7 +119,7 @@ export function reviewTilePair(a: Rgba, b: Rgba, axis: 'x' | 'y'): TilePairRevie
   return { seam: seam / length, nearby: nearby / length, repeated }
 }
 
-export function tilePackRoom(size: number, pictures: ReadonlyMap<string, Rgba>): Rgba {
+export function tilePackRoom(size: number, pictures: ReadonlyMap<string, Rgba>, sample?: RoomCell[]): Rgba {
   const { cols, rows } = TILE_PACK_ROOM
   const room = blankImage(cols * size, rows * size)
   const fitted = pictures.has('deep-1')
@@ -128,7 +129,23 @@ export function tilePackRoom(size: number, pictures: ReadonlyMap<string, Rgba>):
     if (image) paste(room, image, x * size, y * size)
   }
   for (let y = 5; y < rows; y++) for (let x = 0; x < cols; x++) base(x, y)
-  const parts = fitted ? fittedRoomParts() : TILE_PACK_ROOM_PARTS
+  const parts = fitted ? fittedRoomParts() : [...TILE_PACK_ROOM_PARTS]
+  if (sample) {
+    // An L-shaped path above the two ledges, and a separate one-cell platform.
+    parts.push(['surface-3', 1, 0, 3], ['trim-2', 4, 0, 2], ['surface-3', 6, 0, 3],
+      ['surface-1', 8, 1, 1], ['surface-1', 8, 2, 1], ['surface-1', 10, 1, 1])
+    for (let y = 5; y < rows; y++) for (let x = 0; x < cols; x++) {
+      sample.push({ x: x * size, y: y * size, id: tilePackRoomBase(x, y, varied) })
+    }
+    for (const [id, x, y, span] of parts) {
+      if (!pictures.has(id) || id === 'decoration') continue
+      for (let i = 0; i < (span ?? Number(id.at(-1))); i++) {
+        const cell = { id, x: (x + i) * size, y: y * size }
+        if (y < 5) sample.push(cell)
+        else sample[(y - 5) * cols + x + i] = cell
+      }
+    }
+  }
   const ledges = new Set<number>()
   for (const [, x, y, cells] of parts) if (cells && y < 5) for (let i = 0; i < cells; i++) ledges.add(y * cols + x + i)
   const exposed = (x: number, y: number) => x >= 0 && x < cols && y >= 0 && y < 5 && !ledges.has(y * cols + x)

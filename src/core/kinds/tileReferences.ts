@@ -45,8 +45,8 @@ function normalizeBlob(mask: number): number {
 }
 
 /** game-workbench `maskAt` on the shared island (`tilesetRules.json` `island`). */
-export function maskAt(layout: Layout, x: number, y: number): number | null {
-  const filled = (xx: number, yy: number): boolean => rules.island[yy]?.[xx] === '1'
+export function maskAt(layout: Layout, x: number, y: number, grid = rules.island): number | null {
+  const filled = (xx: number, yy: number): boolean => grid[yy]?.[xx] === '1'
   if (layout === 47 && !filled(x, y)) return null
   const bits = layout === 16 ? rules.corners : rules.neighbors
   const mask = bits.reduce((value, bit) => value | (filled(x + bit.dx, y + bit.dy) ? bit.bit : 0), 0)
@@ -280,12 +280,12 @@ export function tilesetReferencePng(tileset: TilesetSettings, scale = tilesetSca
   return encodePng(magnify(image, scale))
 }
 
-function islandPlacements(tileset: TilesetSettings): TilePlacement[] {
+function islandPlacements(tileset: TilesetSettings, grid = rules.island): TilePlacement[] {
   const placements: TilePlacement[] = []
   const side = islandSide(tileset.layout)
   for (let gy = 0; gy < side; gy++) for (let gx = 0; gx < side; gx++) {
     const [x, y] = tilePosition(tileset, gx, gy)
-    placements.push({ x, y, mask: maskAt(tileset.layout, gx, gy) })
+    placements.push({ x, y, mask: maskAt(tileset.layout, gx, gy, grid) })
   }
   if (tileset.layout === 47) for (let gy = 0; gy < rules.variants.patchSize; gy++) for (let gx = 0; gx < rules.variants.patchSize; gx++) {
     const [x, y] = patchPosition(tileset, gx, gy)
@@ -295,8 +295,8 @@ function islandPlacements(tileset: TilesetSettings): TilePlacement[] {
 }
 
 /** W83 E2: where each piece sits on the island (piece number = `mask`), in drawing order. */
-export function tilesetIslandPieces(tileset: TilesetSettings): { x: number; y: number; mask: number | null }[] {
-  return islandPlacements(tileset)
+export function tilesetIslandPieces(tileset: TilesetSettings, grid = rules.island): { x: number; y: number; mask: number | null }[] {
+  return islandPlacements(tileset, grid)
 }
 
 /** W83 E2: where the cell right of (dx 1) or below (dy 1) the first one sits, from the first one's corner. */

@@ -6,6 +6,7 @@ import { checkTrial, readCheckSettings } from '../checkSettings'
 import type { EditChange, ValueChange } from '../edits'
 import { framePng } from '../kinds/run'
 import { fillWallHoles, paintsEveryCell, tileEditableMask, tileMortarCells, wallProtectedRepairMask } from '../kinds/tileProtection'
+import { roomMotif } from '../kinds/roomRepeats'
 import { tileWorkspacePlacements } from '../kinds/tileReferences'
 import { swatchLayerBlob, type TileRunOptions } from '../kinds/tileRun'
 import type { CellsChange, CellEdit } from '../methods/pixel/cells'
@@ -69,13 +70,16 @@ export async function tileWorkspaceView(ctx: Context, doc: PixelDocument, protec
   if (!settings) throw new Error('타일 요청을 찾을 수 없습니다.')
   const pictures = await Promise.all(doc.frames.map(({ id }) => framePng(ctx.asset, doc, id)))
   const images = pictures.map(decodePng)
+  const finish = doc.finish
+  const ground = finish?.kind === 'tileset' ? [finish.tiles.at(-1), finish.lower ?? finish.tiles[0], ...finish.variants.upper, ...finish.variants.lower] : []
   const cuts = await Promise.all(doc.frames.map(async ({ id }, index) => {
     const image = images[index]
     const base = protectedBase?.frames.some((frame) => frame.id === id) ? protectedBase : doc
     const source = base === doc ? image : decodePng(await framePng(ctx.asset, base, id))
     const mask = editableOf(settings, base, id, source, !!protectedBase)
     const repair = settings.kind === 'wall' ? wallProtectedRepairMask(settings.wall, image, mask, checks, id, doc.palette) : undefined
-    return { id, width: image.width, height: image.height, preview: pngUrl(pictures[index]), editable: Buffer.from(mask).toString('base64'),
+    const motif = ground.includes(id) ? roomMotif(image) : undefined
+    return { id, ...(motif && { motif }), width: image.width, height: image.height, preview: pngUrl(pictures[index]), editable: Buffer.from(mask).toString('base64'),
       ...(repair && { protectedRepair: Buffer.from(repair).toString('base64') }) }
   }))
   const swatchRef = settings.kind === 'material' && ctx.id === PIXEL ? swatchLayerBlob(doc) : null
@@ -86,7 +90,6 @@ export async function tileWorkspaceView(ctx: Context, doc: PixelDocument, protec
     const position = doc.materialCrop ?? findCrop(images[0], swatch)
     crop = { ...position, width: swatch.width, height: swatch.height, preview: pngUrl(bytes) }
   }
-  const finish = doc.finish
   const placements = settings.kind === 'tileset' && finish?.kind === 'tileset'
     ? tileWorkspacePlacements(settings.tileset, finish.tiles, finish.lower ?? undefined) : []
   const room = options && settings.kind === 'wall'
