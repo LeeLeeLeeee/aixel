@@ -20,7 +20,7 @@ import type { MannequinDocKind } from '../shared/mannequinLibrary'
 import { LAYERS_STAGE } from '../shared/characterLayers'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import type { MethodEditorRegistry } from './editor/methodEditors'
-import { Library, useStageViews, type LibTab, type OpenTarget, type TaskOrder, type SketchCharacterFields } from './library/Library'
+import { Library, useStageViews, type LibTab, type OpenTarget, type TaskOrder, type LibraryList, type SketchCharacterFields } from './library/Library'
 import { LibraryEditorExitContext, LibraryEditorMenuContext, type LibraryEditorLeave } from './library/LibraryEditorFrame'
 import { allPictures, type DesignSelection } from './library/InputFields'
 import { StageScreen } from './stage/StageScreen'
@@ -319,6 +319,7 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
   onLost: (error: string) => void
   layerExitGuard: { current: LayerExitGuard | null }
 }): React.JSX.Element {
+  const [libraryList, setLibraryList] = useState<LibraryList | null>(null)
   const [taskOrder, setTaskOrder] = useState<TaskOrder | null>(null)
   const [poseGuideReturn, setPoseGuideReturn] = useState<PoseGuideReturn | null>(null)
   const library = result?.ok ? result.library : null
@@ -572,7 +573,7 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
     onOpenPalette={(id) => setScreen({ kind: 'palette', id })}
     onOpenCleanupPath={(request) => setScreen({ kind: 'path', request, back: { kind: 'library', tab: 'cleanup', showList: true } })}
-    taskOrder={taskOrder} setTaskOrder={setTaskOrder} />
+    list={libraryList} setList={setLibraryList} taskOrder={taskOrder} setTaskOrder={setTaskOrder} />
   if (library && screen.kind === 'stage' && 'errorVersionId' in screen && screen.errorVersionId !== undefined) {
     const { assetId, stageId, errorVersionId } = screen
     return <ErrorVersionScreen key={JSON.stringify([library.root, assetId, stageId, errorVersionId])}
