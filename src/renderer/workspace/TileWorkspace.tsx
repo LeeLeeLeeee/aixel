@@ -22,6 +22,8 @@ import { edgeOpenOf, mapOpenOf } from './tileTabs'
 import { TestMapScreen } from './tiles/TestMapScreen'
 import { EdgeShapeScreen } from './tiles/EdgeShapeScreen'
 import { EdgePiecesScreen, type EdgeRunControl } from './tiles/EdgePiecesScreen'
+import { gameRoomZoom, repeatedLines } from '../../shared/roomSample'
+import { RoomDots, RoomTools } from './tiles/RoomTools'
 import { BaseMapScreen } from './tiles/BaseMapScreen'
 import { SampleRoom } from './tiles/SampleRoom'
 import { PieceGrid } from './tiles/PieceGrid'
@@ -68,6 +70,7 @@ type Props = {
   opening?: boolean
   settings(close: () => void): React.ReactNode
   onSaveTileset?: (finish: TilesetFinish) => void
+  screenHeight?: number
   nativeTileset?: boolean
   tilePack?: { worker: React.ReactNode; start(part: string | string[] | null): Promise<string | null> }
   worker: React.ReactNode
@@ -126,6 +129,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [view, setView] = useState<TileWorkspaceView | null>(null)
   const [selected, setSelected] = useState(place.current?.frameId ?? '')
   const selectionRevision = useRef(0)
+  const gameZoom = p.screenHeight ? gameRoomZoom(p.screenHeight, window.screen) : undefined
+  const [roomZoom, setRoomZoom] = useState<number | null>()
+  const [markRepeats, setMarkRepeats] = useState(true)
   /** 「1배로 보기」: one picture cell is one pixel of the screen, until the next zoom. */
   const [actual, setActual] = useState(false)
   const [shownScale, setShownScale] = useState<number | null>(null)
@@ -295,6 +301,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     hold(id, zoom)
   }
   const scale = (value: number) => {
+    setRoomZoom(null)
     setActual(false)
     const next = Math.max(1, Math.min(24, value))
     setZoom(next)
@@ -423,7 +430,10 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const normalScale = stage.def.candidates ? Math.min(5, 560 / Math.max(width, height))
     : pieceGrid && placements.length && layout === 'room' ? Math.min(5, 560 / width, 480 / height)
     : placements.length && layout === 'room' ? Math.min(5, Math.max(1, Math.floor(920 / width))) : 5
-  const canvasScale = actual ? 1 : zoom / 5 * normalScale
+  const sample = finish && showTileRoom && !pair && !motion && cut
+  const repeats = sample ? repeatedLines(roomParts.map(({ x, y, cut }) => ({ x, y, id: cut })), sample.width, sample.height,
+    ({ id }) => cutsById.get(id)?.motif) : []
+  const canvasScale = actual ? 1 : sample && roomZoom !== null ? roomZoom ?? gameZoom ?? 1 : zoom / 5 * normalScale
 
   const columns = motion
     ? motion.durations.map((durationMs, i) => ({ id: String(i), label: `${i + 1}컷`, durationMs }))
@@ -579,7 +589,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       onReceived={() => { const touch = p.stages[p.stages.indexOf(pieceStages.at(-1)!) + 1]; if (touch) p.onStage(touch.def.id) }} />
   }
   if (mapOn && mapOpen && (p.kind === 'material' || p.nativeTileset)) {
-    return <BaseMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
+    return <BaseMapScreen gameZoom={gameZoom} key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
       lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null} packOnly={p.nativeTileset} tilePack={p.tilePack}
       onMaterialStage={(frameId) => {
         // The picked variant opens in 마무리, whether that stage is open now or opens next.
@@ -598,7 +608,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         : firstStage ? { id: 'to-pieces', label: '16조각 요청으로', run: () => { openMap(false); p.onStage(firstStage.def.id) } } : null}
       onFinishStage={() => { openMap(false); p.onStage(TILESET_FINISH_STAGE) }} />
   }
-  const layoutButtons = !stage.def.candidates && p.kind !== 'material' ? <>
+  const layoutButtons = p.nativeTileset && stageId === MATERIAL_FINISH_STAGE
+    ? <button className="ws-btn" onClick={() => openMap(true)}>견본 방</button>
+    : !stage.def.candidates && p.kind !== 'material' ? <>
     <button className="ws-btn" aria-pressed={layout === 'room'} onClick={() => { setPickedCheck(null); setLayout('room') }}>견본 방</button>
     <button className="ws-btn" aria-pressed={layout !== 'room'} onClick={() => { setPickedCheck(null); setLayout(p.kind === 'wall' ? 'sheet' : 'cut') }}>{p.kind === 'wall' ? '조각 시트' : '타일 보기'}</button>
   </> : null
@@ -707,6 +719,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         {result?.tileRepair?.pythonNotice ? <span className="hint" role="status" style={{ overflowWrap: 'anywhere' }}>{result.tileRepair.pythonNotice}</span> : null}
         {finish ? <div className="tw-room-bar">
           {layoutButtons}
+          {sample && <RoomTools gameZoom={gameZoom} zoom={canvasScale} onZoom={value => { setActual(false); setRoomZoom(value) }}
+            repeats={repeats} marked={markRepeats} onMark={setMarkRepeats} disabled={!!finishWhy} onPick={() => {
+              const id = repeats[0].id
+              pickItem(id)
+              const side = variantRow(finish, 'upper').includes(id) ? '위' : '아래'
+              setNote(`오른쪽 ${side} 재질에서 ＋를 눌러 변형을 더하세요.`)
+            }} />}
           {rebuildNote ? <div className="tw-rebuild-note">
             <span role="status">{rebuildNote}</span>
             {rebuildNote === REBUILD_WEIGHTS_LOST ? <button type="button" className="ws-btn" onClick={() => {
@@ -741,7 +760,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           selected={cut?.id ?? null} editable={canEdit && !activeToolWhy} color={ink} crop={crop} check={sheetCheck} focus={focus} region={region}
           corrections={corrections ? designPicture?.tileJoinCorrections : undefined} scroll={scroll.current}
           guides={!resultPicture && !p.candidate ? work?.guides : undefined}
-          marked={pieceGrid && layout === 'room' ? cut?.id ?? null : null} outline={shownPiece >= 0 ? pieces[shownPiece] : null}
+          roomDots={sample && markRepeats && <RoomDots cells={repeats} width={sample.width} height={sample.height} zoom={canvasScale} />}
+          marked={pieceGrid && layout === 'room' && (!sample || selected) ? cut?.id ?? null : null} outline={shownPiece >= 0 ? pieces[shownPiece] : null}
           onScroll={(left, top) => { scroll.current = { left, top }; hold(finish ? picked : cut?.id ?? '', zoom) }}
           onSelect={pick} onRegion={(_id, cells) => setRegion(cells)} onCrop={(x, y) => { if (cut) void edit({ kind: 'crop', cut: cut.id, x, y }) }}
           onArrange={(index, id) => {

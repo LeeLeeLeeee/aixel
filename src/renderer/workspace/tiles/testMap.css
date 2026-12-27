@@ -93,17 +93,24 @@
 
 .tw-pack-room {
   display: grid;
-  place-items: center;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: center;
   width: 100%;
   height: 100%;
+  padding: 12px;
   background: #16161f;
 }
-
-.tw-pack-room img {
-  width: min(92%, 768px);
-  max-height: 94%;
-  object-fit: contain;
-  image-rendering: pixelated;
+.tw-pack-room .tw-bar { flex-wrap: wrap; justify-content: center; }
+.tw-pack-scroll { display: flex; width: 100%; overflow: auto; }
+.tw-pack-scroll > div { position: relative; flex: none; margin: auto; }
+.tw-pack-scroll img { display: block; width: 100%; image-rendering: pixelated; }
+.tw-room-dot {
+  pointer-events: none;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #ff833d;
+  box-shadow: 0 0 0 1px #1c120b;
 }
 
 .tw-pack-parts {

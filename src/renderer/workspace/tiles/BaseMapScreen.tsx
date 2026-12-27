@@ -20,6 +20,7 @@ import { SizeWindow } from './TestMapScreen'
 import { mapSavesOf, resolveInLine, retryInLine, saveInLine } from './mapSaves'
 import { reapplyBaseMap } from './mapReapply'
 import { SaveRecovery } from './SaveRecovery'
+import { RoomDots, RoomTools } from './RoomTools'
 import './testMap.css'
 
 type Props = {
@@ -28,6 +29,7 @@ type Props = {
   tasks: WorkspaceTaskGroup[]
   onLibrary(): void
   lockedWhy: string | null
+  gameZoom?: number
   packOnly?: boolean
   tilePack?: { worker: React.ReactNode; start(part: string | string[] | null): Promise<string | null> }
   /** 「고른 무늬 원본 고치기」 (with the picked variant's frame) and 「변형 늘리기」: the material's 마무리. */
@@ -70,6 +72,9 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const { root, assetId } = p.target
   const [view, setView] = useState<BaseMapView | null>(null)
   const [error, setError] = useState('')
+  const [zoomChoice, setRoomZoom] = useState<number>()
+  const roomZoom = zoomChoice ?? p.gameZoom ?? 1
+  const [markRepeats, setMarkRepeats] = useState(true)
   const [packParts, setPackParts] = useState<string[]>([])
   const [packStarting, setPackStarting] = useState(false)
   const [packRun, setPackRun] = useState<{ id: string; active: boolean; message: string } | null>(null)
@@ -368,7 +373,22 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   </div> : null
 
   const pack = view?.tilePack
-  const canvas = mode === 'pack' ? pack ? <div className="tw-pack-room"><img alt="타일을 칠한 방 조각" src={pack.room} /></div>
+  const canvas = mode === 'pack' ? pack ? <div className="tw-pack-room">
+    <div className="tw-bar">
+      <strong>견본 방</strong>
+      <RoomTools gameZoom={p.gameZoom} zoom={roomZoom} onZoom={setRoomZoom} repeats={pack.repeats}
+        marked={markRepeats} onMark={setMarkRepeats} disabled={packBusy || !!p.lockedWhy}
+        onPick={() => setPackParts([...new Set(pack.repeats.map(cell => cell.id))])} />
+    </div>
+    <div className="tw-pack-scroll" data-zoom={roomZoom}>
+      <div style={{ width: pack.width * roomZoom, height: pack.height * roomZoom }}>
+        <img alt="타일을 칠한 방 조각" src={pack.room} />
+        {markRepeats && <RoomDots cells={pack.repeats} width={pack.cellWidth} height={pack.cellHeight} zoom={roomZoom} />}
+      </div>
+    </div>
+    <span className="hint">{pack.repeats.length ? '주황색 점은 무늬가 세 칸 이상 이어진 줄의 예입니다.' : '긴 길 · ㄱ자 모서리 · 한 칸 발판 · 넓은 바닥'}
+      {packParts.length ? ' 고른 조각만 다시 그릴 수 있습니다.' : ''}</span>
+  </div>
     : <div className="tw-empty">{packBusy ? '타일을 최종 격자에 그리고 있습니다.' : '재질 요청과 게임 팔레트로 타일 한 벌을 그려 방 조각에 놓습니다.'}</div>
     : mode === 'send' ? sendBody : map && view && variants.length ? <div className="tm-stage"><BaseMapCanvas map={map} tileSize={T} variants={variants} decoPictures={decoPictures}
     scale={scale} tool={tool} over={mode === 'base' ? edges.handles : undefined} layer={layer} variant={variant} deco={deco?.id ?? null} clip={clip} dim={mode === 'deco' && dim} showDeco={showDeco || mode === 'base'}
@@ -446,5 +466,5 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: mode === 'send' || mode === 'pack' ? '이 화면에서는 다시 하지 않음' : lockedWhy ?? (map?.redo.length ? null : '다시 할 것 없음'), run: () => save(baseRedo) }}
     note={mode === 'pack' ? packError || packRun?.message || '' : saveFailed || error || (mode === 'base' ? (tool === 'pin' ? '누른 칸의 지금 무늬를 고정 · 다시 누르면 풂' : `${variantName(variant)} 찍기 · 찍은 칸은 고정`)
       : mode === 'deco' ? (clip ? `복사한 장식 ${clip.cells.length}칸을 찍음` : '지우개는 고른 층에만') : confirmed ? `확정 ${shortTime(confirmed.at)}` : '')}
-    info={map ? `${map.cols} × ${map.rows}칸 · ${map.cols * T} × ${map.rows * T} px · ${Number(scale.toFixed(2))}배` : ''} />
+    info={mode === 'pack' && pack ? `${pack.width} × ${pack.height} px · ${roomZoom}배` : map ? `${map.cols} × ${map.rows}칸 · ${map.cols * T} × ${map.rows * T} px · ${Number(scale.toFixed(2))}배` : ''} />
 }

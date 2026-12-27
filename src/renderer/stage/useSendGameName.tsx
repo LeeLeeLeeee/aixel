@@ -51,5 +51,6 @@ export function useSendGame(root: string, assetId: string, allowUnprofiled = fal
       {games.map(game => <option key={game.gameId} value={game.gameId ?? ''}>{gameLabel(game)}</option>)}
     </select></label>
   )
-  return { gameId, own, gameName: label(gameId ?? own), picker, others: (!!own || allowUnprofiled) && games.some(p => p.gameId !== own) }
+  const screenHeight = games.find(game => game.gameId === (gameId ?? own))?.screenHeight
+  return { gameId, own, screenHeight, gameName: label(gameId ?? own), picker, others: (!!own || allowUnprofiled) && games.some(p => p.gameId !== own) }
 }

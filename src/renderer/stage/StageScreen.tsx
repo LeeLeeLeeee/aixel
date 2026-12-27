@@ -2314,7 +2314,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         return started.ok ? null : started.error
       }
     } : undefined
-    return <><TileWorkspace nativeTileset={nativeTileset} tilePack={tilePack} materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
+    return <><TileWorkspace screenHeight={sendGame.screenHeight} nativeTileset={nativeTileset} tilePack={tilePack} materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
       edgeRun={edgeRun} onRemakeTileset={remakeTileset} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       bar={<>{gamePicker}{sendSaved}
       {remakeTileset ? <button type="button" className="ws-btn" onClick={remakeTileset}>

@@ -1,8 +1,10 @@
+import type { RoomMotif } from './roomSample'
 import type { CellPoint } from './stages'
 import type { BoxWallGuides, TileKindSettings } from './tileKinds'
 
 export interface TileWorkspaceCut {
   id: string
+  motif?: RoomMotif
   preview: string
   editable: string
   /** Base64 mask for manual wall repair: 1 paints, 2 erases. */

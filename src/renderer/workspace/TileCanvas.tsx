@@ -36,6 +36,7 @@ export function TileCanvas(p: {
   guides?: BoxWallGuides
   /** W82 Tkind: every part of this cut outlined (where a picked tileset piece is used in the room). */
   marked?: string | null
+  roomDots?: React.ReactNode
   /** W82 Tkind: one part of the picture outlined (a wall piece on the sheet). */
   outline?: { x: number; y: number; width: number; height: number } | null
   scroll?: { left: number; top: number }
@@ -302,6 +303,7 @@ export function TileCanvas(p: {
           <canvas ref={canvas} aria-label={p.label} data-mode={p.mode} className="tw-raster" {...bitmap} />
           {showGrid && <canvas ref={gridCanvas} aria-hidden="true" className="tw-raster tw-grid" {...bitmap} />}
         </> : <canvas ref={canvas} aria-label={p.label} data-mode={p.mode} width={p.width} height={p.height} style={{ width, height }} />}
+        {p.roomDots}
         {p.guides && !repeat ? <svg className="tw-guides" aria-hidden="true" viewBox={`0 0 ${p.width} ${p.height}`} style={{ width, height }}>
           {(['rim', 'foot', 'pieces'] as const).map((band) => <path key={band} className={`tw-guide-${band}`}
             d={p.guides![band]?.map(([x1, y1, x2, y2]) => `M${x1} ${y1}L${x2} ${y2}`).join('')} />)}
