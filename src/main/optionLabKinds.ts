@@ -4,6 +4,7 @@ import { changedSentences, type LabKind, type LabKindEffect, type LabKindSetting
 import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, KIND_BUNDLE_FILES, PROP_FINISH_STAGE } from '../shared/kinds'
 import { isBoxWall, tilesetDrawsPack } from '../shared/tileKinds'
 import type { AssetHandle } from '../core/asset'
+import { prepareEffectWorkspace } from '../core/effectFrames'
 import { prepareKindStageCli } from '../core/kinds/draw'
 import { kindExporter } from '../core/kinds/export'
 import { framePng } from '../core/kinds/run'
@@ -77,7 +78,8 @@ async function afterDesign(work: Work, asset: AssetHandle, { settings, tool }: L
   const drawsLater = settings.kind === 'effect' ? settings.effect.frameCount > 1 : settings.kind === 'item' && settings.item.held
   if (!drawsLater) return { later: null, pictures, values: null }
   const choice = labChoice(tool, options)
-  const { draft: started } = await openStage(target(stageId))
+  const open = settings.kind === 'effect' ? prepareEffectWorkspace : openStage
+  const { draft: started } = await open(target(stageId))
   const prepared = await prepareStageRun({
     target: target(stageId), worker: { type: 'cli', choice }, task: { kind: 'stage' }, seenDraftHash: started?.documentHash ?? null
   }, options)

@@ -31,8 +31,18 @@ beforeAll(async () => {
   registerStyleIpc()
 })
 
+class TestSender extends EventEmitter {
+  private destroyed = false
+  send = vi.fn()
+  isDestroyed() { return this.destroyed }
+  destroy() {
+    this.destroyed = true
+    this.emit('destroyed')
+  }
+}
+
 it('타일 움직임 무늬 요청은 창이 사라지면 멈춘다', async () => {
-  const sender = new EventEmitter()
+  const sender = new TestSender()
   let signal: AbortSignal | undefined
   drawLayerPictures.mockImplementation((_root, _doc, _base, _palette, _request, options: { signal?: AbortSignal }) => new Promise((_, reject) => {
     signal = options.signal
@@ -41,8 +51,11 @@ it('타일 움직임 무늬 요청은 창이 사라지면 멈춘다', async () =
   }))
   const answer = handlers.get(STAGE_IPC.requestTileMotionPattern)!({ sender }, { root: 'r', assetId: 'a', stageId: '05-tile' }, 'hash', '')
   await vi.waitFor(() => expect(signal).toBeDefined(), 4000)
-  sender.emit('destroyed')
+  expect(sender.send).toHaveBeenCalledWith(STYLE_IPC.onDesignJobs, [expect.objectContaining({ root: 'r' })])
+  sender.send.mockClear()
+  sender.destroy()
   expect(await answer).toMatchObject({ ok: false })
+  expect(sender.send).not.toHaveBeenCalled()
   expect(signal!.aborted).toBe(true)
   expect(sender.eventNames()).toEqual([])
 })
@@ -56,7 +69,7 @@ it('저장이 실패하면 오류 목록에 남는다', async () => {
     expect(await handlers.get(channel)!({}, target, 'x', 'x')).toMatchObject({ ok: false })
   }
   registerStyleRunHandlers({ redraw: async () => { throw new Error('그리지 못했습니다.') } })
-  await handlers.get(STYLE_IPC.redraw)!({}, { root })
+  expect(await handlers.get(STYLE_IPC.redraw)!({ sender: new TestSender() }, { root })).toEqual({ ok: false, error: '그리지 못했습니다.' })
   expect(await recorded(root)).toEqual([
     STAGE_IPC.pickCandidate, STAGE_IPC.setFinish, STAGE_IPC.outline, STAGE_IPC.saveTestMap, STAGE_IPC.acceptEdgeResult, STYLE_IPC.redraw
   ].sort())
@@ -78,7 +91,7 @@ it('작업본이 바뀌었거나 실행이 끝나지 않아 거절한 저장은 
   const { root } = await tempLibrary()
   const save = (reason: string) => {
     registerStyleRunHandlers({ redraw: async () => { throw new Error(reason) } })
-    return handlers.get(STYLE_IPC.redraw)!({}, { root })
+    return handlers.get(STYLE_IPC.redraw)!({ sender: new TestSender() }, { root })
   }
   for (const reason of [
     '그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요', '가장 최근 편집이 human의 「칠하기」(으)로 바뀌어 되돌리지 않았습니다',

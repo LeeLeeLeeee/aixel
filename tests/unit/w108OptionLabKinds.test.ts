@@ -191,14 +191,17 @@ describe('옵션 확인의 종류별 탭', () => {
     })
   })
 
-  it('이펙트: 컷 수와 컷 시간은 프레임 AI에만 가고, 재생은 시안 AI에도 간다', async () => {
+  it('이펙트: 한 번 재생의 컷 시간은 AI가 제안하고 반복할 때는 설정한 시간을 쓴다', async () => {
     const [frames, time, size, one] = await Promise.all([
       open('effect', {}, { frameCount: '4' }), open('effect', {}, { durationMs: '50', loop: true }),
       open('effect', {}, { frameWidth: '64' }), open('effect', {}, { frameCount: '1' })
     ])
     expect(frames.text('frameCount')).toMatch(/^시안 AI에 전달되지 않음 · 프레임 AI의 요청 글 \d+문장 바뀜/)
-    expect(frames.view.compare.later?.prompt).toContain('4번 컷(')
-    expect(frames.view.compare.later?.prompt).not.toContain('5번 컷(')
+    expect(frames.view.compare.later?.prompt).toContain('4번 컷:')
+    expect(frames.view.compare.later?.prompt).not.toContain('5번 컷:')
+    expect(frames.view.compare.later?.prompt).not.toContain('100ms')
+    expect(frames.view.compare.later?.prompt).toContain('첫 컷 시간도 자유롭게')
+    expect(time.view.compare.later?.prompt).toContain('전체 6컷, 300ms')
     expect(time.text('durationMs')).toMatch(/^시안 AI에 전달되지 않음 · 프레임 AI의 요청 글 \d+문장 바뀜/)
     // 한 번 나오는 이펙트의 시안은 첫 순간만 그리므로, 재생은 시안 요청도 바꾼다.
     expect(time.text('loop')).toMatch(/^요청 글 \d+문장 바뀜 · 프레임 AI의 요청 글 \d+문장 바뀜/)
