@@ -9,6 +9,7 @@ import { basename, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { designBox } from '../../shared/designBox'
 import { jointWords, JOINT_LIMBS, type LimbModel } from '../../shared/drawnJoints'
 import type { PlanCheck } from '../../shared/motionPlan'
 import type { RunWorker } from '../../shared/runs'
@@ -88,10 +89,11 @@ const hex = (color: string): string => color.toLowerCase().slice(0, 7)
 const cutFile = (folder: string, number: number): string => join(folder, 'out', `cut-${number}.png`)
 
 /** The palette, each cut's area and either the 시안 or the 기준 그림. null: there is no 기준 그림 to look at. */
-export async function writeDirectJob(folder: string, job: DirectJob): Promise<{ zoom: number; box: Edges } | null> {
+export async function writeDirectJob(folder: string, job: DirectJob, seen: Edges | null | undefined = job.design && designBox(decodePng(job.design))): Promise<{ zoom: number; box: Edges } | null> {
   const { base, palette, design } = job
   const edges = ({ left, top, right, bottom }: Edges): number[] => [left, top, right, bottom]
   await writeJsonAtomic(join(folder, 'job.json'), {
+    ...(seen && { designBox: [seen.left, seen.top, seen.right + 1, seen.bottom + 1] }),
     width: base.width, height: base.height, palette: palette && palette.map(hex), head: job.head && edges(job.head), poseZoom: job.poseZoom, repeat: job.repeat,
     ...(job.still && { still: { picture: !!job.still.picture, feet: feetRow(base), most: STILL_CHANGED } }),
     cuts: job.cuts.map(({ number, area, weapon }) => ({ number, ...(weapon && { weapon: { grip: weapon.grip, tip: weapon.tip, length: weapon.length, thickness: weapon.thickness } }), limit: edges(area.limit), headTop: area.headTop, ...(area.turnedHead && { turnedHead: area.turnedHead }) }))

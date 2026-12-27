@@ -16,6 +16,15 @@ describe('그림 작업 단계', () => {
     expect(inspectPixelization(blankImage(8, 8), palette)).toMatchObject({ actual: 0, last: -1 })
   })
 
+  it('그림 안쪽 빈 곳에 떨어진 먼지가 발 중심을 옮기지 않는다', () => {
+    const before = blankImage(10, 10)
+    for (let y = 2; y < 8; y++) setPixel(before, 1, y, '#ffffff')
+    setPixel(before, 8, 2, '#ffffff')
+    const after = { ...before, data: new Uint8ClampedArray(before.data) }
+    for (let x = 5; x < 9; x++) before.data[(6 * 10 + x) * 4 + 3] = 1
+    expect(improvementFit({ ...before, data: new Uint8ClampedArray(before.data) }, after)?.result.x).toBe(1)
+  })
+
   it('몸의 키와 발 위치로 시안과 개선본을 같은 배율에 놓는다', () => {
     const before = blankImage(8, 10)
     const after = blankImage(12, 14)
@@ -24,6 +33,8 @@ describe('그림 작업 단계', () => {
       setPixel(after, 7, y, '#ffffff')
       setPixel(after, 8, y, '#ffffff')
     }
+    before.data[3] = 1
+    after.data[after.data.length - 1] = 1
     const fit = improvementFit({ ...before, data: new Uint8ClampedArray(before.data) },
       { ...after, data: new Uint8ClampedArray(after.data) })
     expect(fit?.source).toEqual({ x: 3, y: 2, width: 1, height: 4 })

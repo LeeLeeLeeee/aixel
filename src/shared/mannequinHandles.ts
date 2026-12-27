@@ -30,12 +30,13 @@ export function opaqueBox(picture: { width: number; height: number; data: ArrayL
  * A book held out, a sword tip below the feet or a tail to one side is a few columns of thin cells; the legs and the
  * lower body are most of them, so the median stays on the body. A picture symmetric across gives the box's middle.
  */
-export function footCenter(picture: { width: number; height: number; data: ArrayLike<number> }, box: { left: number; top: number; right: number; bottom: number }): number {
+export function footCenter(picture: { width: number; height: number; data: ArrayLike<number> }, box: { left: number; top: number; right: number; bottom: number; includes?(cell: number): boolean }): number {
   const columns = new Array<number>(box.right - box.left + 1).fill(0)
   let total = 0
   for (let y = Math.floor((box.top + box.bottom + 1) / 2); y <= box.bottom; y++) {
     for (let x = box.left; x <= box.right; x++) {
-      if (picture.data[(y * picture.width + x) * 4 + 3] === 0) continue
+      const cell = y * picture.width + x
+      if (box.includes ? !box.includes(cell) : picture.data[cell * 4 + 3] === 0) continue
       columns[x - box.left]++
       total++
     }

@@ -5,9 +5,9 @@
  */
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { opaqueBox } from '../../shared/mannequinHandles'
+import { designBox } from '../../shared/designBox'
 import { AGY_NO_STILL, type RunWorker } from '../../shared/runs'
-import { decodePng, encodePng, pixelAt, type Rgba } from '../png'
+import { decodePng, encodePng, type Rgba } from '../png'
 import { resize } from '../methods/paint/runPixels'
 import { AREA_SPARE, measureDirect, onGrey, wrongLines, writeDirectJob, type DirectCut, type DirectJob } from './directDraw'
 import { drawsWithCode, fill, lookCommand, readWords } from './drawCode'
@@ -39,6 +39,8 @@ export interface StillJob {
   base: Rgba
   /** The 시안 PNG a first picture is painted from. */
   design?: Uint8Array
+  /** Share one measurement with the width hint and the comparison preview. */
+  designBounds?: Edges | null
   /** null: the AI picks the colours from the 시안. */
   palette: string[] | null
   /** How many colours one picture may use. */
@@ -88,7 +90,7 @@ export async function prepareStills(folder: string, job: StillJob, tools: Tools 
   base?: string; words?: string; rules: string[]; compare: string; request: string; given: string[]
 }) {
   if (!drawsWithCode(tools.worker)) throw new Error(AGY_NO_STILL)
-  const big = await writeDirectJob(folder, directJob(job))
+  const big = await writeDirectJob(folder, directJob(job), job.designBounds)
   const words = await readWords(tools.resourceRoot, 'still-direct.md')
   const command = lookCommand({ ...tools, pythonPath: tools.pythonPath ?? 'python3' }, folder, 'direct_look', tools.worker)
   const codex = tools.worker.type === 'cli' && tools.worker.choice.tool === 'codex'
@@ -127,12 +129,11 @@ export async function readStills(folder: string, job: StillJob, tools: Tools, no
  * Where a first picture of `tall` rows goes: as wide as the 시안 is at that height, in the middle, with some room to spare.
  * A 시안 without a clear background says nothing of the width.
  */
-export function firstArea(design: Rgba, canvas: { width: number; height: number }, tall: number, floor: number): Required<Pick<Still, 'limit' | 'top'>> & Pick<Still, 'wide'> {
+export function firstArea(design: Rgba, canvas: { width: number; height: number }, tall: number, floor: number, box = designBox(design)): Required<Pick<Still, 'limit' | 'top'>> & Pick<Still, 'wide'> {
   const inside = insideCanvas(canvas, floor)
   const top = floor - tall + 1
   const limit = { ...inside, top: Math.max(inside.top, top - Math.ceil(tall * AREA_SPARE)) }
-  const box = opaqueBox(design)
-  if (!box || pixelAt(design, 0, 0)) return { limit, top }
+  if (!box || box.includes(0)) return { limit, top }
   const wide = tall * (box.right - box.left + 1) / (box.bottom - box.top + 1)
   const half = wide * (0.5 + AREA_SPARE)
   return { top, wide: Math.round(wide), limit: { ...limit, left: Math.max(inside.left, Math.floor(canvas.width / 2 - half)), right: Math.min(inside.right, Math.ceil(canvas.width / 2 + half)) } }

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { AssetRow } from '../../../shared/api'
 import { HELD_SIZE_HINT, itemScene, sceneGround } from '../../../shared/gameScene'
 import { ITEM_SIZES, type ItemSettings } from '../../../shared/kinds'
-import { opaqueBox } from '../../../shared/mannequinHandles'
+import { designBox } from '../../../shared/designBox'
 import { gameLabel, type StageDefaults } from '../../../shared/stages'
 import { loadImage, pixels } from '../../common/images'
 import { heroLabel, useGameScene } from '../../library/GameScene'
@@ -55,7 +55,7 @@ function usePicture(src: string | null) {
   useEffect(() => {
     let live = true
     if (src) void loadImage(src).then(img => {
-      const box = opaqueBox(pixels(img))
+      const box = designBox(pixels(img))
       if (!live || !box) return
       const tall = box.bottom - box.top + 1
       setImage({ src, width: img.naturalWidth, height: img.naturalHeight, bottom: box.bottom + 1, tall, long: Math.max(tall, box.right - box.left + 1) })

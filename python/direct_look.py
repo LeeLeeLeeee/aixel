@@ -133,7 +133,7 @@ for cut in job['cuts']:
         continue
     pair = Image.new('RGBA', (wide * zoom * 2 + 10, tall * zoom), '#fff')
     if design:
-        seen = design.crop(design.getbbox())
+        seen = design.crop(job.get('designBox') or design.getbbox())
         seen.thumbnail((wide * zoom, tall * zoom))
         pair.alpha_composite(seen, ((wide * zoom - seen.width) // 2, tall * zoom - seen.height))
     else:

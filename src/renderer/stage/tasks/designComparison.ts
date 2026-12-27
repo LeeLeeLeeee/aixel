@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { footCenter, opaqueBox } from '../../../shared/mannequinHandles'
+import { designBox } from '../../../shared/designBox'
+import { footCenter } from '../../../shared/mannequinHandles'
 import type { PixelizationFit } from '../../../shared/stages'
 import { loadImage, pixels } from '../../common/images'
 
@@ -7,8 +8,8 @@ type Picture = Pick<ImageData, 'width' | 'height' | 'data'>
 
 /** Fit the before picture to the after picture's body height and standing position, preserving proportions. */
 export function improvementFit(before: Picture, after: Picture): PixelizationFit | null {
-  const source = opaqueBox(before)
-  const result = opaqueBox(after)
+  const source = designBox(before)
+  const result = designBox(after)
   if (!source || !result) return null
   const aHeight = source.bottom - source.top + 1
   const bHeight = result.bottom - result.top + 1

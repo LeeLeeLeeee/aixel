@@ -1,5 +1,6 @@
 import { realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { designBox } from '../shared/designBox'
 import { scenePrompt } from '../shared/gameScene'
 import { preserveCharacterComposition } from '../shared/initialPose'
 import { AGY_NO_PIXELS, type RunChoice } from '../shared/runs'
@@ -67,10 +68,11 @@ export async function pixelizeStyle(
       const picture = decodePng(await asset.blobs.get(source))
       const { palette: fixed, maxColors } = defaults
       const tall = size.characterHeight
+      const seen = designBox(picture)
       const job: StillJob = {
-        base: blankImage(size.width, size.height), design: encodePng(picture), palette: fixed,
+        base: blankImage(size.width, size.height), design: encodePng(picture), designBounds: seen, palette: fixed,
         maxColors: Math.min(CHARACTER_COLORS, fixed?.length ?? maxColors), zoom: stillZoom(size),
-        stills: [{ id: 'base', name: '기준 그림', ...firstArea(picture, size, tall, size.height - 2) }]
+        stills: [{ id: 'base', name: '기준 그림', ...firstArea(picture, size, tall, size.height - 2, seen) }]
       }
       const tools = { resourceRoot, pythonPath: options.pythonPath }
       const { prompt, command, images, followUp } = await prepareStills(cwd, job, { ...tools, worker: { type: 'cli', choice } }, {
@@ -93,7 +95,6 @@ export async function pixelizeStyle(
       const box = opaqueBox(image)!
       const palette = fixed ?? usedColors(image)
       const bounds = validatePixelization(image, size, palette, false, box.bottom - box.top + 1)
-      const seen = opaqueBox(picture)
       const fit = seen && {
         source: { x: seen.left, y: seen.top, width: seen.right - seen.left + 1, height: seen.bottom - seen.top + 1 }, result: bounds
       }
