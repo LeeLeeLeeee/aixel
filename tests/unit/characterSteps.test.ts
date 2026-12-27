@@ -15,7 +15,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { TodoBar } from '../../src/renderer/workspace/assets/TodoBar'
 import { describe, expect, it } from 'vitest'
 import { characterGoal, characterSteps, nextAfterBasis, nextAfterDirections, standsInGame, usesCharacterMap } from '../../src/shared/characterSteps'
-import type { CharacterTasksView } from '../../src/shared/characterTasks'
+import { DIRECTIONS_MODEL_WHY, type CharacterTasksView } from '../../src/shared/characterTasks'
 import { motionPictureWords, type MotionSummary } from '../../src/shared/motions'
 import type { DesignCandidateRedraw, StageView } from '../../src/shared/stages'
 
@@ -301,6 +301,14 @@ describe('픽셀 캐릭터 단계 지도', () => {
     // The parts row itself stays, to draw the left side apart.
     expect(rows([right])).toContain('왼쪽 · 만들기 전')
     expect(rows([{ ...right, name: '대기-e', direction: { dir: 'e', of: '대기' } }])).toContain('왼쪽 · 부위 확정 필요')
+  })
+
+  it('방향 그림에 모형이 필요할 때만 추천을 필요로 바꾼다', () => {
+    const status = (redoWhy: string | null) => characterSteps({
+      ...character([...drawing, stage('mannequin'), { ...stage('07-directions'), redoWhy }]), goal: 'move'
+    }, []).find(s => s.kind === 'blocks')?.status
+    expect(status(null)).toBe('추천')
+    expect(status(DIRECTIONS_MODEL_WHY)).toBe('필요')
   })
 
   it('서 있기가 필요하면 모형만 필요하고 관절과 부위는 선택이다', () => {

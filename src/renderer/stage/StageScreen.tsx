@@ -1806,8 +1806,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         secondary: directionStage ? [...secondary, directionRequestCommand] : secondary
       }
     }
-    if (directionStage && stage.redoWhy === DIRECTIONS_MODEL_WHY && navigation?.basis) return {
-      next: { id: 'blocks', label: '모형 맞추기', run: navigation.basis.refit }, secondary }
+    if (directionStage && stage.redoWhy === DIRECTIONS_MODEL_WHY && navigation?.basis) {
+      const fit = { id: 'blocks', label: '모형 맞추기', run: navigation.basis.refit }
+      return navigation.basis.confirmModel ? { next: navigation.basis.confirmModel, secondary: [fit, ...secondary] } : { next: fit, secondary }
+    }
     if (directionStage) return { next: directionRequestCommand, secondary }
     if (step?.kind === 'first-run') return { next: { id: 'direction-parts-run', label: '부위 만들기',
       disabledWhy: p.busy ? '처리 중' : sendWhy, run: () => void send() }, secondary }
@@ -1816,7 +1818,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const inPlace = inspect || directionsWorkspace && (waiting || going || upstreamShown || stopped?.state === 'failed')
   const directionTodo = directionsWorkspace || inspect && (going || waiting || archive) ? directionCommands() : null
   const left = navigation?.basis
-  const recommendation = left?.reason && directionTodo && directionTodo.next === left.next ? { label: left.next.label, reason: left.reason } : undefined
+  const modelAction = directionTodo?.next
+  const recommendation = stage.redoWhy === DIRECTIONS_MODEL_WHY && (modelAction?.id === 'confirm-model' || modelAction?.id === 'blocks')
+    ? { label: modelAction.label, reason: '방향마다 몸의 비율을 맞추려면 모형이 필요합니다.' }
+    : left?.reason && directionTodo && directionTodo.next === left.next ? { label: left.next.label, reason: left.reason } : undefined
   const purpose = stagePurpose(traits, stage.def.id, step?.kind === 'underlay')
   // The words and buttons of the step; which step it is (and whether its button is orange) comes from nextStep.
   const nextNode = ((): React.ReactNode => {

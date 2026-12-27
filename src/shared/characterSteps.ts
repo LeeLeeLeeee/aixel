@@ -1,4 +1,4 @@
-import type { CharacterGoal, CharacterTasksView } from './characterTasks'
+import { DIRECTIONS_MODEL_WHY, type CharacterGoal, type CharacterTasksView } from './characterTasks'
 import { LAYERS_STAGE } from './characterLayers'
 import { MANNEQUIN_STAGE } from './mannequin'
 import type { MotionSummary } from './motions'
@@ -187,7 +187,7 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
       ...(m.whole && { whole: true as const }), needsChoice, stale: staleConfirmed.has(m.stageId) })
   }
   // B9·W132: 서 있기 is drawn from the 모형's pose, so a needed one needs the 모형. 관절 and 부위 stay optional.
-  if (steps.some(({ kind, status }) => kind === 'stand' && status === '필요')) {
+  if (stages.get(DIRECTIONS_STAGE)?.redoWhy === DIRECTIONS_MODEL_WHY || steps.some(({ kind, status }) => kind === 'stand' && status === '필요')) {
     const model = steps.find(({ kind }) => kind === 'blocks')!
     if (model.status === '추천' || model.status === '선택') model.status = '필요'
   }

@@ -12,7 +12,7 @@ import { designSourceKey } from '../../stage/tasks/DesignImprove'
 import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
 import { taskStopped } from '../../stage/stageModel'
 import { generationMessage, isEnded, mapWords, runFailureWords, stageRun, stepWords, withGenerationNotice } from '../../stage/words'
-import type { CharacterTasksView } from '../../../shared/characterTasks'
+import { DIRECTIONS_MODEL_WHY, type CharacterTasksView } from '../../../shared/characterTasks'
 import { LAYERS_STAGE } from '../../../shared/characterLayers'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { MotionList, MotionSummary, MotionView, PickInfo, PickReplan } from '../../../shared/motions'
@@ -763,11 +763,13 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     root, assetId, busy: !!busy, setBusy: (running) => setBusy(running ? '뒤 단계 이어서 만드는 중' : null),
     onStage: openChainStage
   })
+  const directionModel = mapped && place?.kind === 'stage' && place.stageId === DIRECTIONS_STAGE &&
+    read.tasks.stages.some(({ def, redoWhy }) => def.id === DIRECTIONS_STAGE && redoWhy === DIRECTIONS_MODEL_WHY)
   const poseWork = usePoseWork({
     root, assetId, active: !legacyRig && (place?.kind === 'joints' || place?.kind === 'pose' || (mapped && place?.kind === 'blocks')), autoCalc: (place?.kind === 'joints' && !pickParts) || (!mapped && firstFit), tools: (place?.kind === 'joints' && !pickParts) || firstFit,
     tasks: read?.tasks ?? null, list: read?.list ?? null, runs, runChoice, busy, setBusy,
     setNote: (text) => setNoteAt({ text, at: placeRef.current }), reload: reloadPose, reading: poseReading || editorAhead,
-    mapped, modelPlace: mapped && place?.kind === 'blocks', onModel, onBody,
+    mapped, modelPlace: directionModel || (mapped && place?.kind === 'blocks'), onModel, onBody,
     onJoints: () => setPlace((current) => current?.kind === 'blocks' ? { kind: 'joints' } : current),
     confirm: (note) => confirmPose(note)
   })
@@ -1176,6 +1178,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       reason: nextBasis === 'stand' ? mapWords.standFirst : nextParts ? mapWords.directionParts : undefined,
       plan: { ...basisCommands.new, label: '모형 없이 동작 추가', disabledWhy: busy, run: toBlocks },
       send: basisCommands.send,
+      confirmModel: directionModel && tasks.pose?.status === 'fit' && !tasks.blocks && poseWork.confirmModel && !poseWork.confirmModel.disabledWhy
+        ? { ...poseWork.confirmModel, label: '기본 모형 확정' } : undefined,
       refit: () => setPlace({ kind: 'blocks' })
     } : undefined
     if (sendOpen) {
