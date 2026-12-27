@@ -327,7 +327,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "2bd1d5aacc46"
+      "prompt": "abe1e72f618c"
     },
     "05 아이템: 이유 없이 다시": {
       "refused": "다시 요청할 이유를 적어 주세요"
@@ -353,7 +353,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "f8530be50991"
+      "prompt": "e0122d50efd7"
     },
     "05 아이템: 앱 검사": {
       "worker": "app:script:스크립트",
@@ -376,7 +376,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "f8530be50991"
+      "prompt": "e0122d50efd7"
     },
     "자세: 계산": {
       "worker": "app:script:아이템 자세 계산",
