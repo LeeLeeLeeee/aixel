@@ -602,8 +602,8 @@ export function registerStageIpc(): void {
       if (runs?.active(target)) throw new Error('시안 요청 결과를 처리한 뒤 저장해 주세요.')
     }), () => '지운 그림을 새 시안으로 더했습니다.', openStageReadOnly)
   )
-  handleErrorIpc(STAGE_IPC.pickCandidate, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, candidateId: string) =>
-    act(target, () => pickCandidate(target, candidateId))
+  handleErrorIpc(STAGE_IPC.pickCandidate, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, candidateId: string, automatic?: boolean) =>
+    act(target, () => automatic && runs?.active(target) ? openStageReadOnly(target) : pickCandidate(target, candidateId, automatic))
   )
   handleErrorIpc(STAGE_IPC.confirm, '확정', 'ipc-rejected', (_event, target: StageTarget, hash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake, testMapRevision?: number) => confirm(target, hash, note, pixelization, testMapRevision))
   handleErrorIpc(STAGE_IPC.skipClean, '확정', 'ipc-rejected', (_event, target: StageTarget) => skipCleanStage(target))

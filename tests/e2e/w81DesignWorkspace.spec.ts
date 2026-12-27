@@ -673,7 +673,7 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
         }
         await ai.setPlan({ style: { pixelize: { waitMs: 700 } } })
         await next(page).click()
-        await expect(page.locator('header.top')).toContainText('픽셀화 중')
+        await expect(page.locator('header.top')).toContainText('격자에 그리는 중')
         await expect(next(page)).toHaveText(/^받기 · /, { timeout: 30_000 })
         if (kind === 'prop') {
           await page.setViewportSize({ width: 2048, height: 900 })

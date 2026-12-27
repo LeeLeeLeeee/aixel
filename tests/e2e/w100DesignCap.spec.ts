@@ -42,7 +42,7 @@ async function withDesign(kind: 'paint' | 'pixel' | 'character', check: (page: P
 }
 
 async function submit(page: Page, tool: 'codex' | 'both', workspace = false) {
-  if (workspace) await page.locator('.ws-next').click()
+  if (workspace) await button(page, /^시안 (다시 )?요청 · AI$/).click()
   await page.getByLabel('실행할 AI').selectOption(tool)
   await page.getByLabel('시안 수').selectOption('1')
   await button(page, workspace ? '시안 요청 보내기' : '시안 요청').click()
@@ -94,6 +94,7 @@ test('시안 고르기에서 두 AI의 경고와 실패를 함께 알리고 다�
       { event: { type: 'item.completed', item: { type: 'agent_message', text: rejected } } },
       { event: { type: 'turn.completed' } }
     ] })
+    await expect(page.locator('.ws-next')).toHaveText('시안 1로 확정')
     await submit(page, 'codex', true)
     await expect(note).toContainText('Codex의 그림 생성이 확인되지 않았습니다.')
     await detail.locator('summary').click()
@@ -136,10 +137,19 @@ test('필터에 막힌 뒤 초과 재시도를 멈추면 해당 AI의 필터 사
 test('두 AI가 모두 상한 뒤 후보를 남겨도 키보드로 두 경고를 읽고 다음 일반 오류의 상세도 연다', async () => {
   await withDesign('character', async (page, setPlan, dir) => {
     await page.setViewportSize({ width: 1120, height: 760 })
-    await setPlan({ ...over, pictures: [join(DESIGN_PICTURES, 'cand2.png')], extraStart: true })
+    const release = join(dir, 'release-codex')
+    const codexEvents = over.codexEvents.map(event => ({ ...event, waitForFile: release }))
+    await setPlan({ ...over, codexEvents, pictures: [join(DESIGN_PICTURES, 'cand2.png')], extraStart: true })
     await submit(page, 'both', true)
     const candidates = page.locator('.dw-candidates button')
+    await expect(candidates).toHaveCount(1)
+    await expect(candidates).toBeDisabled()
+    await expect(candidates).toHaveAttribute('aria-pressed', 'false')
+    await expect(button(page, '시안 1로 확정')).toHaveCount(0)
+    await writeFile(release, '')
     await expect(candidates).toHaveCount(2)
+    await expect(page.locator('.ws-next')).toHaveText('시안 다시 요청 · AI')
+    await expect(candidates.locator('.dw-picked')).toHaveCount(0)
     const detail = page.locator('.dw-canvas .redraw-error')
     const summary = detail.locator('summary')
     await summary.press('Enter', { timeout: 5000 })

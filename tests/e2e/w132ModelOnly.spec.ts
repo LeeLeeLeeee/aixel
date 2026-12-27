@@ -82,7 +82,7 @@ for (const { camera, view, name, armsOut } of [
       await expect(button(page, camera === 'side' ? '앞뒤로 조금 벌리기' : '팔 내리기')).toHaveAttribute('aria-pressed', 'true')
       if (armsOut) await button(page, '팔 벌리기').click()
       await shot('new')
-      await button(page, '시안 요청 · AI').click()
+      await button(page, '시안 요청 · Codex').click()
       await page.locator('.dw-candidates').getByRole('button', { name: '시안 1', exact: true }).click({ timeout: 60_000 })
       assetId = (await listAssetIds(fixture.library))[0]
       await button(page, '시안 1로 확정').click()
