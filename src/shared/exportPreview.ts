@@ -64,7 +64,20 @@ export interface ExportHistoryEntry {
   stages: { stageId: string; version: number }[]
 }
 
+export type WeaponFills = Record<string, Record<number, string>>
+export interface WeaponCut {
+  id: string
+  key: string
+  picture: string
+  width: number
+  height: number
+  holes: Record<number, string>
+  colors: string[]
+  fills: Record<number, string>
+}
+
 export interface ExportPreview {
+  weaponless?: { name: string; cuts: WeaponCut[] }[]
   baseStageId: string
   baseVersion: number | null
   sideView: boolean

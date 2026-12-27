@@ -14,7 +14,8 @@ import { configurationNumbers, configurationRoot, rigConfigurationRevision, rigC
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { assetBodyTemplate, motionBodyNames } from '../shared/bodyWords'
 import { opaqueBox } from '../shared/mannequinHandles'
-import { exportRigFields } from './exportRig'
+import { exportRigFields, weaponTipOf } from './exportRig'
+import { readFills, weaponlessMotion } from './weaponless'
 import { hashJson, sha256 } from './hash'
 import { asInt, asRecord, asString } from '../shared/json'
 import { kindExporter } from './kinds/export'
@@ -410,13 +411,23 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
     name: settings.request.name, drawn: drawnVersion(settings, latest!.document), ...motionLayoutSettings(settings), ...(settings.strides && { strides: settings.strides })
   }])
   const omittedPriorMotions = asset.meta.rigConfigurations ? await previouslySentMotionsMissing(asset, names, target) : []
+  const weapon = rig && weaponTipOf(rig)?.partId
+  const weaponless: Awaited<ReturnType<typeof weaponlessMotion>>[] = []
+  if (weapon) {
+    const saved = await readFills(asset)
+    weaponless.push(await weaponlessMotion(asset, BASE_PICTURE, rigDoc ?? doc, weapon, saved))
+    for (const { stage, settings, latest, exclusion } of motions) {
+      if (!latest || exclusion) continue
+      weaponless.push(await weaponlessMotion(asset, settings.request.name, latest.document, weapon, saved, stage))
+    }
+  }
   const expectedVersions: ExpectedExportVersions = {
     baseStageId: version.stageId, stages,
     sources: Object.fromEntries([...latestByStage].filter(([id]) => id !== version.stageId)
       .map(([id, source]) => [id, source?.version ?? null])),
-    settingsHash: hashJson({ ...(asset.meta.rigConfigurations && { rigConfiguration: rigConfigurationNumber(asset.meta), rigRevision: rigConfigurationRevision(asset.meta), omittedPriorMotions }), finish, held, portrait, motions: Object.fromEntries(motionSettings) })
+    settingsHash: hashJson({ ...(weapon && { weaponless: weaponless.map(m => m.sheets) }), ...(asset.meta.rigConfigurations && { rigConfiguration: rigConfigurationNumber(asset.meta), rigRevision: rigConfigurationRevision(asset.meta), omittedPriorMotions }), finish, held, portrait, motions: Object.fromEntries(motionSettings) })
   }
-  return { version, baseSource, doc, rigDoc, baseId, tagged, directions, trail, trailNotes, motions, portrait, expectedVersions, blockers, baseChange, held, omittedPriorMotions, standNote: note ?? standNote }
+  return { version, weaponless, baseSource, doc, rigDoc, baseId, tagged, directions, trail, trailNotes, motions, portrait, expectedVersions, blockers, baseChange, held, omittedPriorMotions, standNote: note ?? standNote }
 }
 
 export async function selectExportPreview(asset: AssetHandle, version: VersionFile<unknown>, target?: string | null) {
@@ -655,6 +666,11 @@ export async function samePublishedBundle(asset: AssetHandle, version: VersionFi
       if (rigGround !== undefined && ground[base] !== rigGround) return null
     }
     const layout = asRecord(metadata.motions, 'asset.json motions')
+    for (const [name, entry] of Object.entries(layout)) {
+      const sheets = selection.weaponless.find(m => m.name === name)?.sheets
+      const expected = sheets && { ...sheets, sheetSha256: files[name + '.png'] }
+      if (hashJson({ value: asRecord(entry, 'motion').weaponless }) !== hashJson({ value: expected })) return null
+    }
     for (const { stage, settings, latest, hold } of motions) {
       const { loop, dir, of, strides, grounded, hold: sentHold } = asRecord(layout[settings.request.name], 'asset.json motion')
       const expected = motionLayoutSettings(settings)
@@ -1073,6 +1089,11 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       }
       motions[name] = { motionId: stage.stageId.slice('motion-'.length), cutIds }
       motionVersions[stage.stageId] = { version: latest.version, documentHash: latest.documentHash }
+    }
+    for (const { name, sheets } of selection.weaponless) {
+      if (!sheets) continue
+      const file = out.files.find(f => f.path === name + '.png')
+      if (file) asRecord(layout[name], 'motion').weaponless = { ...sheets, sheetSha256: sha256(file.bytes) }
     }
   } else if (!kindOut) {
     for (const name of out.motions.map((name) => name.normalize('NFC'))) {

@@ -1,6 +1,8 @@
 import { isPortrait } from '../shared/initialPose'
 import { parsePaintDocument } from './methods/paint/document'
 import { exportPaintFiles } from './methods/paint/export'
+import { saveFills } from './weaponless'
+import type { WeaponFills } from '../shared/exportPreview'
 import { sha256 } from './hash'
 import { readFile, stat } from 'node:fs/promises'
 import { doorCellId, doorSentMark } from './kinds/doorExport'
@@ -413,8 +415,20 @@ export async function readExportPreview(lib: Library, assetId: string, selected?
     const trail = await trailSend(asset)
     if (trail && selection.trailNotes.length) trail.notes = selection.trailNotes
     return { ...overview, rows, sideView, ...(trail && { trail }), blockers, ...notes, expectedVersions, olderSourceMotions, omittedPriorMotions,
+      ...(selection.weaponless.length && { weaponless: selection.weaponless.map(({ name, cuts }) => ({ name, cuts })) }),
       ...(selection.standNote && { standNote: selection.standNote }),
       ...(set && { baseDirection: set.base, gameDirections: DIRECTION_SETS[set.set].allowed }) }
+  }))
+}
+
+export async function saveWeaponFills(lib: Library, assetId: string, gameId: string | null | undefined, settingsHash: string, changes: WeaponFills) {
+  const asset = await openAsset(lib, assetId)
+  return withStageLock(join(asset.dir, '.stage-graph-lock'), () => withStageLock(join(asset.dir, '.export-lock'), async () => {
+    const version = await new StageStore(asset, await exportStageOf(asset)).latestVersion()
+    if (!version) throw new Error(NO_BASE)
+    const plan = await selectExportPreview(asset, version, gameId)
+    if (settingsHash !== plan.expectedVersions.settingsHash) throw new Error('보낼 그림이 바뀌었습니다. 다시 읽어 주세요.')
+    await saveFills(asset, plan.weaponless.flatMap(m => m.cuts), changes)
   }))
 }
 

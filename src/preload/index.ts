@@ -278,6 +278,7 @@ const exportApi: AixelExportApi = {
   previewMotionGif: (source) => ipcRenderer.invoke(EXPORT_IPC.motionGifPreview, source),
   saveMotionGif: (source, frameIds, scale) => ipcRenderer.invoke(EXPORT_IPC.motionGifSave, source, frameIds, scale),
   savePng: (target, version) => ipcRenderer.invoke(EXPORT_IPC.png, target, version),
+  saveWeaponFills: (target, hash, changes) => ipcRenderer.invoke(EXPORT_IPC.saveWeaponFills, target, hash, changes),
   sendToGame: (target, version, gameId, expectedVersions, allowOmittedPriorMotions) => ipcRenderer.invoke(EXPORT_IPC.send, target, version, gameId, expectedVersions, allowOmittedPriorMotions),
   openWorkbench: (target, exportVersion) => ipcRenderer.invoke(EXPORT_IPC.workbench, target, exportVersion),
   characterPaletteFix: (target, action) => ipcRenderer.invoke(EXPORT_IPC.characterPaletteFix, target, action),

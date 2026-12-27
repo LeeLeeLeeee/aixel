@@ -1,0 +1,28 @@
+.weapon-fill {
+  background: #1c1c20;
+  color: #fafafa;
+  padding: 20px;
+  border: 1px solid #535353;
+  border-radius: 12px;
+  max-width: 95vw;
+  max-height: 95vh;
+  font-size: 13px;
+}
+.weapon-fill::backdrop { background: #000a; }
+.weapon-fill header, .weapon-fill footer, .weapon-fill aside div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.weapon-fill header strong { margin-right: auto; font-size: 16px; }
+.weapon-fill footer { justify-content: flex-end; }
+.weapon-fill-content { display: flex; gap: 20px; margin: 16px 0; }
+.weapon-fill aside { width: 268px; display: grid; gap: 12px; align-content: start; }
+.weapon-fill aside p { margin: 0; color: #c4c4c5; line-height: 1.55; }
+.weapon-fill button { border-radius: 5px; border: 1px solid #555; background: #303033; color: inherit; padding: 6px 10px; cursor: pointer; }
+.weapon-fill aside button { min-width: 28px; min-height: 28px; padding: 4px 7px; }
+.weapon-fill button:is([aria-pressed=true],:hover) { outline: 2px solid #ff9467; }
+.weapon-fill button:disabled { opacity: 0.5; }
+.weapon-fill footer button:last-child { background: #ff915c; color: #211610; }
+.weapon-fill-grid { width: min(56vw, 64vh, 640px); position: relative; align-self: center; background: #a0a1a6; }
+.weapon-fill-grid img { display: block; width: 100%; image-rendering: pixelated; }
+.weapon-fill-grid button { position: absolute; padding: 0; border: 0; border-radius: 0; }
+.weapon-fill-grid button[aria-pressed=false] { box-shadow: inset 0 0 0 1px #ff9554; }
+.weapon-fill-grid button[aria-pressed=true] { outline: none; }
+.weapon-fill-grid button:hover { z-index: 1; outline: 2px solid white; }

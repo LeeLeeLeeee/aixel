@@ -200,6 +200,7 @@ export interface AixelExportApi {
   saveMotionGif(source: MotionGifSource, frameIds: string[], scale: GifScale): Promise<MotionGifSaveResult>
   savePng(target: { root: string; assetId: string }, version: number): Promise<{ ok: true; saved: boolean } | { ok: false; error: string }>
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
+  saveWeaponFills(target: { root: string; assetId: string; gameId?: string | null }, hash: string, changes: import('./exportPreview').WeaponFills): Promise<void>
   sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions, allowOmittedPriorMotions?: boolean): Promise<SendResult>
   openWorkbench(target: { root: string; assetId: string; gameId?: string | null }, exportVersion: number): Promise<{ ok: true } | { ok: false; error: string }>
   characterPaletteFix(target: PaletteFixTarget, action: PaletteFixAction): Promise<PaletteFixResult>
@@ -218,6 +219,7 @@ export const EXPORT_IPC = {
   aiAssetRecords: 'export:ai-asset-records',
   saveAiAssetRecords: 'export:save-ai-asset-records',
   colorVariant: 'export:color-variant',
+  saveWeaponFills: 'export:save-weapon-fills',
   send: 'export:send',
   png: 'export:png',
   motionGifPreview: 'export:motion-gif-preview',
