@@ -100,6 +100,8 @@ export function PaletteEditor({ root, paletteId, onBack, onLibrary }: {
   const colorsChanged = !sameColors(colors, saved.colors)
   const nameChanged = name.trim() !== saved.name
   const current = colors[picked] ?? null
+  const variants = readingUsage ? [] : usage?.variants ?? []
+  const copied = variants.filter(variant => variant.colors.includes(current))
   const typed = fullHex(text)
   const textWhy = typed === null ? '색 값 형식 · #ff8800' : typed !== current && colors.includes(typed) ? '이미 있는 색' : null
   const dirty = colorsChanged || nameChanged
@@ -245,6 +247,11 @@ export function PaletteEditor({ root, paletteId, onBack, onLibrary }: {
               <button type="button" className="ed-swatch pal-add" aria-label="색 더하기" disabled={colors.length >= MAX_COLORS} onClick={add}>+</button>
             </div>
             <p className="hint">편집기에서 쓰는 색 순서 · 최대 {MAX_COLORS}색</p>
+            {variants.length > 0 && <>
+              <h2>색을 복사한 변형 {variants.length}개</h2>
+              <p>{variants.map(v => `${v.name}(${v.version}판)`).join(' · ')}</p>
+              <p className="hint">색을 바꾸면 연결 에셋에만 변경을 알립니다. 기존 그림과 변형에 복사한 색은 그대로입니다.</p>
+            </>}
           </section>
           <section className="card pal-picked" aria-label="고른 색">
             <h2>고른 색 <span className="mono">{current}</span></h2>
@@ -253,7 +260,11 @@ export function PaletteEditor({ root, paletteId, onBack, onLibrary }: {
               <input className="input mono" aria-label="색 값" placeholder="#rrggbb" value={text} onChange={(e) => changeText(e.target.value)} />
             </div>
             {text && textWhy ? <p className="hint">{textWhy}</p>
-              : current && usage && !readingUsage ? <p className="hint">쓰는 에셋 {usage.colorAssetCounts[current] ?? 0}개</p> : null}
+              : current && usage && !readingUsage ? <p className="hint">
+                {variants.length ? `연결 에셋 ${usage.colorAssetCounts[current] ?? 0}개 · 색 변형 ${copied.length}개`
+                  : `쓰는 에셋 ${usage.colorAssetCounts[current] ?? 0}개`}
+              </p> : null}
+            {!textWhy && copied.length > 0 && <p className="hint">{copied.map(v => v.name).join(' · ')}</p>}
             <div className="pal-picked-row">
               <button type="button" className="btn btn-sm" disabled={picked === 0} onClick={() => move(picked, picked - 1)}>앞으로</button>
               <button type="button" className="btn btn-sm" disabled={picked === colors.length - 1} onClick={() => move(picked, picked + 1)}>뒤로</button>

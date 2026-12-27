@@ -6,7 +6,7 @@ import { colorVariant, colorVariantOutdated } from '../../src/core/colorVariant'
 import { readColorVariant } from '../../src/core/colorVariantFiles'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { importPicture } from '../../src/core/importPicture'
-import { createPalette, savePalette } from '../../src/core/palette'
+import { createPalette, listPalettes, paletteUsage, previewPaletteSave, removePalette, savePalette } from '../../src/core/palette'
 import { decodePng, pixelAt } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { renderFrame, BODY_KINDS } from '../../src/core/methods/pixel/render'
@@ -73,7 +73,10 @@ it('starts a sibling from saved colors and kept pixels, even after a palette upd
   const first = (await colorVariant(lib.root, assetId, create)).assetId!
   const variant = await openAsset(lib, first)
   const record = await readColorVariant(variant)
-  await savePalette(lib, palette.paletteId, { name: palette.name, colors: [DARK, RED] })
+  const edit = { name: palette.name, colors: [DARK, RED] }
+  expect((await listPalettes(lib)).palettes[0]).toMatchObject({ assetCount: 0, variantCount: 1 })
+  expect(await previewPaletteSave(lib, palette.paletteId, edit)).toMatchObject({ assetCount: 0 })
+  await savePalette(lib, palette.paletteId, edit)
   const reopen = (await colorVariant(lib.root, first, { kind: 'open' })).view!
   expect(reopen).toMatchObject({ startName: create.name, savedPalette: { ...create.palette, colors: [blue, gold] },
     edits: { colors: create.colors, kept } })
@@ -88,6 +91,28 @@ it('starts a sibling from saved colors and kept pixels, even after a palette upd
   const sent = await writeExportBundle(lib, next)
   const png = decodePng(await readFile(join(sent.dir, '기준그림.png')))
   expect([pixelAt(png, 1, 1), pixelAt(png, 2, 1), pixelAt(png, 4, 2)]).toEqual([DARK, blue, gold])
+  expect(await paletteUsage(lib, palette.paletteId)).toEqual({
+    assets: [], profiles: [], colorAssetCounts: {},
+    variants: expect.arrayContaining([
+      { assetId: first, name: create.name, version: 1, colors: [blue] },
+      { assetId: next, name: '밤 등불', version: 1, colors: [blue, gold] }
+    ])
+  })
+  expect(await removePalette(lib, palette.paletteId)).toEqual({ deleted: true })
+})
+
+it('counts a copied color once and skips a replacement that kept every original pixel', async () => {
+  const lib = await tempLibrary()
+  const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '구슬', palette: [DARK, RED] })
+  await new StageStore(await openAsset(lib, assetId), '04-touch').commitVersion('human')
+  const blue = '#0066aa', gold = '#eebb44'
+  const palette = await createPalette(lib, '파도', [blue, gold])
+  const { view } = await colorVariant(lib.root, assetId, { kind: 'open' })
+  const create = { kind: 'create' as const, snapshot: view!.snapshot, palette, name: '물결 구슬' }
+  await colorVariant(lib.root, assetId, { ...create, colors: { [DARK]: blue, [RED]: gold }, kept: { '기준그림.png': [16] } })
+  await colorVariant(lib.root, assetId, { ...create, name: '파란 구슬', colors: { [DARK]: blue, [RED]: blue }, kept: {} })
+  const { variants } = await paletteUsage(lib, palette.paletteId)
+  expect(variants?.map(v => v.colors)).toEqual([[blue], [blue]])
 })
 
 it('keeps profile colors locked even if a library palette is supplied directly', async () => {

@@ -3,6 +3,7 @@ import type { AssetRow } from '../../shared/api'
 import type { PaletteListItem, PaletteListReply, PicturePalette } from '../../shared/palettes'
 import { gameLabel } from '../../shared/stages'
 import { useFocusCount } from '../useFocus'
+import { paletteUseLabel } from './paletteField'
 import { deleteRefusal } from './PaletteEditor'
 
 /** A row of the palette's colors, in order, at a fixed width. */
@@ -15,7 +16,7 @@ export function ColorStrip({ colors }: { colors: string[] }): React.JSX.Element 
 }
 
 export function paletteWords(item: PaletteListItem): string {
-  return `${item.version}판 · ${item.colors.length}색 · 쓰는 에셋 ${item.assetCount} · 게임 ${item.profiles.length}`
+  return `${item.version}판 · ${item.colors.length}색 · ${paletteUseLabel(item)} · 게임 ${item.profiles.length}`
 }
 
 /**

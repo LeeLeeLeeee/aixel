@@ -1,17 +1,16 @@
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
-import { applyVariantColors, isVariantColor, rgbaColor, type ColorVariantAction, type ColorVariantView } from '../shared/colorVariant'
+import { applyVariantColors, isVariantColor, type ColorVariantAction, type ColorVariantView } from '../shared/colorVariant'
 import { isPortrait } from '../shared/initialPose'
 import { ITEM_FINISH_STAGE, KIND_BUNDLE_FILES, PROP_FINISH_STAGE, PROP_STATES_STAGE, WEAPON_POSES } from '../shared/kinds'
 import { asRecord } from '../shared/json'
 import { TRAIL_PARTS, TRAIL_STAGE, trailFile, trailPartName } from '../shared/trail'
 import { configurationRoot, createAsset, openAsset, rigConfigurationFields, rigConfigurationNumber, withRigConfiguration, type AssetHandle } from './asset'
 import { colorVariantPath, readColorVariant, type ColorVariantRecord } from './colorVariantFiles'
-import { palettePictureSources, renderPixelExport, selectExportPreview } from './exportBundle'
+import { palettePictureSources } from './exportBundle'
 import { exists, writeJsonAtomic } from './fsx'
 import { hashJson, sha256 } from './hash'
-import { kindExporter } from './kinds/export'
-import { openLibrary, readProfile } from './library'
+import { openLibrary } from './library'
 import { readAssetPalette, readPalette } from './palette'
 import type { PixelDocument } from './methods/pixel/document'
 import { decodePng } from './png'
@@ -20,7 +19,7 @@ import { exportStageOf } from './stages/kinds'
 import { pngUrl } from './stages/pictures'
 import { withMetaLock, withStageLock, withStageLocks } from './stageLock'
 import { withTaskGraphLock } from './stages/taskCommit'
-import { recolorVariantDocument, type KeptFrames } from './colorVariantArt'
+import { recolorVariantDocument, renderVariantArt, type KeptFrames } from './colorVariantArt'
 import { copyTrail } from './colorVariantTrail'
 
 export const supportsColorVariant = ({ meta }: AssetHandle) => meta.method === 'pixel' && !meta.migration && !isPortrait(meta.composition)
@@ -47,19 +46,9 @@ export async function colorVariantOutdated(asset: AssetHandle, record: ColorVari
 
 async function readVariantSource(asset: AssetHandle, prior: ColorVariantRecord | null) {
   if (!supportsColorVariant(asset)) throw new Error('캐릭터·아이템·소품의 확정한 그림에서 색 변형을 만들 수 있습니다.')
-  const stage = new StageStore<PixelDocument>(asset, await exportStageOf(asset))
-  const version = await stage.latestVersion()
-  if (!version) throw new Error('그림을 확정한 뒤 색 변형을 만들 수 있습니다.')
-  const profile = asset.meta.profile ? await readProfile(asset.lib, asset.meta.profile.gameId).catch(() => null) : null
-  const kind = kindExporter(asset, { exportGameId: profile?.gameId })
-  const selection = kind ? null : await selectExportPreview(asset, version)
-  const out = kind ? await kind(asset, version)
-    : await renderPixelExport(asset, selection!, { blobs: asset.blobs })
+  const { version, profile, selection, out, colors, pictures } = await renderVariantArt(asset)
   const motions = (out.assetJson.motions ?? {}) as Record<string, { frameWidth: number; frameCount: number; durations?: number[]; loop?: boolean }>
-  const colors = new Set<string>()
-  const sheets = out.files.filter(({ path }) => path.endsWith('.png')).map(({ path, bytes }) => {
-    const picture = decodePng(bytes)
-    for (let i = 0; i < picture.data.length; i += 4) if (picture.data[i + 3]) colors.add(rgbaColor(picture.data, i))
+  const sheets = pictures.map(({ path, bytes, width, height }) => {
     const name = path.replace(/\.png$/, '')
     const staged = selection?.motions.find(({ settings, latest, exclusion }) => settings.request.name === name && latest && !exclusion)
     const doc = staged?.latest?.document
@@ -71,7 +60,7 @@ async function readVariantSource(asset: AssetHandle, prior: ColorVariantRecord |
     const part = trail && TRAIL_PARTS.find(id => trailFile(id) === path)
     return {
       path, name: part ? trailPartName(trail!.document.kind, part) : ({ '기준그림': '기준 그림', prop: '소품 그림', item: '아이템 그림', 'item.poses': '드는 자세' } as Record<string, string>)[name] ?? name,
-      png: pngUrl(bytes), width: motion?.frameWidth ?? picture.width / poses, height: picture.height,
+      png: pngUrl(bytes), width: motion?.frameWidth ?? width / poses, height,
       durations: motion?.durations ?? Array<number>(motion?.frameCount ?? poses).fill(100),
       loop: motion?.loop ?? true
     }

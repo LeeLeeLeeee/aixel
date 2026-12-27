@@ -51,6 +51,8 @@ export interface PaletteAssetUse {
 
 export interface PaletteUsage {
   assets: PaletteAssetUse[]
+  /** Independent copies, never a save notification or deletion constraint. */
+  variants?: Pick<PaletteAssetUse, 'assetId' | 'name' | 'version' | 'colors'>[]
   profiles: PaletteProfileUse[]
 }
 
@@ -61,6 +63,7 @@ export interface PaletteColorUsage extends PaletteUsage {
 
 export interface PaletteListItem extends LibraryPalette {
   assetCount: number
+  variantCount?: number
   profiles: PaletteProfileUse[]
   /** W66 (U16): per game, how many assets made with its profile use this palette. */
   gamesUsing: Record<string, number>
