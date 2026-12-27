@@ -87,10 +87,12 @@ export const pathLength = (points: readonly TimedPoint[]): number => points.at(-
 
 /** 「전체 길이」: 그린 속도 비율은 두고 시간만 바꿉니다(game-workbench `retimePath`). */
 export const retimeWork = (work: PathWork, duration: number): PathWork => ({ ...work, points: retimePath(work.points, Math.max(1, Math.round(duration))) })
-/** 그린 순서 뒤집기. 이펙트 모양은 점 순서만. */
+/** 그린 순서 뒤집기. 닫힌 모양은 출발점을 그대로 둡니다. */
 export function reverseWork(work: PathWork): PathWork {
   if (isTimed(work.use)) return { ...work, points: reversePath(work.points) }
-  return { ...work, points: [...work.points].reverse().map((p, i) => ({ ...p, tMs: i })) }
+  const start = work.closed ? 1 : 0
+  const points = [...work.points.slice(0, start), ...work.points.slice(start).reverse()]
+  return { ...work, points: points.map((p, i) => ({ ...p, tMs: i })) }
 }
 
 /**
