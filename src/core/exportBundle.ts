@@ -386,7 +386,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   for (const item of motions) {
     const { of, dir } = item.settings
     if (!set || !of || !dir || item.exclusion?.kind !== 'unconfirmed') continue
-    const from = mirroredMotionFrom(set, dir, (side) => side === set.base ? names.has(of)
+    const from = mirroredMotionFrom(dir, (side) => side === set.base ? names.has(of)
       : motions.some(({ settings, exclusion }) => !exclusion && settings.of === of && settings.dir === side))
     if (!from) continue
     const [side, source] = [DIRECTION_WORDS[dir], DIRECTION_WORDS[from]]
@@ -400,7 +400,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   const stands = (dir: Direction): boolean => dir === set?.base ||
     motions.some(({ settings, exclusion }) => !exclusion && settings.dir === dir && isGameMotionName(settings.of ?? '', 'idle'))
   const armsOut = set && initialPoseBase(asset.meta.initialPose) === 't' && standing
-    ? (Object.keys(set.drawn) as Direction[]).filter((dir) => !stands(dir) && !mirroredMotionFrom(set, dir, stands)) : []
+    ? (Object.keys(set.drawn) as Direction[]).filter((dir) => !stands(dir) && !mirroredMotionFrom(dir, stands)) : []
   const standNote = armsOut.length ? `${armsOut.map((dir) => DIRECTION_WORDS[dir]).join(', ')} 방향은 「서 있기」 그림이 없어 게임에서 팔을 벌리고 섭니다.` : undefined
   // W56b: without a weapon part the grip falls back to the hand of the 「들고 있는 팔」.
   const rig = (rigDoc ?? doc).layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')

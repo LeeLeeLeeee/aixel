@@ -238,12 +238,9 @@ export function withFlips(set: DirectionSet): DirectionSet {
  * the base direction, the original motion. A 대기 is no exception: the game mirrors the other side's 대기 before it
  * stands in the direction's own picture, which has no hand for a held item (game-workbench 2aba5645).
  */
-export function mirroredMotionFrom(set: Pick<DirectionSet, 'base' | 'flip'>, direction: Direction,
-  has: (direction: Direction) => boolean): Direction | undefined {
+export function mirroredMotionFrom(direction: Direction, has: (direction: Direction) => boolean): Direction | undefined {
   const from = MIRRORED[direction]
-  if (from === direction || !has(from)) return undefined
-  if (set.flip[direction] === from || direction === 'e' || direction === 'w') return from
-  return from === set.base && (direction === 'sw' || direction === 'nw') ? from : undefined
+  return from !== direction && has(from) ? from : undefined
 }
 
 /** Plain names of the directions, for the screen (선택한 방향, 방향 검사). */
