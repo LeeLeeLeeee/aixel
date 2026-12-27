@@ -1,3 +1,4 @@
+import { colorVariantLabel } from '../shared/colorVariant'
 import { ColorVariantDialog, ColorVariantTaskContext } from './library/ColorVariantDialog'
 import { Activity, useCallback, useEffect, useRef, useState } from 'react'
 import { forgetBackForm, keepForm, keptForm, losesText, withoutPlan } from './library/libraryModel'
@@ -231,7 +232,7 @@ function Screens(): React.JSX.Element {
   const [variantAsset, setVariantAsset] = useState<{ root: string; assetId: string } | null>(null)
   const variantTask = taskAsset?.colorVariant && activeLibrary ? {
     id: 'color-variant',
-    label: taskAsset.colorVariant === 'remake' ? '색 변형 다시 만들기' : '색 변형 만들기',
+    label: colorVariantLabel(taskAsset.colorVariant),
     disabledWhy: taskAsset.colorVariant === 'unconfirmed' ? '확정 그림이 필요합니다.' : null,
     run: () => setVariantAsset({ root: activeLibrary.root, assetId: taskAsset.assetId })
   } : null
