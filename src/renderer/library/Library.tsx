@@ -1,5 +1,5 @@
 import { AiAssetRecordPanel } from './AiAssetRecordPanel'
-import { useContext, useEffect, useMemo, useReducer, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 import { ColorVariantDialog } from './ColorVariantDialog'
 import { CleanupCard } from './CleanupCard'
@@ -96,55 +96,80 @@ export interface OpenTarget {
   materialRedoReason?: string
 }
 
-/** Stage views per asset, read once per asset and kept up to date from stage changes. */
-function useStageViews(library: LibraryView | null): { views: Map<string, StageView[]>; exportStages: Map<string, string>; read: boolean } {
-  const [views, setViews] = useState<Map<string, StageView[]>>(new Map())
-  /** Per asset, the stage sent to the game (the graph's `exportStage`: 06 부위 for a rig character, else 04 손질). */
-  const [exportStages, setExportStages] = useState<Map<string, string>>(new Map())
-  /** 사용성 28: the library whose every asset has answered (read or refused), so the rows sort once. */
+interface StageRecord {
+  revision?: number
+  stages: StageView[] | null
+  exportStage?: string
+}
+
+export function useStageViews(library: LibraryView | null, active: boolean, changing?: Set<string>) {
+  const cache = useRef(new Map<string, StageRecord>())
+  const [version, update] = useReducer((n: number) => n + 1, 0)
   const [readFor, setReadFor] = useState<LibraryView | null>(null)
-  useEffect(() => {
-    if (!library) return
+  useLayoutEffect(() => {
+    if (!library || !active) return
     let live = true
-    const asked = library.assets.filter((row) => !row.problem)
-    let left = asked.length
-    if (left === 0) setReadFor(library)
-    for (const row of asked) {
-      void window.aixelStages.listStages({ root: library.root, assetId: row.assetId }).then((result) => {
-        if (!live) return
-        setViews((map) => new Map(map).set(row.assetId, result.ok ? result.stages : []))
-        setExportStages((map) => {
-          const next = new Map(map)
-          if (result.ok && result.graph.method !== 'picture-set' && result.graph.method !== SCENE_METHOD) {
-            next.set(row.assetId, result.graph.exportStage ?? '04-touch')
-          } else {
-            next.delete(row.assetId)
-          }
-          return next
-        })
-      }).finally(() => {
-        left -= 1
-        if (live && left === 0) setReadFor(library)
-      })
-    }
-    const off = window.aixelStages.onStageChanged((stage) => {
-      setViews((map) => {
-        const list = map.get(stage.assetId)
-        if (!list) return map
-        return new Map(map).set(stage.assetId, list.map((s) => (s.def.id === stage.def.id ? stage : s)))
-      })
+    const records = new Map<string, StageRecord>()
+    const pending = library.assets.filter((row) => {
+      if (row.problem) return false
+      const saved = cache.current.get(row.assetId)
+      if (!saved?.stages || row.revision === undefined || saved.revision !== row.revision) return true
+      records.set(row.assetId, saved)
+      return false
     })
-    return () => {
-      live = false
-      off()
+    cache.current = records
+    let index = 0
+    // Leave room for the editor's own request. Leaving the list cancels unsent reads.
+    const next = async (): Promise<void> => {
+      while (live && index < pending.length) {
+        const { assetId, revision } = pending[index++]
+        const result = await window.aixelStages.listStages({ root: library.root, assetId }).catch(() => null)
+        if (!live) return
+        if (!result?.ok) {
+          // Show the failure without waiting for other rows, and retry it on the next visit.
+          records.set(assetId, { revision, stages: null })
+          update()
+          continue
+        }
+        const graph = result.graph
+        const exportStage = graph.method === 'picture-set' || graph.method === SCENE_METHOD ? undefined : graph.exportStage ?? '04-touch'
+        records.set(assetId, { revision, stages: result.stages, exportStage })
+        update()
+      }
     }
-  }, [library])
-  return { views, exportStages, read: readFor === library }
+    void Promise.all(Array.from({ length: Math.min(4, pending.length) }, next)).then(() => {
+      if (live) setReadFor(library)
+    })
+    return () => { live = false }
+  }, [library, active])
+  useEffect(() => window.aixelStages.onStageChanged((stage) => {
+    const record = cache.current.get(stage.assetId)
+    if (!record?.stages) return
+    record.stages = record.stages.map((s) => s.def.id === stage.def.id ? stage : s)
+    update()
+  }), [])
+  return useMemo(() => {
+    const views = new Map<string, StageView[]>()
+    const failed = new Set<string>()
+    const exportStages = new Map<string, string>()
+    for (const row of library?.assets ?? []) {
+      const record = cache.current.get(row.assetId)
+      if (row.problem || changing?.has(row.assetId) || !record || record.revision !== row.revision) continue
+      if (!record.stages) {
+        failed.add(row.assetId)
+        continue
+      }
+      views.set(row.assetId, record.stages)
+      if (record.exportStage) exportStages.set(row.assetId, record.exportStage)
+    }
+    return { views, failed, exportStages, read: !changing && readFor === library }
+  }, [library, version, readFor, changing])
 }
 
 export type { LibTab } from './LibraryEditorFrame'
 
-export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, initialTileset, initialPlanned, onMaking, sketchId, sketchVisit, initialTab, showList, onSketch }: {
+export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, initialTileset, initialPlanned, onMaking, sketchId, sketchVisit, initialTab, showList, onSketch }: {
+  stageViews: ReturnType<typeof useStageViews>
   onMotionBoard: () => void
   hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; /** W144: another tab, the new-asset form or a style was shown. */ onMoved: () => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   onOpenDesign?: (t: OpenTarget) => void
@@ -246,7 +271,7 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
   }
   const runNav = useContext(RunNavContext)
   const motionActions = runNav?.actions
-  const { views, exportStages, read } = useStageViews(library)
+  const { views, failed, exportStages, read } = stageViews
   const paletteSources = read && tab === 'palettes' ? library?.assets.filter((row) => {
     if (row.problem || row.method !== 'pixel') return false
     const stages = views.get(row.assetId) ?? []
@@ -270,13 +295,14 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
       .map((asset) => {
         const character = asset.kind === 'character'
         const row = character && asset.stageLabel === '디자인' ? { ...asset, stageLabel: stepWords.design[0] } : asset
+        const pending = !row.problem && !views.has(row.assetId)
         const stageViews = views.get(row.assetId) ?? []
         const stages = character ? stageViews.map((stage) => stage.def.id === '01-design'
           ? { ...stage, def: { ...stage.def, label: stepWords.design[0] } } : stage) : stageViews
         const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId), row.oldMotions, now, row.pendingMotions, row.wholeMotions)
-        const actions = row.problem || row.migrationState ? [] : (motionActions ?? []).filter(({ target }) => target.assetId === row.assetId)
+        const actions = pending || row.problem || row.migrationState ? [] : (motionActions ?? []).filter(({ target }) => target.assetId === row.assetId)
         const firstAction = actions[0]
-        const status: AssetStatus | null = firstAction ? {
+        const status: AssetStatus | null = pending ? null : firstAction ? {
           ...(stageStatus ?? { stageLabel: row.stageLabel, stageSub: '', text: row.stateText }),
           openStageId: stageStatus?.openStageId ?? firstAction.target.stageId,
           chip: { tone: 'mine', text: CHIP_WORDS.mine }
@@ -287,11 +313,13 @@ export function Library({ hidden, result, onResult, onOpen, onMoved, onOpenDesig
           : null
         return {
           id: `asset:${row.assetId}`, name: row.name, createdAt: row.createdAt, kind: row.problem ? 'unknown' : row.kind ?? 'unknown',
-          kindLabel: row.problem ? '읽지 못함' : row.kindLabel, row, status, actions, design, designUnread: designed && !views.has(row.assetId)
+          kindLabel: row.problem ? '읽지 못함' : row.kindLabel,
+          row: pending ? { ...row, stateText: failed.has(row.assetId) ? '단계 읽기 실패' : '확인 중' } : row,
+          status, actions, design, designUnread: designed && pending
         }
       })
     return [...assets, ...library.effectSets.map(setRow)]
-  }, [library, views, runs, now, motionActions, queue])
+  }, [library, views, runs, now, motionActions, queue, failed])
   const root = library?.root ?? null
   const order = taskOrder?.root === root ? taskOrder : null
   const settled = read && queue !== null && motionActions !== null

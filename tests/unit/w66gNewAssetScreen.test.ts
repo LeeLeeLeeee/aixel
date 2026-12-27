@@ -40,6 +40,7 @@ const row = (assetId: string, name: string): AssetRow => ({
 const result: LibraryResult = { ok: true, library: { root: '/lib', name: '온보딩', libraryId: 'l1', effectSets: [], assets: [row('a', '톨'), row('b', '녹 병정')] } }
 
 const renderLibrary = (): string => renderToStaticMarkup(h(StageSettingsProvider, null, h(Library, {
+  stageViews: { views: new Map(), failed: new Set<string>(), exportStages: new Map(), read: false },
   result, onResult: () => {}, onOpen: () => {}, onMoved: () => {}, onOpenDoc: () => {}, bodies: null, onOpenBody: () => {}, onBodiesChanged: () => {},
   onOpenPalette: () => {}, onOpenCleanupPath: () => {}, taskOrder: null, setTaskOrder: () => {}, onSketch: () => {}, onMotionBoard: () => {}
 })))

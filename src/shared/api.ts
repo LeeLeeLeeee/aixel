@@ -8,6 +8,7 @@ import type { LayeredSendPreview } from './layered/types'
 import type { MigrationHold } from './migration'
 
 export interface AssetRow {
+  revision?: number
   assetId: string
   createdAt: string | null
   name: string
@@ -50,6 +51,7 @@ export interface AssetRow {
 }
 
 export interface LibraryView {
+  revision?: number
   root: string
   name: string
   libraryId: string
@@ -61,13 +63,14 @@ export type LibraryResult = { ok: true; library: LibraryView } | { ok: false; er
 
 export interface AixelApi {
   /** The last library (or the one AIXEL_LIBRARY names). `error: null` means none has been opened yet. */
-  currentLibrary(): Promise<LibraryResult>
+  currentLibrary(onChecking?: (ids: string[]) => void): Promise<LibraryResult>
   /** Shows a folder picker. A folder without library.json can be made into a new library. */
   openLibrary(): Promise<LibraryResult>
 }
 
 export const IPC = {
   currentLibrary: 'library:current',
+  libraryChecking: 'library:checking',
   openLibrary: 'library:open'
 } as const
 

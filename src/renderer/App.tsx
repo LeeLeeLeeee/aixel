@@ -20,7 +20,7 @@ import type { MannequinDocKind } from '../shared/mannequinLibrary'
 import { LAYERS_STAGE } from '../shared/characterLayers'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import type { MethodEditorRegistry } from './editor/methodEditors'
-import { Library, type LibTab, type OpenTarget, type TaskOrder, type SketchCharacterFields } from './library/Library'
+import { Library, useStageViews, type LibTab, type OpenTarget, type TaskOrder, type SketchCharacterFields } from './library/Library'
 import { LibraryEditorExitContext, LibraryEditorMenuContext, type LibraryEditorLeave } from './library/LibraryEditorFrame'
 import { allPictures, type DesignSelection } from './library/InputFields'
 import { StageScreen } from './stage/StageScreen'
@@ -326,12 +326,21 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
   const refresh = useProfileRefresh(root)
   // 끝 확인 2: only the newest read of the library is shown. An older read answering later (one started before a
   // stage was confirmed) would put back old rows, such as 0 motions on an older 기준 그림 right after 부위 was confirmed.
+  const [checking, setChecking] = useState(0)
+  const [changing, setChanging] = useState<{ seq: number; ids: Set<string> }>()
+  const stageViews = useStageViews(library, screen.kind === 'library' && !checking, changing?.seq === reads.current ? changing.ids : undefined)
   const keyboardTarget = useRef<string | null>(null)
   const stageVisit = useRef(0)
-  const readLibrary = useCallback((): void => {
+  const readLibrary = useCallback((returning = false): void => {
     const seq = ++reads.current
-    void window.aixel.currentLibrary().then((reply) => {
-      if (seq === reads.current) setResult(reply)
+    setChecking((pending) => returning || pending ? seq : 0)
+    void window.aixel.currentLibrary((ids) => {
+      if (seq === reads.current) setChanging({ seq, ids: new Set(ids) })
+    }).then((reply) => {
+      setChecking((pending) => pending === seq ? 0 : pending)
+      if (seq !== reads.current) return
+      setChanging(undefined)
+      setResult(reply)
     })
   }, [reads, setResult])
   useEffect(() => {
@@ -348,16 +357,16 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
   const bodies = useBodyPlans(root, refresh)
   const toLibrary = (): void => {
     setScreen({ kind: 'library' })
-    readLibrary()
+    readLibrary(true)
   }
   const toLibraryTab = (tab: LibTab): void => {
     setScreen({ kind: 'library', tab })
-    readLibrary()
+    readLibrary(true)
   }
   const editorMenu = (child: React.JSX.Element, tab?: LibTab): React.JSX.Element => (
     <LibraryEditorMenuContext.Provider value={{ name: library?.name, count: library ? library.assets.length + library.effectSets.length : undefined, tab, onTab: (tab) => {
       setScreen({ kind: 'library', tab, showList: true })
-      readLibrary()
+      readLibrary(true)
     } }}>
       {child}
     </LibraryEditorMenuContext.Provider>
@@ -548,7 +557,7 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
   const origin = screen.kind === 'editor' ? screen.back : screen
   const fromBatch = origin?.kind === 'stage' && origin.fromBatch === true
   const materialRedoReason = origin?.kind === 'stage' ? origin.materialRedoReason : undefined
-  const libraryPane = <Library hidden={!!materialRedoReason} result={result} onResult={setResult} onOpen={(t) => open(t, true)} onMoved={dropOpen}
+  const libraryPane = <Library stageViews={stageViews} hidden={!!materialRedoReason} result={result} onResult={setResult} onOpen={(t) => open(t, true)} onMoved={dropOpen}
     onOpenDesign={({ assetId, stageId }) => {
       if (stageId) setScreen({ kind: 'stage', assetId, stageId, note: null, fromBatch: true })
     }}

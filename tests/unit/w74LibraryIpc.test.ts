@@ -63,6 +63,36 @@ it('라이브러리 목록은 모든 에셋 종류에 만들기 화면과 같은
   }
 })
 
+it('읽지 못한 에셋만 다시 읽고 파일이 바뀌면 참조하는 에셋도 다시 읽는다', async () => {
+  const lib = await tempLibrary()
+  const source = await createAsset(lib, { kind: 'prop', method: 'pixel', name: '안내판' })
+  const other = await createAsset(lib, { kind: 'prop', method: 'pixel', name: '표지판' })
+  await writeFile(join(other.dir, 'draft.json'), JSON.stringify({ reference: source.meta.assetId }))
+  const meta = join(source.dir, 'meta.json')
+  const valid = await readFile(meta)
+  await writeFile(meta, '{')
+  vi.stubEnv('AIXEL_LIBRARY', lib.root)
+  try {
+    const read = async (onChecking?: (ids: string[]) => void) => {
+      const result = await currentLibrary(onChecking)
+      if (!result.ok) throw new Error(result.error ?? '라이브러리를 열 수 없습니다.')
+      return new Map(result.library.assets.map((row) => [row.assetId, row]))
+    }
+    const before = await read()
+    expect(before.get(source.meta.assetId)?.problem).toBeTruthy()
+    const checking = vi.fn()
+    const next = await read(checking)
+    expect(checking).toHaveBeenCalledWith([source.meta.assetId])
+    expect(next.get(other.meta.assetId)?.revision).toBe(before.get(other.meta.assetId)?.revision)
+    await writeFile(meta, valid)
+    const restored = await read(checking)
+    expect(restored.get(source.meta.assetId)?.problem).toBeNull()
+    expect(restored.get(other.meta.assetId)?.revision).not.toBe(before.get(other.meta.assetId)?.revision)
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
 function invoke(channel: string, ...args: unknown[]) {
   const handler = handlers.get(channel)
   if (!handler) throw new Error(`등록되지 않은 요청: ${channel}`)

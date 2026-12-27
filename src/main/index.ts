@@ -67,7 +67,12 @@ void app.whenReady().then(() => {
   registerBuiltinMethods()
   registerSceneRendering()
   if (process.platform === 'darwin') app.dock?.setIcon(appIcon)
-  ipcMain.handle(IPC.currentLibrary, () => currentLibrary())
+  ipcMain.handle(IPC.currentLibrary, (event, request?: number) => {
+    if (request === undefined) return currentLibrary()
+    return currentLibrary((ids) => {
+      if (!event.sender.isDestroyed()) event.sender.send(IPC.libraryChecking, request, ids)
+    })
+  })
   ipcMain.handle(IPC.openLibrary, (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win) throw new Error('창이 없습니다')

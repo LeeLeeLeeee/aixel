@@ -5,8 +5,21 @@ import { readRuleFile } from '../core/ruleFile'
 import { IPC, type AixelApi, type LibraryResult } from '../shared/api'
 import { errorRaw, redactError } from '../shared/errorRedaction'
 
+let libraryRequest = 0
 const api: AixelApi = {
-  currentLibrary: () => ipcRenderer.invoke(IPC.currentLibrary) as Promise<LibraryResult>,
+  currentLibrary: async (onChecking) => {
+    if (!onChecking) return ipcRenderer.invoke(IPC.currentLibrary) as Promise<LibraryResult>
+    const request = ++libraryRequest
+    const handler = (_event: Electron.IpcRendererEvent, seq: number, ids: string[]): void => {
+      if (seq === request) onChecking(ids)
+    }
+    ipcRenderer.on(IPC.libraryChecking, handler)
+    try {
+      return await ipcRenderer.invoke(IPC.currentLibrary, request) as LibraryResult
+    } finally {
+      ipcRenderer.removeListener(IPC.libraryChecking, handler)
+    }
+  },
   openLibrary: () => ipcRenderer.invoke(IPC.openLibrary) as Promise<LibraryResult>
 }
 

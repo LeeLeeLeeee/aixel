@@ -7,7 +7,8 @@ import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { createLibrary, libraryPaths, openLibrary } from '../core/library'
 import { decodePng } from '../core/png'
 import { listEffectSets } from '../core/effectSets'
-import { summarizeAssets } from '../core/summary'
+import { changedAssets, libraryStamp, type LibraryStamp } from './libraryStamp'
+import { summarizeAssets, type SummaryCache } from '../core/summary'
 import type { LibraryResult, LibraryView } from '../shared/api'
 import { KIND_CARDS } from '../shared/kinds'
 
@@ -22,17 +23,48 @@ async function lastLibrary(): Promise<string | null> {
   return typeof raw.lastLibrary === 'string' ? raw.lastLibrary : null
 }
 
-async function view(root: string): Promise<LibraryView> {
+let previous: { stamp: LibraryStamp; library: LibraryView; summaries: SummaryCache } | undefined
+let revision = 0
+
+type OnChecking = (ids: string[]) => void
+
+async function view(root: string, onChecking?: OnChecking): Promise<LibraryView> {
   const lib = await openLibrary(root)
-  const [rows, effectSets] = await Promise.all([summarizeAssets(lib), listEffectSets(lib)])
-  return {
+  const last = previous?.library.root === lib.root ? previous : undefined
+  const stamp = await libraryStamp(lib.root, last?.stamp)
+  const summaries: SummaryCache = new Map()
+  const reuse = new Map<string, LibraryView['assets'][number]>()
+  if (stamp && last && last.stamp.shared === stamp.shared &&
+    last.library.name === lib.info.name && last.library.libraryId === lib.info.libraryId) {
+    const changed = changedAssets(last.stamp, stamp)
+    // A failed read is retried even without a file change. Its dependants are still valid.
+    for (const row of last.library.assets) {
+      if (!last.summaries.has(row.assetId)) changed.add(row.assetId)
+    }
+    if (!changed.size) return last.library
+    onChecking?.([...changed])
+    for (const row of last.library.assets) {
+      const cached = last.summaries.get(row.assetId)
+      if (!cached || changed.has(row.assetId)) continue
+      summaries.set(row.assetId, cached)
+      reuse.set(row.assetId, row)
+    }
+  } else if (last) {
+    onChecking?.(last.library.assets.map((row) => row.assetId))
+  }
+  const [rows, effectSets] = await Promise.all([summarizeAssets(lib, summaries), listEffectSets(lib)])
+  const library: LibraryView = {
+    revision: ++revision,
     root: lib.root,
     name: lib.info.name,
     libraryId: lib.info.libraryId,
     effectSets,
     assets: rows.map((row) => {
+      const cached = reuse.get(row.assetId)
+      if (cached && row.kind !== 'material' && row.kind !== 'effect') return cached
       const image = row.previewPng ? decodePng(row.previewPng) : null
       return {
+        revision: cached?.revision ?? revision,
         assetId: row.assetId,
         ...(row.colorVariant && { colorVariant: row.colorVariant }),
         ...(row.colorVariantSource && { colorVariantSource: row.colorVariantSource }),
@@ -67,18 +99,25 @@ async function view(root: string): Promise<LibraryView> {
       }
     })
   }
+  const after = stamp && await libraryStamp(lib.root, stamp)
+  if (stamp && after && stamp.shared === after.shared) {
+    // A run can keep writing while the rest of the library is already stable.
+    for (const id of changedAssets(stamp, after)) summaries.delete(id)
+    previous = { stamp, library, summaries }
+  }
+  return library
 }
 
 function failure(error: unknown): LibraryResult {
   return { ok: false, error: error instanceof Error ? error.message : String(error) }
 }
 
-export async function currentLibrary(): Promise<LibraryResult> {
+export async function currentLibrary(onChecking?: OnChecking): Promise<LibraryResult> {
   let root: string | null = null
   try {
     root = await lastLibrary()
     if (!root) return { ok: false, error: null }
-    return { ok: true, library: await view(root) }
+    return { ok: true, library: await view(root, onChecking) }
   } catch (error) {
     await recordError(root, { operation: 'library:open', operationLabel: '라이브러리 열기', code: errorCodeFor(error, 'read-failed'), raw: rawError(error) })
     return failure(error)

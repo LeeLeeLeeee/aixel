@@ -116,7 +116,15 @@ export async function assetIncludedIn(lib: Library, assetId: string): Promise<st
   return sortedLabels(labels)
 }
 
-export async function summarizeAssets(lib: Library): Promise<AssetSummary[]> {
+interface IncludedMaterial {
+  id: string
+  label: string
+  versions: number[]
+}
+
+export type SummaryCache = Map<string, { row: AssetSummary; materials: IncludedMaterial[] }>
+
+export async function summarizeAssets(lib: Library, cache?: SummaryCache): Promise<AssetSummary[]> {
   const [ids, sets] = await Promise.all([listAssetIds(lib), listEffectSetFiles(lib)])
   const parents = new Map<string, { labels: Set<string>; versions: Set<number> }>()
   const include = (id: string, label: string, versions: number[]): void => {
@@ -130,7 +138,19 @@ export async function summarizeAssets(lib: Library): Promise<AssetSummary[]> {
       if (ref) include(ref.assetId, setLabel(set.name), [ref.version])
     }
   }
-  const rows = await Promise.all(ids.map((id) => summarize(lib, id, include)))
+  const rows = await Promise.all(ids.map(async (id) => {
+    if (!cache) return summarize(lib, id, include)
+    let entry = cache.get(id)
+    if (!entry) {
+      const materials: IncludedMaterial[] = []
+      const row = await summarize(lib, id, (id, label, versions) => materials.push({ id, label, versions }))
+      entry = { row, materials }
+      if (!row.problem) cache.set(id, entry)
+    }
+    for (const material of entry.materials) include(material.id, material.label, material.versions)
+    // Parent labels are recomputed below, even when only the parent changed.
+    return { ...entry.row }
+  }))
   for (const row of rows) {
     if (row.problem !== null || (row.kind !== 'material' && row.kind !== 'effect')) continue
     const parent = parents.get(row.assetId)
