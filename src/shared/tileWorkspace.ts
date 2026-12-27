@@ -7,7 +7,7 @@ export interface TileWorkspaceCut {
   motif?: RoomMotif
   preview: string
   editable: string
-  /** Base64 mask for manual wall repair: 1 paints, 2 erases. */
+  /** Base64 mask for manual wall or material repair: 1 paints, 2 erases. */
   protectedRepair?: string
   width: number
   height: number
