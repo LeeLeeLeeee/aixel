@@ -9,7 +9,7 @@ import { PICTURE_SET_LABEL, type AssetOutputChoice } from '../../shared/assetInp
 import type { AssetRow } from '../../shared/api'
 import type { NewAssetRequest, PlannedAs } from '../../shared/openRequest'
 import { BACKGROUND_FULL_HD, BACKGROUND_PAINT_STAGE, paintKindProblem, pixelScreen, paintSettingsProblem, type PaintSize } from '../../shared/paint'
-import { gameLabel, NO_PROFILE_DEFAULTS, type StageDefaults } from '../../shared/stages'
+import { gameLabel, NO_PROFILE_DEFAULTS, type InputVersionRef, type StageDefaults } from '../../shared/stages'
 import { UI_METHOD, UI_PARTS, UI_STAGE, type UiPart } from '../../shared/ui'
 import { KIND_CARDS, kindSettingsProblem, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
 import { roomCompatibilityWarning } from '../../shared/profileCompatibility'
@@ -65,6 +65,13 @@ import { DoorStage } from './direct/DoorStage'
 import { EMPTY_SCENE, sceneImport, SceneStage, type SceneForm } from './direct/SceneStage'
 import { useHistory } from './direct/history'
 import './w79NewAsset.css'
+
+export interface PortraitFields {
+  name: string
+  preview: string | null
+  gameId?: string
+  ref: InputVersionRef
+}
 
 export interface SketchCharacterFields {
   bodyPlan: { id: string; version: number }
@@ -274,7 +281,7 @@ export const hasBackForm = (): boolean => sessionStorage.getItem(BACK_FORM_KEY) 
  * (종류 → 그림 방식 → 공통 설정 → 만들 것 → 종류별 설정) with 「그만두기」 and the make button in a bar that stays put.
  * The library keeps it mounted while the list shows (`hidden`), so what was picked stays as the side form's did.
  */
-export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bodies, characters, names, onMade, onMadeMany, onRedoMaterial, initialDesign, initialBody, onNewBodySketch, ask, paletteRev, styleRev, savedStyle, onNewStyle }: {
+export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bodies, characters, names, onMade, onMadeMany, onRedoMaterial, initialDesign, initialBody, initialPortrait, onNewBodySketch, ask, paletteRev, styleRev, savedStyle, onNewStyle }: {
   hidden: boolean
   /** The library's name, for 「… 라이브러리에 만듭니다」. */
   libraryName: string
@@ -291,6 +298,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   onRedoMaterial: (assetId: string, reason: string) => void
   /** W65: the library's asset names, to say when the new name is already taken. */
   names: string[]
+  initialPortrait?: PortraitFields
   initialDesign?: DesignSelection; initialBody?: SketchCharacterFields; onNewBodySketch: () => void
   /** W65, W66g: the kind (and table) the list asks for: 「새 묶음 만들기」 or 「남은 줄 고치기」. */
   ask: AskPick | null
@@ -300,7 +308,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   savedStyle?: LibraryStyle | null
   onNewStyle?: () => void
 }): React.JSX.Element {
-  const [back] = useState(() => initialBody || initialDesign ? null : takeBackForm())
+  const [back] = useState(() => initialPortrait || initialBody || initialDesign ? null : takeBackForm())
   const [kind, setKind] = useState<KindId>(back?.kind ?? 'character')
   const [effectMode, setEffectMode] = useState<EffectMode>(back?.effectMode ?? 'frames')
   const [effectStart, setEffectStart] = useState<'direct' | 'template'>(back?.effectStart ?? 'direct')
@@ -345,14 +353,21 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // W66 리뷰 7: what was typed for each kind outlives the form (opening a made asset replaces it); see `keepForm`.
   const [kept] = useState(() => keptForm(root))
   const keptHere = kept.drafts[pickKey({ kind: back?.kind ?? 'character', effectMode: back?.effectMode ?? 'frames' })]
-  const [request, setRequest] = useState(back?.request ?? initialBody?.request ?? keptHere?.request ?? '')
-  const [name, setName] = useState(back?.name ?? initialBody?.name ?? keptHere?.name ?? '')
-  const [planned, setPlanned] = useState(back || initialBody ? back?.planned : keptHere?.planned)
+  const faceName = initialPortrait && `${[...initialPortrait.name].slice(0, 35).join('')}의 얼굴`
+  const start = initialPortrait && faceName ? {
+    request: `참고 그림 속 ${initialPortrait.name}의 얼굴을 그려 주세요. 머리 모양과 색을 살리고 표정은 자연스럽게 해 주세요.`,
+    name: names.includes(faceName) ? numberedName(faceName, new Set(names), 2) : faceName
+  } : back ?? initialBody
+  const [request, setRequest] = useState(start?.request ?? keptHere?.request ?? '')
+  const [name, setName] = useState(start?.name ?? keptHere?.name ?? '')
+  const [planned, setPlanned] = useState(start ? back?.planned : keptHere?.planned)
   const plannedAs = planned?.plan
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
-  const [gameId, setGameId] = useState<string>('')
+  const [gameId, setGameId] = useState<string>(initialPortrait?.gameId ?? '')
   const [bodyValue, setBodyValue] = useState(initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : 'biped')
-  const [character, setCharacter] = useState<CharacterForm>(() => ({ ...EMPTY_CHARACTER, ...(back?.composition && { composition: back.composition }) }))
+  const [character, setCharacter] = useState<CharacterForm>(() => ({
+    ...EMPTY_CHARACTER, composition: initialPortrait ? { range: 'face', face: 'visible', view: 'front' } : back?.composition ?? EMPTY_CHARACTER.composition
+  }))
   const { composition, mannequinReference, ownHeight, size, timesTyped } = character
   const [goal, setGoal] = useState<CharacterGoal>('move')
   const [designCount, setDesignCount] = useState(3)
@@ -467,6 +482,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // W66 리뷰 7: the form as it is now, for when it is made again; an asset made from it clears only its own kind's text.
   const hereKey = pickKey({ kind, effectMode })
   useEffect(() => {
+    if (initialPortrait && kind === 'character') return
     keepForm(root, { drafts: { ...drafts, [hereKey]: { name, request, planned } }, batches: { ...batches, [hereKey]: { rows: batchRows, outcomes } } })
   }, [root, drafts, batches, hereKey, name, request, planned, batchRows, outcomes])
   // W66g 리뷰 3, 6: a table change for the kind `key`; a kind not shown now gets it in its kept table.
@@ -484,6 +500,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     const left = plannedAs ? withoutPlan(drafts, plannedAs) : drafts
     setDrafts(left)
     setPlanned(undefined)
+    if (initialPortrait && kind === 'character') return onMade(target)
     keepForm(root, { drafts: { ...left, [hereKey]: { name: '', request: '' } }, batches: { ...batches, [hereKey]: { rows: batchRows, outcomes } } })
     onMade(target)
   }
@@ -823,6 +840,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const pixelCharacter = kind === 'character' && method === '픽셀'
   const characterContext = { body: { ...body, plan: choicePlan(body) }, goal, game: chosen, hasStartingPicture, framed: pixelCharacter }
   const { portrait, effectivePose, modelable, withModel, directions, camera } = characterFacts(character, characterContext)
+  const portraitSource = pixelCharacter && portrait && !hasStartingPicture ? initialPortrait : undefined
   const characterStart = kind === 'character' && method === '픽셀' && design?.choice.pick?.design ? design.choice : null
   const chosenShape = effectStart === 'template' ? shapes.find((shape) => shape.id === shapeId) : null
   const count = designCount
@@ -975,7 +993,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // M20 11: the default's keys this kind and method would show; the others stay in the default, not counted here.
   const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
   // W66 (U6a): the table makes assets the way the one-asset form does with no starting picture: a design run each.
-  const batchable = !background && !specialEffect && !importing && !modeling && !hasStartingPicture && !appStart && !materialFirst && !nativeTileset
+  const batchable = !portraitSource && !background && !specialEffect && !importing && !modeling && !hasStartingPicture && !appStart && !materialFirst && !nativeTileset
   const batchMode = batch && batchable
   const reserved = new Set([...names, ...batchRows.map(({ name }) => name.trim())])
   const batchNames = batchMode && pixelCharacter ? batchRows.map((row) => {
@@ -1143,7 +1161,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       ? await window.aixelStageSetup.createAsset({ ...asked, ...assetView, coverPlan, ...(!settings && tile?.reference ? { materialReference: tile.reference } : {}), ...(nativeTileset && !settings && { nativeTiles: true as const }), settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
         ...(acceptsPropPicture && palette.propRef ? { propPalette: palette.propRef } : {}),
         ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
-      : await window.aixelStageSetup.createCharacter({ ...asked, viewpoint: camera, goal, composition, initialPose: effectivePose, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
+      : await window.aixelStageSetup.createCharacter({ ...asked, portraitReference: portraitSource?.ref, viewpoint: camera, goal, composition, initialPose: effectivePose, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
         mannequinReference: !portrait && mannequinReference, ...(sizeTimes === undefined ? {} : { sizeTimes }) })
     if (!made.ok) return made
     if (!directStart) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
@@ -1223,7 +1241,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // W66 (U6b): 「여러 개 한꺼번에」 keeps its place and says why it is off.
   // W83 W2: a tileset by a 경계 모양 says where it opens (W83 qmap: 맵 칠하기 in every view).
   const startWords = background ? `그림판 ${backgroundSize.width}×${backgroundSize.height}px` : boxWall ? '재질로 시작' : tile?.settings.kind === 'door' ? '벽 세트로 시작' : aiTileset ? 'AI 타일로 시작' : !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
-  const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : appStart ? `${startWords} · 하나씩` : materialFirst ? '재질부터 · 하나씩' : null
+  const batchWhy = batchable ? null : portraitSource ? '얼굴을 확정한 뒤 표정을 만들 수 있습니다.' : hasStartingPicture ? '시작할 그림 · 하나씩' : appStart ? `${startWords} · 하나씩` : materialFirst ? '재질부터 · 하나씩' : null
   const pickBatch = (on: boolean): void => {
     if (on === batch) return
     setBatch(on)
@@ -1546,7 +1564,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         </div>
         {normal ? <div>
           <button type="button" className="new-start" popoverTarget="new-start-menu" aria-label="시작할 그림 고르기" disabled={busy}>
-            {design && startCut ? <DesignPicture selected={design} cut={startCut} png={designPicture} />
+            {portraitSource ? <div className="new-design-preview">
+              {portraitSource.preview && <img src={portraitSource.preview} alt={portraitSource.name} />}
+              <span>전신 참고 · {portraitSource.ref.version}판</span>
+            </div> : design && startCut ? <DesignPicture selected={design} cut={startCut} png={designPicture} />
               : pasted ? <img src={pasted.preview} alt={pasted.from ? `시작 그림 · ${pasted.from.label}` : '붙여넣은 시작 그림'} /> : <>시작할 그림{pixel || background ? <><br />끌어 놓기</> : null}</>}
           </button>
           <div id="new-start-menu" className="new-menu up" popover="auto" role="group" aria-label="시작할 그림 목록">

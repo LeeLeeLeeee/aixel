@@ -13,7 +13,7 @@ import { drawPoseGuidePng } from '../methods/pixel/mannequin'
 import { characterView } from '../partsToBody'
 import { StageStore } from '../stage'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
-import { decodePng, isHexColor } from '../png'
+import { decodePng, encodePng, isHexColor } from '../png'
 import type { PixelDocument } from '../methods/pixel/document'
 import { type GameProfile } from '../profile'
 import { wordJosa } from '../../shared/korean'
@@ -23,7 +23,8 @@ import { boardForHeight, characterSizeProblem, type CharacterSize, type LibraryD
 import { readLibraryDesign } from './libraryDesigns'
 import type { AssetInputChoice } from '../../shared/assetInputs'
 import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKinds'
-import { writeAssetInputs } from './assetInputs'
+import { finishedKindPicture } from './pictures'
+import { readAssetInputVersion, writeAssetInputs } from './assetInputs'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
 import { LAYERS_STAGE } from '../../shared/characterLayers'
 import { assetViewpoint, characterViewpoint, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
@@ -35,7 +36,7 @@ import { chosenPalette, withPalette } from './paletteChoice'
 import { pinAssetStyle, withStyleLock } from '../styles'
 import { appendCandidates, graphLock, pickStartingCandidate } from './state'
 import type { AssetStyleSelection, StyleRef } from '../../shared/styles'
-import { gameLabel, NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
+import { gameLabel, NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget, type InputVersionRef } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 export const [JOINTS, PARTS] = RIG_STAGES
@@ -257,6 +258,7 @@ export interface CharacterRequest {
   initialPose?: AssetMeta['initialPose']
   composition?: AssetMeta['composition']
   assetInputs?: AssetInputChoice[]
+  portraitReference?: InputVersionRef
   startingPng?: Uint8Array
   /** W90 토리 ③: another asset's 시안, copied with its hash checked. */
   startingDesign?: LibraryDesignPick
@@ -413,6 +415,14 @@ export async function createCharacter(root: string, input: CharacterRequest, inh
   const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', plannedAs: input.plannedAs, ...body, viewpoint, directionSet, mannequin, goal: portrait ? undefined : input.goal, initialPose, composition, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: CharacterSpec['references'] = []
+    if (portrait && input.portraitReference) {
+      const ref = input.portraitReference
+      if (ref.stageId !== TOUCH) throw new Error('확정한 손질 그림을 골라 주세요.')
+      const { source, version } = await readAssetInputVersion(lib, ref)
+      if (source.meta.kind !== 'character' || source.meta.method !== 'pixel' || isPortrait(source.meta.composition)) throw new Error('전신 캐릭터를 골라 주세요.')
+      const picture = await finishedKindPicture(source, version.document as PixelDocument)
+      references.push({ name: `${source.meta.name} 전신 · ${ref.version}판 (얼굴과 색 참고)`, blob: await staged.blobs.put(encodePng(picture), 'png') })
+    }
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     const items: NonNullable<CharacterSpec['items']> = []
     for (const entry of profile?.items ?? []) items.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png'), grip: entry.grip })
