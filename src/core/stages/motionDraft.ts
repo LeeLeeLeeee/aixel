@@ -6,7 +6,7 @@ import { configurationRoot } from '../asset'
  */
 import { join } from 'node:path'
 import { motionFit } from '../../shared/bodyMotion'
-import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
+import { characterViewpoint, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { motionDraftAskProblem, motionDraftPrompt, parseMotionDraft, type MotionDraftAsk } from '../../shared/motionDraft'
 import { basisOf } from '../../shared/motionTemplates'
 import type { HeldArmChoice } from '../../shared/heldArm'
@@ -18,7 +18,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { weaponBoneOf } from '../methods/pixel/modelPose'
 import { StageStore, type InputRef } from '../stage'
-import { PARTS } from './character'
+import { directionDefaults, PARTS } from './character'
 import { heldArmOf, modelHeldArm } from './heldArm'
 import { characterModel } from './modelOffer'
 import { rigLayer } from './rigStages'
@@ -81,7 +81,7 @@ export async function saveMotionDraft(asset: AssetHandle, ask: MotionDraftAsk, a
       libraryId = again
       version = (await libraryVersions(asset.lib, 'motion', again)).at(-1)!
     } else {
-      const saved = await addLibraryMotion(asset.lib, 'ai-draft', doc, true, asset.meta.name)
+      const saved = await addLibraryMotion(asset.lib, 'ai-draft', doc, true, [characterViewpoint(await directionDefaults(asset), asset.meta).camera], asset.meta.name)
       libraryId = saved.id
       version = saved.version!
     }

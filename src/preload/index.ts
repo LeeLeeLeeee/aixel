@@ -449,7 +449,8 @@ import { MANNEQUIN_LIBRARY_IPC, type AixelMannequinLibraryApi } from '../shared/
 
 const mannequinLibraryApi: AixelMannequinLibraryApi = {
   list: (root, withRemoval) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.list, root, withRemoval),
-  startMotion: (root, defaultId) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.startMotion, root, defaultId),
+  startMotion: (root, defaultId, viewpoint) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.startMotion, root, defaultId, viewpoint),
+  setViewpoints: (root, id, viewpoints) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.setViewpoints, root, id, viewpoints),
   startPoseSet: (root, plan) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.startPoseSet, root, plan),
   startBasic: (root, plan, id) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.startBasic, root, plan, id),
   copyMotion: (root, id, name) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.copyMotion, root, id, name),

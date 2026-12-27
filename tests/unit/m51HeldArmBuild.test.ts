@@ -125,7 +125,7 @@ it('keeps the authored right-arm strike in a moving library motion', async () =>
     },
     hit: { cutId: 'c2', chain: 'arm_r' }
   }
-  const { id, version } = await addLibraryMotion(lib, 'm51-strike', attack, true)
+  const { id, version } = await addLibraryMotion(lib, 'm51-strike', attack, true, [])
   const make = async (arm: 'none' | 'right', name: string) => {
     await setHeldArm(target, arm)
     await seedPartsPick(target, { name, motion: { kind: 'library', id, version: version! } }, options)

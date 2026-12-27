@@ -5,7 +5,7 @@
  */
 import { dirname, join } from 'node:path'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGE_LABELS, type Direction, type RigStageId } from '../../shared/rig'
-import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, type MannequinFit } from '../../shared/mannequin'
+import { characterViewpoint, fitFacing, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, type MannequinFit } from '../../shared/mannequin'
 import { motionFit, motionMatch } from '../../shared/bodyMotion'
 import { bodyDefaultsFor } from '../../shared/bodyMotionDefaults'
 import { cutPose, motionLength, MS_LIMIT, type MotionDoc } from '../../shared/mannequinMotion'
@@ -22,7 +22,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { StageStore } from '../stage'
 import { withStageLock } from '../stageLock'
-import { JOINTS, PARTS, stageAsset } from './character'
+import { directionDefaults, JOINTS, PARTS, stageAsset } from './character'
 import { isDrawn, missingCuts, readDrawn } from './drawnCuts'
 import { addModelDirections, motionSourceLine, planFromModel, savedLoopPictures, templateMade } from './modelMotion'
 import { characterModel, modelOptions, rigRefreshStage } from './modelOffer'
@@ -247,7 +247,7 @@ export async function replanPick(target: AssetTarget, name: string, change: Pick
     const { fit } = await characterModel(asset, { stageId: source.stageId, inputs: [model.mannequin, ...source.inputs] })
     const planned = await planFromModel(asset, source.document, { ...fit, motionRest: model.motionRest, newWalk: model.newWalk }, edited, options)
     const same = await sameLibraryMotion(asset.lib, 'shorter-motion', edited)
-    const saved = same ?? await addLibraryMotion(asset.lib, 'shorter-motion', edited, true, asset.meta.name)
+    const saved = same ?? await addLibraryMotion(asset.lib, 'shorter-motion', edited, true, [characterViewpoint(await directionDefaults(asset), asset.meta).camera], asset.meta.name)
     const version = saved.version!
     const { dir } = item
     try {

@@ -124,8 +124,8 @@ test('⑤ 같은 이름의 동작 원본 둘은 메뉴 글자가 다르고, 하�
     const lib = fixture.library
     const walk = defaultMotions('humanoid').find(({ id }) => id === 'humanoid-walk')!.doc
     // 예전에 확정한 걷기와 오늘 편집기에서 확정한 걷기(같은 이름).
-    const old = await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '토리 걷기' }, true)
-    const fresh = await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '토리 걷기' }, false)
+    const old = await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '토리 걷기' }, true, [])
+    const fresh = await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '토리 걷기' }, false, [])
     await actLibraryDoc(lib, 'motion', fresh.id, { type: 'confirm', hash: (await openLibraryDoc(lib, 'motion', fresh.id)).hash })
     // 리뷰 9: 두 확정일 모두 고정(시험 날짜와 무관).
     const confirmedOn = async (id: string, date: Date) => {
@@ -134,7 +134,7 @@ test('⑤ 같은 이름의 동작 원본 둘은 메뉴 글자가 다르고, 하�
     }
     await confirmedOn(old.id, new Date(2026, 11, 12, 9, 30))
     await confirmedOn(fresh.id, new Date(2026, 11, 18, 14, 5))
-    await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '혼자 걷기' }, true)
+    await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '혼자 걷기' }, true, [])
 
     await open(async (page) => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()

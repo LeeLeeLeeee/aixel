@@ -8,11 +8,11 @@
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { bodyPlan, bodyPlanName, holdsPoses, isBuiltInBodyPlan, latestBodyPlan, sameBody, type BodyPlanRef } from '../shared/bodyPlan'
-import { basicMotions } from '../shared/basicMotions'
+import { basicMotions, basicViewpoints } from '../shared/basicMotions'
 import { BODY_TURNS } from '../shared/bodyTurn'
 import { bodyMotionDefaults } from '../shared/bodyMotionDefaults'
 import { listBodyPlans } from './bodyPlanLibrary'
-import type { MannequinTemplateId } from '../shared/mannequin'
+import type { AssetViewpoint, MannequinTemplateId } from '../shared/mannequin'
 import { onPlanOf } from '../shared/bodyMotion'
 import {
   DEFAULT_POSE_PLANS, defaultPoseSet, libraryDocProblem, motionLength, previewFit,
@@ -67,6 +67,36 @@ export async function libraryVersionInfo(lib: Library, kind: MannequinDocKind, i
 const docDir = (lib: Library, kind: MannequinDocKind, id: string): string => join(lib.root, 'mannequin', FOLDER[kind], id)
 const draftPath = (lib: Library, kind: MannequinDocKind, id: string): string => join(docDir(lib, kind, id), 'draft.json')
 const versionPath = (lib: Library, kind: MannequinDocKind, id: string, n: number): string => join(docDir(lib, kind, id), 'versions', `v${n}.json`)
+
+const infoPath = (lib: Library, id: string): string => join(docDir(lib, 'motion', id), 'info.json')
+const viewpointOrder: AssetViewpoint[] = ['side', 'quarter', 'top-down']
+
+function orderedViewpoints(values: unknown): AssetViewpoint[] {
+  if (!Array.isArray(values)) return []
+  return viewpointOrder.filter(view => values.includes(view))
+}
+
+async function motionViewpoints(lib: Library, id: string): Promise<AssetViewpoint[]> {
+  const path = infoPath(lib, id)
+  try {
+    const info = asRecord(await readJson(path), path)
+    return info.schemaVersion === 1 ? orderedViewpoints(info.viewpoints) : []
+  } catch {
+    return []
+  }
+}
+
+function writeViewpoints(lib: Library, id: string, viewpoints: AssetViewpoint[]): Promise<void> {
+  return writeJsonAtomic(infoPath(lib, id), { schemaVersion: 1, viewpoints: orderedViewpoints(viewpoints) })
+}
+
+export async function setMotionViewpoints(lib: Library, id: string, viewpoints: AssetViewpoint[]): Promise<void> {
+  if (typeof id !== 'string' || !id || id.startsWith('.') || /[/\\\0]/.test(id)) throw new Error('동작을 찾을 수 없습니다.')
+  await locked(lib, 'motion', id, async () => {
+    if (!await exists(draftPath(lib, 'motion', id))) throw new Error('동작을 찾을 수 없습니다.')
+    await writeViewpoints(lib, id, viewpoints)
+  })
+}
 
 function finite(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${what}: 숫자가 아닙니다`)
@@ -281,6 +311,7 @@ export async function listMannequinLibrary(lib: Library, withRemoval = false): P
   const out: MannequinLibraryItem[] = []
   for (const kind of ['poses', 'motion'] as const) {
     for (const id of await ids(lib, kind)) {
+      const viewpoints = kind === 'motion' ? await motionViewpoints(lib, id) : []
       const owner = kind === 'motion' ? use?.owners.get(id) : undefined
       const startedBy = kind === 'motion' ? use?.started.get(id) : undefined
       const removal = withRemoval ? { removeWhy: removalReason(kind, id, use?.users ?? null), ...(owner && { owner }), ...(startedBy && { startedBy }) } : {}
@@ -288,12 +319,12 @@ export async function listMannequinLibrary(lib: Library, withRemoval = false): P
         const { document } = await readDraft(lib, kind, id)
         const version = (await libraryVersions(lib, kind, id)).at(-1) ?? null
         out.push({
-          ...removal, kind, id, name: document.name, template: document.template, templateVersion: document.templateVersion, templateName: bodyPlanName(document), version, problem: null,
+          ...removal, kind, id, viewpoints, name: document.name, template: document.template, templateVersion: document.templateVersion, templateName: bodyPlanName(document), version, problem: null,
           count: document.kind === 'poses' ? document.poses.length : document.cuts.length,
           totalMs: document.kind === 'motion' ? motionLength(document.cuts) : null
         })
       } catch (error) {
-        out.push({ ...removal, kind, id, name: id, template: null, templateVersion: null, templateName: null, version: null, problem: error instanceof Error ? error.message : String(error), count: 0, totalMs: null })
+        out.push({ ...removal, kind, id, viewpoints, name: id, template: null, templateVersion: null, templateName: null, version: null, problem: error instanceof Error ? error.message : String(error), count: 0, totalMs: null })
       }
     }
   }
@@ -316,15 +347,16 @@ export async function startBasicMotion(lib: Library, ref: BodyPlanRef, id: strin
   await selectedPlan(lib, ref)
   const basic = basicMotions(ref).find((m) => m.id === id)
   if (!basic) throw new Error('이 몸 틀의 기본 동작이 아닙니다.')
-  return addNamed(lib, basic.doc, basic.doc.name)
+  return addNamed(lib, basic.doc, basic.doc.name, basic.viewpoints)
 }
 
-export function startMotion(lib: Library, start: string | BodyPlanRef): Promise<string> {
+export function startMotion(lib: Library, start: string | BodyPlanRef, viewpoint?: AssetViewpoint): Promise<string> {
   return locked(lib, 'motion', '.new-motion', async () => {
     const source = typeof start === 'string'
       ? bodyMotionDefaults((await listBodyPlans(lib)).items).find((m) => m.id === start)
       : {
           id: `${start.template}-motion`,
+          viewpoints: viewpoint ? [viewpoint] : [],
           doc: {
             kind: 'motion' as const, name: `${await selectedPlan(lib, start)} 새 동작`, template: start.template, templateVersion: start.templateVersion,
             loop: false, travel: 0, hit: null, cuts: [{ id: 'a', label: '', ms: 100 }], keys: { a: { pose: {}, ease: 'step' as const } }
@@ -337,7 +369,11 @@ export function startMotion(lib: Library, start: string | BodyPlanRef): Promise<
     let n = 1
     while (used.has(`${source.id}-${n}`)) n++
     const id = `${source.id}-${n}`
-    await locked(lib, 'motion', id, () => newDoc(lib, 'motion', id, n === 1 ? source.doc : { ...source.doc, name: `${source.doc.name} ${n}` }))
+    const viewpoints = 'viewpoints' in source ? source.viewpoints : basicViewpoints(source)
+    await locked(lib, 'motion', id, async () => {
+      await newDoc(lib, 'motion', id, n === 1 ? source.doc : { ...source.doc, name: `${source.doc.name} ${n}` })
+      await writeViewpoints(lib, id, viewpoints)
+    })
     return id
   })
 }
@@ -481,7 +517,7 @@ async function libraryMotionNames(lib: Library, bodyId: string, except?: Readonl
  * `<template>-<n>`. With `confirm` it is confirmed as v1 at once (「이 캐릭터에 짓기」: the person never visits the
  * library); without, it is a draft to open in the key editor (「키 편집으로 열기」).
  */
-export function addLibraryMotion(lib: Library, base: string, document: MotionDoc, confirm: boolean, madeFor?: string): Promise<{ id: string; version: number | null }> {
+export function addLibraryMotion(lib: Library, base: string, document: MotionDoc, confirm: boolean, viewpoints: AssetViewpoint[], madeFor?: string): Promise<{ id: string; version: number | null }> {
   return locked(lib, 'motion', '.new-motion', async () => {
     if (!/^[a-z0-9-]+$/.test(base)) throw new Error(`동작 id로 쓸 수 없습니다: ${base}`)
     const used = new Set(await ids(lib, 'motion'))
@@ -494,6 +530,7 @@ export function addLibraryMotion(lib: Library, base: string, document: MotionDoc
     const doc = parseLibraryDoc({ ...document, name }, '새 동작')
     return locked(lib, 'motion', id, async () => {
       await newDoc(lib, 'motion', id, doc)
+      await writeViewpoints(lib, id, viewpoints)
       if (!confirm) return { id, version: null }
       await act(lib, 'motion', id, { type: 'confirm', hash: hashJson(doc) }, undefined, undefined, madeFor)
       return { id, version: 1 }
@@ -504,7 +541,7 @@ export function addLibraryMotion(lib: Library, base: string, document: MotionDoc
 /** A copy of a motion's current draft. A character's own marks on the cuts (디딤, 고친 컷) stay with the character. */
 export async function copyMotion(lib: Library, id: string, name?: string): Promise<string> {
   const doc = await draftMotion(lib, id)
-  return addNamed(lib, doc, name?.trim() || `${doc.name} 사본`)
+  return addNamed(lib, doc, name?.trim() || `${doc.name} 사본`, await motionViewpoints(lib, id))
 }
 
 /** A motion's current draft as a new one starts from it. */
@@ -512,13 +549,13 @@ export async function draftMotion(lib: Library, id: string): Promise<MotionDoc> 
   return versionDocument((await readDraft(lib, 'motion', id)).document) as MotionDoc
 }
 
-async function addNamed(lib: Library, doc: MotionDoc, wanted: string): Promise<string> {
+async function addNamed(lib: Library, doc: MotionDoc, wanted: string, viewpoints: AssetViewpoint[]): Promise<string> {
   // A character's own copy is listed apart, so its 「걷기」 does not number the person's.
   const use = await characterDirs(lib).then(motionUse).catch(() => null)
   const names = await libraryMotionNames(lib, doc.template, use?.owners)
   let name = wanted
   for (let n = 2; names.has(name.toLowerCase()); n++) name = `${wanted} ${n}`
-  return (await addLibraryMotion(lib, `${doc.template}-motion`, { ...doc, name }, false)).id
+  return (await addLibraryMotion(lib, `${doc.template}-motion`, { ...doc, name }, false, viewpoints)).id
 }
 
 /**

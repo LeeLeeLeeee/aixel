@@ -189,7 +189,7 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
   const draft = onPlanOf(chosen, fit)
   const onBody = !legacy && !sketch && !source && (input.preset === 'humanoid-roll' || draft.from?.template === 'humanoid-fall')
   const doc = onBody ? groundBody(fit, draft, {}) : draft
-  const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...doc, name }, false)
+  const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...doc, name }, false, [session.camera])
   look.copies.push({ name, id, motionRest: fit.motionRest, ...(legacy ? made?.frontWalk && { frontWalk: true, sideWalk: made.sideWalk } : newWalkLook(doc)),
     // The words of a motion from a library one only say which it was.
     request: legacy ? legacy.model ? made?.request ?? '' : legacy.request.description : input.request.trim(), origin: legacy ? `sheet:${legacyStage}` : poseOrigin(input), ...(input.sketch && { sketch: input.sketch }), ...(legacy && { legacyStage, redraws: [] }) })
@@ -250,7 +250,7 @@ async function createRewalk(asset: AssetHandle, name: string): Promise<string> {
   const walk = await oldWalk(asset, name)
   if (!walk) throw new Error('새 걷기로 다시 만들 수 없는 동작입니다.')
   if (walk.pending) return walk.pending.id
-  const { fit } = await poseContext(asset)
+  const { fit, camera } = await poseContext(asset)
   const template = templatesFor(fit).find(t => t.id === 'humanoid-walk')
   if (!template) throw new Error('이 몸에는 걷기 틀이 없습니다.')
   const picture = await walk.stage.hasDraft() ? await walk.stage.readDraft() : await walk.stage.latestVersion()
@@ -260,7 +260,7 @@ async function createRewalk(asset: AssetHandle, name: string): Promise<string> {
   if (doc.cuts.length === times.length) {
     doc.cuts.forEach((c, i) => { c.ms = Math.max(MS_LIMIT.min, Math.min(MS_LIMIT.max, times[i])) })
   }
-  const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...onPlanOf(doc, fit), name }, false)
+  const { id } = await addLibraryMotion(asset.lib, 'motion-pose', { ...onPlanOf(doc, fit), name }, false, [camera])
   const look = await lookOf(asset)
   look.copies.push({ name, id, motionRest: fit.motionRest, frontWalk: true, sideWalk: true, redraws: NEW_WALK_DIRECTIONS.filter(d => d !== 's'), request: walk.copy?.request ?? '',
     origin: poseOrigin({ type: 'create', name, request: '', template: template.id }), legacyStage: walk.stageId })

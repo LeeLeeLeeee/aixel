@@ -17,7 +17,7 @@ test('W56b 무기 각도: 동작 편집기에서 컷마다 고치고, 좌우 뒤
     const lib = await createLibrary(join(temp, 'lib'), 'W56b 시험')
     const attack = templateById('humanoid-attack')!
     const base = templateMotion(attack, defaultValues(attack), basisOf(previewFit({ template: 'humanoid', templateVersion: 1 }, { azimuth: 0, elevation: 0 })))
-    const { id } = await addLibraryMotion(lib, 'sword', { ...base, name: '검 내려 베기' }, false)
+    const { id } = await addLibraryMotion(lib, 'sword', { ...base, name: '검 내려 베기' }, false, [])
     const draft = async () => (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
 
     await writeTestSettings(join(temp, 'electron'))

@@ -56,11 +56,11 @@ test('동작 손잡이 끌기는 끈 값만 저장한다', async () => {
       keys: { c1: { pose: { 'root.y': 1.5 }, ease: 'linear' } },
       loop: false, rootYCells: true, travel: 0, hit: null
     }
-    const { id: cellsId } = await addLibraryMotion(lib, 'cells', motion, false)
-    const { id: noHeightId } = await addLibraryMotion(lib, 'no-height', { ...motion, name: '높이 없는 동작', keys: { c1: { pose: {}, ease: 'linear' } } }, false)
+    const { id: cellsId } = await addLibraryMotion(lib, 'cells', motion, false, [])
+    const { id: noHeightId } = await addLibraryMotion(lib, 'no-height', { ...motion, name: '높이 없는 동작', keys: { c1: { pose: {}, ease: 'linear' } } }, false, [])
     const swim = bodyMotionDefaults([{ id: 'fish', label: 'fish', version: 1, builtIn: true, problem: null, from: null, parts: 0, confirmed: { label: 'fish', parts: 0 }, broken: [] }])
       .find((entry) => entry.doc.template === 'fish' && entry.doc.name === '헤엄')!.doc
-    const { id: swimId } = await addLibraryMotion(lib, 'swim', { ...swim, name: '물결 동작' }, false)
+    const { id: swimId } = await addLibraryMotion(lib, 'swim', { ...swim, name: '물결 동작' }, false, [])
 
     await writeTestSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
@@ -143,7 +143,7 @@ test('동작 고리의 Esc는 끌기를 취소하고, 끌기를 마친 뒤에는
       keys: { c1: { pose: { [angleKey]: -22.5 }, ease: 'linear' } },
       loop: false, travel: 0, hit: null
     }
-    const { id } = await addLibraryMotion(lib, 'ring', motion, false)
+    const { id } = await addLibraryMotion(lib, 'ring', motion, false, [])
     const savedAngle = async () => ((await openLibraryDoc(lib, 'motion', id)).document as MotionDoc).keys.c1.pose[angleKey]
     await writeTestSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
@@ -215,7 +215,7 @@ test('동작 각도 입력은 해당 컷에서만 저장되고, 범위 밖 입�
       keys: { c1: { pose: {}, ease: 'step' }, c2: { pose: {}, ease: 'step' } },
       loop: false, travel: 0, hit: null
     }
-    const { id } = await addLibraryMotion(lib, 'angles', motion, false)
+    const { id } = await addLibraryMotion(lib, 'angles', motion, false, [])
     const savedAngle = async (cut: string) => ((await openLibraryDoc(lib, 'motion', id)).document as MotionDoc).keys[cut].pose[angleKey] ?? 0
     await writeTestSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
@@ -281,7 +281,7 @@ test('끝 끌기를 한 번에 되돌리고 몸을 옮겨도 이 컷의 발 위�
       keys: { c1: { pose: initial, ease: 'linear' } },
       loop: false, travel: 0, hit: null
     }
-    const { id } = await addLibraryMotion(lib, 'reach', motion, false)
+    const { id } = await addLibraryMotion(lib, 'reach', motion, false, [])
     const read = async () => (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
     const saved = async () => (await read()).keys.c1.pose
     const fit = previewFit(motion, { azimuth: 270, elevation: 0 })
@@ -388,7 +388,7 @@ test('무릎을 굽힌 자세에서 두 발을 고정해 몸을 내리고 놓자
       cuts: [{ id: 'c1', label: '1', ms: 100 }], keys: { c1: { pose: standing, ease: 'step' } },
       loop: false, travel: 0, hit: null
     }
-    const { id } = await addLibraryMotion(lib, 'crouch', motion, false)
+    const { id } = await addLibraryMotion(lib, 'crouch', motion, false, [])
     const saved = async () => (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
     const fit = previewFit(motion, { azimuth: 270, elevation: 0 })
     const initial = posedModel(fit, standing)
@@ -461,7 +461,7 @@ test('사람형·네발·물고기·사슬 없는 몸의 끝을 끌어 동작에
         cuts: [{ id: 'c1', label: '', ms: 100 }], keys: { c1: { pose: shape.initial, ease: 'step' } },
         loop: false, travel: 0, hit: null
       }
-      const { id } = await addLibraryMotion(lib, shape.template, motion, false)
+      const { id } = await addLibraryMotion(lib, shape.template, motion, false, [])
       return { ...shape, id, motion }
     }))
     await writeTestSettings(join(temp, 'electron'))

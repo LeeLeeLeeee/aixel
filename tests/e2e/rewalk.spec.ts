@@ -54,7 +54,7 @@ test('W117 · 라이브러리에서 만든 걷기: 메뉴에서 다시 만들고
     const template = templateById('humanoid-walk')!
     const doc = templateMotion(template, defaultValues(template), basisOf(fit))
     doc.keys.c2.pose['arm_l_up.raise'] = 40
-    const saved = await addLibraryMotion(fixture.library, 'humanoid-walk', { ...doc, name: '걷기' }, true)
+    const saved = await addLibraryMotion(fixture.library, 'humanoid-walk', { ...doc, name: '걷기' }, true, [])
     await createModelMotion(target, { name: '걷기', motionId: saved.id, version: saved.version! }, options)
     const old = await readMotion(await stage())
     await open(async page => {

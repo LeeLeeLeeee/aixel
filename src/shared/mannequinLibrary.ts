@@ -1,6 +1,6 @@
 import type { BodyPlanRef } from './bodyPlan'
 import type { BodyGameSize } from './bodySize'
-import type { MannequinFit, MannequinTemplateId } from './mannequin'
+import type { AssetViewpoint, MannequinFit, MannequinTemplateId } from './mannequin'
 import type { MannequinLibraryDoc } from './mannequinMotion'
 import type { BodyPlanStructureEdit } from './bodyPlanEdit'
 
@@ -10,6 +10,8 @@ export type MannequinDocKind = 'poses' | 'motion'
 /** One row of the library's 「자세와 동작」 card. */
 export interface MannequinLibraryItem {
   kind: MannequinDocKind
+  /** 빈 배열은 시점 안 정함. 자세 모음도 빈 배열이다. */
+  viewpoints: AssetViewpoint[]
   id: string
   name: string
   template: MannequinTemplateId | null
@@ -203,7 +205,8 @@ type Reply<T> = { ok: true; value: T } | { ok: false; error: string }
 
 export interface AixelMannequinLibraryApi {
   list(root: string, withRemoval?: boolean): Promise<Reply<MannequinLibraryItem[]>>
-  startMotion(root: string, start: string | BodyPlanRef): Promise<Reply<string>>
+  startMotion(root: string, start: string | BodyPlanRef, viewpoint?: AssetViewpoint): Promise<Reply<string>>
+  setViewpoints(root: string, id: string, viewpoints: AssetViewpoint[]): Promise<Reply<void>>
   startPoseSet(root: string, plan: MannequinTemplateId | BodyPlanRef): Promise<Reply<string>>
   /** One of the plan's `basicMotions` as a new motion. */
   startBasic(root: string, plan: BodyPlanRef, id: string): Promise<Reply<string>>
@@ -227,6 +230,7 @@ export interface AixelMannequinLibraryApi {
 export const MANNEQUIN_LIBRARY_IPC = {
   list: 'mannequin-library:list',
   startMotion: 'mannequin-library:start-motion',
+  setViewpoints: 'mannequin-library:set-viewpoints',
   startPoseSet: 'mannequin-library:start-poses',
   startBasic: 'mannequin-library:start-basic',
   copyMotion: 'mannequin-library:copy-motion',
