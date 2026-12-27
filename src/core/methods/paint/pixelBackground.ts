@@ -46,7 +46,7 @@ async function backgroundJob(ctx: Direct, design?: Uint8Array) {
   const base = blankImage(width, height)
   const job: StillJob = {
     base, design, palette: profile?.palette ?? null, zoom: stillZoom(base), repeat: true,
-    stills: [{ id: 'background', name: '배경', floats: true, limit: { left: 0, top: 0, right: width - 1, bottom: height - 1 }, check: seamProblem }]
+    stills: [{ id: 'background', name: '배경', floats: true, limit: { left: 0, top: 0, right: width - 1, bottom: height - 1 }, check: (image) => seamProblem(image) }]
   }
   return { job, profile, request }
 }

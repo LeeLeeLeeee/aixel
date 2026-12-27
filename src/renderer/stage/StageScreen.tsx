@@ -524,7 +524,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id))
     .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
   // M12e: agy draws new pictures only: 01 시안 (with 둘 다). 07 방향, 06 상태, 06 자세 and 04 프레임 are painted on the grid (W166, W174, W175).
-  const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign && kind !== 'material' ? 'pair'
+  const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign && !nativeTileset && kind !== 'material' && kind !== 'wall' && kind !== 'door' ? 'pair'
     : 'none', lastChoice)
   const backdrop = useCanvasBackground()
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
@@ -1153,7 +1153,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   </> : null
   const editLabel = traits.mannequin ? '모형 맞추기' : scene && traits.sceneModel ? '3D 모델 편집' : '직접 고치기'
   // Another game has its own copy, so the picked game decides whether this version went out.
-  const sendGame = useSendGame(root, assetId, graph.kind === 'door')
+  const sendGame = useSendGame(root, assetId, graph.kind === 'door' || graph.kind === 'item')
   const otherGame = copiedPerGame(graph.kind) && sendGame.others && sendGame.gameId !== sendGame.own ? sendGame.gameId : null
   const sentHere = (version: number | null | undefined): boolean => otherGame ? !!game?.sentTo?.includes(otherGame) : !!version
   const tileFinish = kind === 'tileset' && (stage.def.id === TILESET_FINISH_STAGE || stage.def.id === MATERIAL_FINISH_STAGE)
