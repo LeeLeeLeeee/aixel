@@ -9,6 +9,7 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { StageStore } from '../../src/core/stage'
 import { acceptPixelStage, appendDesignCandidates, confirmStage, createCharacter, openStage, pickCandidate, prepareStageRun } from '../../src/core/stages'
 import { cleanupRecommendations, cleanupReviewStart, judgeCleanup } from '../../src/core/stages/cleanupReview'
+import { versionRef } from '../../src/core/stages/state'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
 import { stagesBridge } from '../../src/main/runner/service'
@@ -56,18 +57,58 @@ async function setup(dots = 1, prepareDocument?: (asset: AssetHandle, document: 
   const fake = (mode = 'ok') => vi.stubEnv('FAKE_PLAN', JSON.stringify({ expectedModel: 'fake-review', expectedEffort: 'medium', cleanup: { mode, callsFile } }))
   fake()
   const mcpUrl = vi.fn(async () => { throw new Error('정리에는 MCP가 없어야 합니다.') })
-  const makeRunner = () => {
-    const runner = createRunner({
-      bridge: stagesBridge(async () => ({ pythonPath }), () => {}), keys: new KeyRing(), mcpUrl,
-      stopGraceMs: 20, toolPaths: { codex: resolve('tests/fixtures/fake-cli.mjs') }
-    })
-    runners.push(runner)
-    return runner
-  }
   const calls = async () => (await readFile(callsFile, 'utf8')).trim().split('\n').filter(Boolean)
     .map((row) => JSON.parse(row) as { ids: string[]; images: string[] })
   const work = (runId: string) => join(libraryPaths.asset(clean.root, clean.assetId), 'runs', runId, 'work')
-  return { asset, clean, pixel, fake, makeRunner, calls, mcpUrl, work }
+  return { asset, clean, pixel, fake, makeRunner: () => makeRunner(mcpUrl), calls, mcpUrl, work }
+}
+
+function makeRunner(mcpUrl: () => Promise<string>) {
+  const runner = createRunner({
+    bridge: stagesBridge(async () => ({ pythonPath }), () => {}), keys: new KeyRing(), mcpUrl,
+    stopGraceMs: 20, toolPaths: { codex: resolve('tests/fixtures/fake-cli.mjs') }
+  })
+  runners.push(runner)
+  return runner
+}
+
+for (const range of ['full', 'face'] as const) {
+  it(`격자에 바로 그린 캐릭터(${range})는 정리에서 검사만 하고 같은 그림으로 확정한다`, async () => {
+    const { root } = await tempLibrary()
+    const composition = range === 'full' ? { range, face: 'visible' } as const : { range, face: 'visible', view: 'front' } as const
+    const { asset } = await createCharacter(root, { name: '별', request: '별', gameId: null, composition })
+    const image = blankImage(48, 48)
+    for (let y = 19; y < 42; y++) for (let x = 14; x < 34; x++) setPixel(image, x, y, RED)
+    setPixel(image, 3, 3, RED)
+    const blob = await asset.blobs.put(encodePng(image), 'png')
+    const picture = { ...blob, ext: 'png' as const, width: 48, height: 48, name: '별' }
+    const document = pixelDocument(48, 48, [RED], blob)
+    const design = new StageStore<PixelDocument>(asset, DESIGN)
+    if (!await design.hasDraft()) await design.createDraft(document, 'human')
+    const pin = versionRef(asset, await design.commitVersion('human', undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+      runId: 'grid', settingsHash: '', targetSize: { kind: 'character', width: 48, height: 48 },
+      sourceKind: 'design', source: picture, result: picture, palette: [RED], drawn: true
+    }))
+    const pixel = new StageStore<PixelDocument>(asset, PIXEL)
+    await pixel.createDraft(document, 'human', { inputs: [pin], startedFrom: pin })
+    const original = await pixel.commitVersion('human')
+    const clean = { root, assetId: asset.meta.assetId, stageId: CLEAN }
+    const runner = makeRunner(async () => { throw new Error('검사에 MCP가 필요하지 않습니다.') })
+    const runId = await start(runner, clean)
+    const { result, review } = await pending(runner, runId)
+    expect(review.plan.candidates).toEqual([])
+    expect(await accept(runner, runId, result)).toMatchObject({ ok: true })
+    const view = await openStage(clean)
+    expect(view.checks?.checks.length).toBeGreaterThan(0)
+    expect(view.checks?.documentHash).toBe(original.documentHash)
+    const confirmed = await confirmStage(clean, draftHash(view))
+    expect(confirmed.versions[0].documentHash).toBe(original.documentHash)
+
+    const redo = await start(runner, clean, {
+      kind: 'redo', redo: { kind: 'painted', reason: '고른 점을 확인합니다.', cells: [{ x: 3, y: 3 }] }
+    }, draftHash(confirmed))
+    expect((await pending(runner, redo)).review.plan.candidates.map(c => c.cells)).toEqual(['3,3,1'])
+  })
 }
 
 async function start(runner: Runner, target: RunStartRequest['target'], task: RunTask = { kind: 'stage' }, seenDraftHash: string | null = null) {

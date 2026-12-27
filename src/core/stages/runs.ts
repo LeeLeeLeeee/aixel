@@ -1308,7 +1308,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     }),
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit ?? characterPictureFit(ctx),
     skip,
-    cleanupReview: cleanupReview || undefined,
+    cleanupReview: cleanupReview && !check ? true : undefined,
     ...(tile && { kindSpec: tileStageSpec(tile.settings, await acceptedEdge(ctx.asset)), requiredColors }),
     ...(tile?.settings.kind === 'tileset' && { tileContactsPrepared: fromDesign || baseDocument.tileContactsPrepared === true })
   }
@@ -1317,7 +1317,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const cleanedCellsPath = join(runDir, 'cleaned-cells.json')
   if (ctx.id === CLEAN) await rm(cleanedCellsPath, { force: true })
   if (tile?.settings.kind === 'material' && fromDesign) await rm(swatchPath, { force: true })
-  await runPixelScript(prepared, python, runDir, cleanupReview ? {
+  await runPixelScript(prepared, python, runDir, inputSpec.cleanupReview ? {
     ...options,
     progress: (_line, done, total) => options.progress?.(done === 1 ? '정리 후보를 찾았습니다' : '정리 후보를 찾는 중', done, total)
   } : options)
@@ -1326,6 +1326,18 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
       inputPngHash: sha256(source), inputSpecHash: hashJson(inputSpec), documentHash: documentHash(baseDocument),
       inputs: prepared.inputs, from: redo?.kind === 'painted' || redo?.kind === 'reason' ? 'draft' : 'pinned',
       marked: inputSpec.cells, dither: ditherCells, settings: { outline: inputSpec.outline, skip }
+    }
+    if (check) {
+      // W174: Python only checks a drawn grid. Both acceptance paths need a pinned review with no edits.
+      const { checks, proposals, skipped } = await readPixelReport(runDir)
+      const { width, height, palette } = baseDocument
+      const plan: CleanupPlan = {
+        schemaVersion: 1, width, height, palette, protected: '', manualGaps: '', outline: null, candidates: [],
+        source: { ...sourcePin, reference: await cleanupReference(prepared) }
+      }
+      await assertStageInputs(prepared)
+      await writeJsonAtomic(join(runDir, 'cleanup-plan.json'), plan)
+      return { document: baseDocument, checks, proposals, skipped, cleanupReview: cleanupReviewStart(plan) }
     }
     try {
       return await startCleanupReview(prepared, runDir, python, source, sourcePin, options)
