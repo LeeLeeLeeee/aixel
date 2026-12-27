@@ -1119,6 +1119,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           create: (entry) => createOne(entry, coverMaterialSettings(materialFirst), {
             tileSize: materialFirst.tileSize, view: materialFirst.view, layout: materialFirst.layout, ...(materialFirst.motion && { motion: materialFirst.motion }),
             ...(join ? { journey: 'join-materials' as const, join } : aiTileset ? { journey: 'ai-tile' as const } : {}),
+            ...(typeof join?.other === 'string' && { designCount: count }),
             ...(aiTileset && { scene }), name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
             ...(chosen?.profileVersion === undefined ? {} : { profileVersion: chosen.profileVersion }),
             ...(palette.ref === undefined ? {} : { palette: palette.ref })

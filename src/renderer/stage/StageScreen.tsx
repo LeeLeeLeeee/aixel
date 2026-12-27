@@ -499,7 +499,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
 
   // M20 16: a stage the app's script runs (픽셀, 정리) changes nothing on a reason alone, so 다시 요청 starts at 처음부터 다시.
   const baseKind: RedoForm['kind'] = stage.def.runner === 'script' ? 'restart' : 'reason'
-  const [typedForm, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : { ...EMPTY_FORM, kind: baseKind })
+  const initialCount = stage.def.candidates && !stage.design?.candidates.length && !stage.versions.length
+    ? stage.coverPlan?.designCount ?? EMPTY_FORM.count : EMPTY_FORM.count
+  const [typedForm, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : { ...EMPTY_FORM, kind: baseKind, count: initialCount })
   // W160: 06 상태 always works on one state: the one picked here, else the one shown last, else the first.
   const propStates = stage.kindPanel?.propStates
   const stateCells = stage.def.id === PROP_STATES_STAGE ? propStates?.cells.filter(({ frameId }) => frameId) ?? [] : []
@@ -1095,7 +1097,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     p.onStage(MANNEQUIN_STAGE, `모형 맞춤${overlap ? ` · ${overlap.text}` : ''}`)
   }
   const [areaReview, setAreaReview] = useState<{ revision: number; draftHash: string; total: number; noticed: AreaPictures[] } | null>(null)
-  const materialPlan = !p.classic && kind === 'material' && stage.coverPlan?.journey === 'ai-tile' && !stage.versions.length ? stage.coverPlan : null
+  const materialPlan = !p.classic && kind === 'material' && stage.coverPlan?.journey && !stage.versions.length ? stage.coverPlan : null
   const openCover = async (plan: NonNullable<StageView['coverPlan']>) => {
     const made = await makeCover(root, assetId, plan, !stage.coverPlan)
     if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: made.stageId, note: made.note })
@@ -1108,6 +1110,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     return () => { onScreen.current = false }
   }, [])
   const toTiles = materialPlan && p.continuingMaterial && stage.def.id === MATERIAL_FINISH_STAGE && p.onOpenAsset
+    ? materialPlan.journey === 'ai-tile' ? 'AI 타일로' : typeof materialPlan.join?.other === 'string' ? '다음 재질로' : '두 재질 합치기'
+    : null
   const confirmWithAreas = async (accepted: typeof areaReview): Promise<void> => {
     if (!stage.draft || p.busy) return
     p.setBusy(true)
@@ -2319,7 +2323,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
     else if (stage.gridRedraw && stage.design?.pickedId) command = { id: 'grid-redraw', label: stage.gridRedraw.label,
       disabledWhy: p.busy ? '처리하는 중' : pickedWorker.why, run: redrawOnGrid }
-    else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: toTiles ? '1판 확정 · AI 타일로' : confirmLabel(stage, next), run: () => void confirm(),
+    else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: toTiles ? `1판 확정 · ${toTiles}` : confirmLabel(stage, next), run: () => void confirm(),
       disabledWhy: p.busy ? '처리하는 중' : stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
     else if (coverPlan && stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed' && p.onOpenAsset) command = {
       id: 'make-cover', label: coverPlan.journey === 'ai-tile' ? 'AI 타일 만들기' : coverPlan.journey === 'join-materials' ? (typeof coverPlan.join?.other === 'string' ? '다음 재질 만들기' : '두 재질 합치기') : '덮개 타일셋 만들기', disabledWhy: p.busy ? '처리하는 중' : null,
