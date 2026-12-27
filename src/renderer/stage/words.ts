@@ -561,6 +561,10 @@ export function sheetCell(sheet: FrameSheet | null | undefined, frameId: string 
   return { x: cell.x + i % sheet.columns * sheet.width, y: cell.y + Math.floor(i / sheet.columns) * sheet.height }
 }
 
+export function upstreamCellCount(change: UpstreamChange): string {
+  return (change.frameDiff?.changedCells ?? change.changedCells.length).toLocaleString()
+}
+
 /**
  * 흠 24: what moved in the input besides cells, so a new version that changed only times does not read as no change:
  * 「프레임 시간 바뀜(컷 3: 120→110ms)」, 「컷 수 바뀜(5→6장)」; as a thing (`noun`), 「바뀐 프레임 시간(컷 3: 120→110ms)」.

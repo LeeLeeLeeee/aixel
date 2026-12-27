@@ -224,6 +224,43 @@ describe('M6a 종류 단계', () => {
     expect(changed.kindPanel?.firstRun).toBe(false)
   })
 
+  it('이펙트 마무리는 뒤 컷과 추가·삭제한 컷을 순서대로 비교하고 컷 크기가 다르면 크기만 알린다', async () => {
+    const { asset, target } = await make(effect)
+    const frames = new StageStore<PixelDocument>(asset, '04-frames')
+    const image = blankImage(2, 1)
+    setPixel(image, 0, 0, RED)
+    setPixel(image, 1, 0, RED)
+    const ref = await asset.blobs.put(encodePng(image), 'png')
+    const cuts = (count: number, width = 48) => {
+      const doc = pixelDocument(width, 40, [DARK, RED])
+      doc.frames = Array.from({ length: count }, (_, i) => ({ id: `f${i + 1}`, durationMs: 80 }))
+      const layer = doc.layers[0]
+      if (layer.kind !== 'pixel') throw new Error('픽셀 레이어가 필요합니다.')
+      for (const { id } of doc.frames) layer.cels[id] = { image: ref, x: 1, y: 3, z: 0 }
+      return doc
+    }
+    await frames.createDraft(cuts(6), 'human', { inputs: [], startedFrom: null })
+    await frames.commitVersion('human')
+    const finish = target('05-effect')
+    await openStage(finish)
+    const compare = async (doc: PixelDocument) => {
+      const draft = await frames.readDraft()
+      await frames.replaceDraft(doc, 'human', draft.origin!, draft)
+      await frames.commitVersion('human')
+      return (await openStage(finish)).upstream[0]
+    }
+    const edited = cuts(6)
+    const layer = edited.layers[0]
+    if (layer.kind !== 'pixel') throw new Error('픽셀 레이어가 필요합니다.')
+    for (const id of ['f4', 'f6']) layer.cels[id].x++
+    expect(await compare(edited)).toMatchObject({ frameDiff: { cuts: [4, 6], changedCells: 4, sheet: { columns: 3 } } })
+    expect(await compare(cuts(4))).toMatchObject({ frameDiff: { cuts: [5, 6], changedCells: 4, sheet: { columns: 2 } } })
+    expect(await compare(cuts(7))).toMatchObject({ frameDiff: { cuts: [7], changedCells: 2 } })
+    const resized = await compare(cuts(6, 24))
+    expect(resized).toMatchObject({ changedCells: [], resized: { from: { width: 48, height: 40 }, to: { width: 24, height: 40 } } })
+    expect(resized.frameDiff).toBeUndefined()
+  })
+
   it('흠 14: 새 04에서 다시 시작한 05는 맞는 마무리 값을 이어받고, 맞지 않으면 실행 전으로 막습니다', async () => {
     const { asset, target } = await make(effect)
     const frames = new StageStore<PixelDocument>(asset, '04-frames')

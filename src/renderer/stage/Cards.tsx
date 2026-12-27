@@ -9,7 +9,7 @@ import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
 import { CLEANUP_RULE_LABELS, isDepthRun, type CleanRule, type CleanupFocus, type cleanupGroups } from './stageModel'
-import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, generationMessage, josa, marksPoints, pickedDots, poseCuts, queueWaitText, ro, runFailureDetail, takesCuts, type RedoForm, type RedoKind } from './words'
+import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, generationMessage, josa, marksPoints, pickedDots, poseCuts, queueWaitText, ro, runFailureDetail, takesCuts, upstreamCellCount, type RedoForm, type RedoKind } from './words'
 import { groupCuts, type CutRow } from './cutChecks'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -582,7 +582,7 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose, modelB
   // M10c: a new 모형 version changes values (body, pose, view), not cells; 다시 시작 fills the joints from it again.
   const model = change.stageId === MANNEQUIN_STAGE
   const skipped = model ? '새 체형·자세·방향 제외'
-    : change.resized ? '새 그림 제외' : `바뀐 픽셀 ${change.changedCells.length}개 제외`
+    : change.resized ? '새 그림 제외' : `바뀐 픽셀 ${upstreamCellCount(change)}개 제외`
   return (
     <section className="card">
       <h3>앞 판 바뀜</h3>
