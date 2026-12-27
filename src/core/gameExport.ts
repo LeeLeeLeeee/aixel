@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { copiedPerGame } from '../shared/kinds'
+import { canTargetWithoutProfile, copiedPerGame } from '../shared/kinds'
 import type { AssetHandle } from './asset'
 import { exists, readJson } from './fsx'
 import { libraryPaths, type Library } from './library'
@@ -46,7 +46,7 @@ export async function publishedDir(lib: Library, assetId: string, kind: string, 
 export async function exportTargetId(asset: AssetHandle, selected?: string | null): Promise<string | null> {
   if (copiedPerGame(asset.meta.kind)) {
     const made = asset.meta.profile?.gameId
-    const canChooseTarget = made || asset.meta.kind === 'door' || asset.meta.kind === 'effect' || asset.meta.kind === 'wall'
+    const canChooseTarget = made || canTargetWithoutProfile(asset.meta.kind)
     return canChooseTarget && selected != null && selected !== made ? checkedGameId(selected) : null
   }
   if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel') return null

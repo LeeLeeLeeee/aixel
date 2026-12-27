@@ -104,8 +104,13 @@ export function ItemComparison({ root, assetId, item, change, picture, current, 
   const ratio = (n: number) => Math.round(n * 100 / scene.snapshot.height) + '%'
   const bigger = current && item.size > current
   const suggested = ITEM_SIZES.find(n => n >= Math.ceil(long * Math.SQRT2))
-  const draw = (pic: typeof image, scale: number, x: number, bottom: number) => pic && <image className={scale === 1 ? 'new-pixels' : undefined} href={pic.src}
-    x={Math.round(x - pic.width * scale / 2)} y={Math.round(bottom - pic.bottom * scale)} width={pic.width * scale} height={pic.height * scale} />
+  const compare = current && item.size !== current ? next : null
+  const scale = compare && !selectedVersion ? (item.size - 2) / compare.long : 1
+  // 게임은 캔버스의 하단 중앙을 바닥에 놓는다. 예상 그림은 새 캔버스 가운데에 맞춘다.
+  const gap = image ? image.height - image.bottom : 0
+  const nextGap = !compare ? 0 : selectedVersion ? compare.height - compare.bottom : Math.round((item.size - compare.tall * scale) / 2)
+  const draw = (pic: NonNullable<typeof image>, scale: number, x: number, top: number) => <image className={scale === 1 ? 'new-pixels' : undefined} href={pic.src}
+    x={Math.round(x - pic.width * scale / 2)} y={top} width={pic.width * scale} height={pic.height * scale} />
   return <div className="item-compare">
     <div className="item-options">
       {picker}
@@ -125,8 +130,9 @@ export function ItemComparison({ root, assetId, item, change, picture, current, 
         <SceneBackdrop scene={scene} W={width} foot={foot} px={1} />
         {slot ? <rect x={center - 16} y={y - 16} width="32" height="32" rx="2" fill="#181818" stroke="#e8cab0" />
           : <image className="new-pixels" {...hero.image} />}
-        {draw(image, 1, center, slot ? y + tall / 2 : y)}
-        {!slot && current && item.size !== current && next && <g opacity=".55">{draw(next, selectedVersion ? 1 : (item.size - 2) / next.long, center + current / 2 + item.size / 2 + 4, y)}</g>}
+        {image && draw(image, 1, center, slot ? Math.round(y + tall / 2 - image.bottom) : foot - image.height)}
+        {!slot && current && compare && <g opacity=".55">{draw(compare, scale, center + current / 2 + item.size / 2 + 4,
+          selectedVersion ? foot - compare.height : foot - nextGap - compare.bottom * scale)}</g>}
       </svg>
       <div className="item-sizes">{ITEM_SIZES.map(n => {
         const version = versions.get(n)
@@ -141,6 +147,8 @@ export function ItemComparison({ root, assetId, item, change, picture, current, 
     <div className="item-options">
       <span>{why ?? (slot ? '가방 칸 예시 · 32×32px' : heroLabel(scene))}</span>
       {tall > 0 && <strong>현재 그림 높이 {tall}px · 키의 {ratio(tall)}</strong>}
+      {place === '바닥' && gap > 0 && <span>{current}px · 바닥에서 {gap}칸 뜸</span>}
+      {place === '바닥' && nextGap > 0 && <span>{item.size}px{!selectedVersion && ' 예상'} · 바닥에서 {nextGap}칸 뜸</span>}
       {current && item.madeFor && suggested && suggested > item.size && <button type="button" className="ws-btn" disabled={disabled}
         onClick={() => change({ ...item, size: suggested })}>회전 여백 확보 · {suggested}px</button>}
       {apply && <button className="ws-btn" type="button" disabled={disabled} onClick={() => void apply()}>

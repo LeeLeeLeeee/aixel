@@ -89,7 +89,7 @@ import { coverPlanOf, makeCover } from '../library/coverFirst'
 import { TileCard } from './TileCard'
 import { defaultPaintRun, PaintScriptCard } from './PaintScriptCard'
 import { AssetInputsCard } from './AssetInputsCard'
-import { copiedPerGame, EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, itemAnimationStage, ITEM_FINISH_STAGE, KIND_CARDS, KIND_JUDGED_STAGES, PROP_ANIMATION_STAGE, PROP_FINISH_STAGE, PROP_STATES_STAGE, type PropState } from '../../shared/kinds'
+import { canTargetWithoutProfile, copiedPerGame, EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, itemAnimationStage, ITEM_FINISH_STAGE, KIND_CARDS, KIND_JUDGED_STAGES, PROP_ANIMATION_STAGE, PROP_FINISH_STAGE, PROP_STATES_STAGE, type PropState } from '../../shared/kinds'
 import { propFinishChanges } from '../../shared/propFinish'
 import { PropFromItemDialog } from './kinds/PropFromItemDialog'
 import { StateChip } from './StateChip'
@@ -1153,7 +1153,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   </> : null
   const editLabel = traits.mannequin ? '모형 맞추기' : scene && traits.sceneModel ? '3D 모델 편집' : '직접 고치기'
   // Another game has its own copy, so the picked game decides whether this version went out.
-  const sendGame = useSendGame(root, assetId, graph.kind === 'door' || graph.kind === 'item')
+  const sendGame = useSendGame(root, assetId, canTargetWithoutProfile(graph.kind))
   const otherGame = copiedPerGame(graph.kind) && sendGame.others && sendGame.gameId !== sendGame.own ? sendGame.gameId : null
   const sentHere = (version: number | null | undefined): boolean => otherGame ? !!game?.sentTo?.includes(otherGame) : !!version
   const tileFinish = kind === 'tileset' && (stage.def.id === TILESET_FINISH_STAGE || stage.def.id === MATERIAL_FINISH_STAGE)

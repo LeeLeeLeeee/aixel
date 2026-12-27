@@ -38,8 +38,8 @@ async function confirm(asset: AssetHandle, stageId: string, doc: PixelDocument):
   return asset.meta.assetId
 }
 
-async function item(lib: Library): Promise<string> {
-  const { asset } = await createKindAsset({ root: lib.root, name: '지팡이', request: '지팡이', gameId: 'first',
+async function item(lib: Library, gameId: string | null = 'first'): Promise<string> {
+  const { asset } = await createKindAsset({ root: lib.root, name: '지팡이', request: '지팡이', gameId,
     settings: { kind: 'item', item: { size: 16, held: true, madeFor: null } } })
   const image = blankImage(16, 16)
   for (let i = 2; i < 14; i++) { setPixel(image, i, 8, '#c0602e'); setPixel(image, i, 9, '#602ec0') }
@@ -62,6 +62,21 @@ async function tileset(lib: Library): Promise<string> {
 }
 
 const bundle = async (lib: Library, id: string, gameId?: string) => JSON.parse(await readFile(join(gameExportDir(lib.root, id, gameId), 'export.json'), 'utf8')) as ExportJson
+
+it.each([null, 'second'])('프로필 없는 아이템을 %s부터 보내도 기본 폴더와 게임의 보냄 기록이 섞이지 않는다', async (first) => {
+  const lib = await twoGames('side')
+  const id = await item(lib, null)
+  const next = first ? null : 'second'
+  const send = (exportGameId: string | null) => sendToGame(lib, id, 1, { ...options, exportGameId })
+  await send(first)
+  const saved = await bundle(lib, id, first ?? undefined)
+  await send(next)
+  expect(await bundle(lib, id, first ?? undefined)).toEqual(saved)
+  expect((await bundle(lib, id)).targetProfile).toBeUndefined()
+  expect((await bundle(lib, id, 'second')).targetProfile).toEqual({ gameId: 'second', version: 3 })
+  expect((await assetGameState(lib, id)).sentTo).toEqual(['second'])
+  for (const game of [first, next]) await expect(send(game)).rejects.toThrow('이미 게임에 보냈습니다')
+})
 
 it.each([['아이템', 'side', item], ['타일셋', 'quarter', tileset]] as const)('%s을 다른 게임에 보내고 그 게임에서 설치한다', async (_, camera, make) => {
   const lib = await twoGames(camera)

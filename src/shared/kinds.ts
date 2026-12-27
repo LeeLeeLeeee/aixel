@@ -23,12 +23,11 @@ import type { EffectLayeredRequest, LayeredRequest, LayeredStageView } from './l
 /** Same ids as core `ASSET_KINDS` (src/core/asset.ts). `src/core/kinds/registry.ts` checks that the two lists match. */
 export type KindId = 'character' | 'item' | 'prop' | 'material' | 'tileset' | 'wall' | 'door' | 'effect' | 'background' | 'ui'
 
-/**
- * The kinds that can also go to a game other than the one they were made for, as that game's own bundle. A character
- * has its own rules for this. A door set goes out cell by cell and an effect can be part of a set, so they stay with one game.
- */
-const COPY_PER_GAME: readonly string[] = ['prop', 'item', 'material', 'tileset', 'wall', 'background', 'door', 'effect', 'ui']
+// A character has its own rules. A wall can also follow an unprofiled door to its receiving game.
+const WITHOUT_PROFILE: readonly string[] = ['item', 'door', 'effect', 'wall']
+const COPY_PER_GAME: readonly string[] = [...WITHOUT_PROFILE, 'prop', 'material', 'tileset', 'background', 'ui']
 export const copiedPerGame = (kind: string): boolean => COPY_PER_GAME.includes(kind)
+export const canTargetWithoutProfile = (kind: string): boolean => WITHOUT_PROFILE.includes(kind)
 
 /** The kinds M6a makes besides characters. */
 export type M6aKind = 'item' | 'prop' | 'effect'

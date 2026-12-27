@@ -152,7 +152,7 @@ export function TilesetStage({ value, onChange, sel, onSel, busy, game, profiles
   }
   const empty = isEmpty(value), target: Side = (sel === 'lower' || (sel !== 'upper' && !!value.upperAsset)) ? 'lower' : 'upper'
   return <DirectStage name="tileset" label="타일셋 미리 보기" scene={scene} value={value} sel={sel} busy={busy} onChange={onChange} onSel={onSel}>
-    <p className="hint">재질 그림을 고르거나 만들 재질을 설명하세요.</p>
+    <p className="hint new-tileset-hint">재질 그림을 고르거나 만들 재질을 설명하세요.</p>
     <PieceStrip label="끌어 놓을 재질" disabled={busy} onPick={(piece) => {
       const next = put(value, target, piece)
       if (next) onChange(next)

@@ -69,6 +69,7 @@
 .new-choice:focus-visible rect { stroke: #fff; stroke-width: 2; }
 
 .new-corner { position: absolute; left: 12px; top: 12px; display: flex; gap: 6px; }
+.new-tileset-hint { position: absolute; left: 12px; top: 56px; margin: 0; pointer-events: none; }
 .new-stage-help { position: absolute; left: 12px; bottom: 12px; min-height: 36px; padding-block: 0; background: #0a0a0a; font-size: 12px; }
 .new-stage-help[aria-pressed="true"] { background: #404040; }
 .new-stage-panel {
