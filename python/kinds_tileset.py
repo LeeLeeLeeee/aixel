@@ -734,7 +734,7 @@ def variant_rows(variants, tiles, lower, settings, skips=None, bedding=None):
             same_shape = tile.shape == base.shape
             minimum = 0 if n <= bedding_count else normal_minimum
             if (not same_shape or not np.array_equal(tile[..., 3], base[..., 3]) or not np.array_equal(tile[border], base[border])
-                    or variant_difference(tile[interior, :3], base[interior, :3]) < minimum):
+                    or (tile[interior, :3] != base[interior, :3]).any(-1).sum() < minimum):
                 bad.append(f"{n}번")
         name = "위" if side == "upper" else "아래"
         rule = f"테두리 같음, 안쪽 {normal_minimum}칸 이상 다름"
