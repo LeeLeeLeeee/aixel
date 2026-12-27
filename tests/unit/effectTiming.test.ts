@@ -20,7 +20,10 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { prepareStageRun, acceptFreshDocument } from '../../src/core/stages/runs'
+import { requirePrereqs } from '../testPrereqs'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+
+requirePrereqs('python')
 
 const proposal = { durations: [40, 30, 30, 120, 80, 120], peak: 4, reasons: ['모임', '터짐', '흩어짐'] }
 
@@ -93,7 +96,7 @@ it('첫 그림은 자동 잠금 상태로 시간만 받으며 직접 잠그면 �
   const draft = (await stage.readDraft()).document
   const worker = { type: 'cli' as const, choice: { tool: 'codex' as const, account: null, model: null, effort: null } }
   const prepared = await prepareStageRun({ target, worker, seenDraftHash: documentHash(draft),
-    task: { kind: 'redo', redo: { kind: 'restart', reason: '별을 그려 주세요.' } } }, { resourceRoot: process.cwd(), pythonPath: 'python3' })
+    task: { kind: 'redo', redo: { kind: 'restart', reason: '별을 그려 주세요.' } } }, { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON })
   const folder = await tempDir()
   await prepareKindStageCli(prepared, folder)
   const prompt = await readFile(join(folder, 'prompt.txt'), 'utf8')
