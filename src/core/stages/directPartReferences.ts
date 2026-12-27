@@ -2,7 +2,7 @@ import { LAYERS_STAGE, type LayerLimb } from '../../shared/characterLayers'
 import type { MannequinFit } from '../../shared/mannequin'
 import { posedModel, type PosedModel } from '../../shared/mannequinModel'
 import { rgbaColor } from '../../shared/colorVariant'
-import type { PlanPose } from '../../shared/motionPlan'
+import { NO_ROOM, type CanvasRoom, type PlanPose } from '../../shared/motionPlan'
 import type { Direction } from '../../shared/rig'
 import type { AssetHandle } from '../asset'
 import type { PixelDocument } from '../methods/pixel/document'
@@ -73,7 +73,7 @@ function limbParts(limb: LayerLimb, all: LayerLimb[], fit: MannequinFit, model: 
 const drawnCells = ({ data }: Rgba): number[] => Array.from({ length: data.length / 4 }, (_, i) => i).filter((i) => data[i * 4 + 3])
 
 /** The confirmed 레이어 of the same 손질, as references; null when there are none or they come from another 손질. */
-async function layerReferences(asset: AssetHandle, source: InputRef, base: Rgba, fit: MannequinFit, model: PosedModel, wide: number, rig: PartReference[]): Promise<PartReference[] | null> {
+async function layerReferences(asset: AssetHandle, source: InputRef, base: Rgba, fit: MannequinFit, model: PosedModel, room: CanvasRoom, rig: PartReference[]): Promise<PartReference[] | null> {
   const layers = await new StageStore<PixelDocument>(asset, LAYERS_STAGE).latestVersion()
   if (!layers) return null
   const touch = source.stageId === '04-touch' ? source : await pinnedStage(asset, [source], '04-touch').then((version) => version && versionRef(asset, version))
@@ -86,7 +86,7 @@ async function layerReferences(asset: AssetHandle, source: InputRef, base: Rgba,
   const found: PartReference[] = []
   for (const layer of [...shown].reverse()) {
     const image = blankImage(base.width, base.height)
-    paste(image, await renderFrame({ ...document, layers: [layer], groups: undefined }, { blobs: asset.blobs }, frameId, BODY_KINDS), wide, 0)
+    paste(image, await renderFrame({ ...document, layers: [layer], groups: undefined }, { blobs: asset.blobs }, frameId, BODY_KINDS), room.wide, room.tall)
     const visible = blankImage(base.width, base.height)
     for (const cell of drawnCells(image)) {
       if (covered.has(cell)) continue
@@ -115,13 +115,13 @@ async function layerReferences(asset: AssetHandle, source: InputRef, base: Rgba,
 }
 
 /** What a direct drawing sees of each part: the confirmed 레이어 first, else the 부위. */
-export async function referenceParts(asset: AssetHandle, source: InputRef, base: Rgba, fit: MannequinFit, model: PosedModel, dir?: Direction, wide = 0): Promise<PartReference[]> {
-  const rig = await rigReferences(asset, source, base, model, dir, wide)
-  return (dir ? null : await layerReferences(asset, source, base, fit, model, wide, rig)) ?? rig
+export async function referenceParts(asset: AssetHandle, source: InputRef, base: Rgba, fit: MannequinFit, model: PosedModel, dir?: Direction, room: CanvasRoom = NO_ROOM): Promise<PartReference[]> {
+  const rig = await rigReferences(asset, source, base, model, dir, room)
+  return (dir ? null : await layerReferences(asset, source, base, fit, model, room, rig)) ?? rig
 }
 
 /** Reference layers at their original positions. Measure colors only where they show in the base. */
-async function rigReferences(asset: AssetHandle, source: InputRef, base: Rgba, model: PosedModel, dir?: Direction, wide = 0): Promise<PartReference[]> {
+async function rigReferences(asset: AssetHandle, source: InputRef, base: Rgba, model: PosedModel, dir: Direction | undefined, room: CanvasRoom): Promise<PartReference[]> {
   const reference = await referenceRig(asset, source, dir)
   if (!reference) return []
   const { rig, layer } = reference
@@ -133,7 +133,7 @@ async function rigReferences(asset: AssetHandle, source: InputRef, base: Rgba, m
     const shape = layer.shapes.find(({ id }) => id === p.shapeId)
     if (!shape || !part) continue
     const image = blankImage(base.width, base.height)
-    paste(image, decodePng(await asset.blobs.get(shape.image)), p.x + wide, p.y, p.swap)
+    paste(image, decodePng(await asset.blobs.get(shape.image)), p.x + room.wide, p.y + room.tall, p.swap)
     const visible = blankImage(base.width, base.height)
     for (let i = 0; i < image.data.length; i += 4) {
       const cell = i / 4

@@ -29,7 +29,7 @@ async function referenceCuts(asset: Awaited<ReturnType<typeof openAsset>>, id: s
   const session = await poseContext(asset, id)
   const { pose, frames, share } = (await planPose(asset, session, 0, dir, 'game'))!
   const fitted = { ...pose, fit: { ...pose.fit, scale: pose.fit.scale * share } }
-  return { pose, pictures: await drawPoses(movedPose(fitted, wide), frames, canvas, 1) }
+  return { pose, pictures: await drawPoses(movedPose(fitted, { wide, tall: 0 }), frames, canvas, 1) }
 }
 
 it('확정 기준 그림과 새 공격 자세의 게임 크기 컷을 v3 묶음에 보낸다', async () => {

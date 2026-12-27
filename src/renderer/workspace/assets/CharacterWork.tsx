@@ -1,5 +1,6 @@
 import { MotionImportDialog } from './MotionImportDialog'
 import { initialPoseBase } from '../../../shared/initialPose'
+import { roomWords } from '../../../shared/motionPlan'
 import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { useGameInfo } from '../../stage/StageScreen'
 import { rigChainInfo, RigChainQuestion, useRigChain, useRigChainBehind } from '../../stage/RigChainCard'
@@ -39,7 +40,7 @@ import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTa
 import type { TimelineRow } from '../timeline/types'
 import { SendStep } from './SendStep'
 import { LayersWork } from './LayersWork'
-import { CutLayersWork, cutLayersOf } from './CutLayersWork'
+import { CutLayersWork, cutLayersOf, type OffLimb } from './CutLayersWork'
 import { TrailStep } from './trail/TrailStep'
 import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
@@ -254,6 +255,8 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   const [sequenceStage, setSequence] = useState<string | null>(null)
   /** W233 부위 바꾸기 is open from this motion. */
   const [cutLayersStage, setCutLayers] = useState<string | null>(null)
+  /** W240: the limb it was opened for. */
+  const [offLimb, setOffLimb] = useState<OffLimb | null>(null)
   /** W126: the run whose result is looked at on the canvas instead of beside its model sheet. */
   const [onCanvas, setOnCanvas] = useState<string | null>(null)
   const selectedMotion = read?.list.motions.find(({ stageId }) => stageId === motionStage)
@@ -830,6 +833,11 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
         saveMotionRedoDraft(key, [previous, reason].filter(Boolean).join('\n'), motion.frames, [cutId])
       }
       setAsk({ frameIds: [cutId], reason, overwrite: false })
+    },
+    onLimb: busy || motionRun || waitingRun || motion?.draftHash !== draft ? undefined : (cutId, joints) => {
+      setSendOpen(false)
+      setOffLimb({ cutId, draftHash: motion.draftHash, joints })
+      setCutLayers(motionStage)
     }
   })
   planSaves.current = plan.saves
@@ -1256,9 +1264,10 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   }
   if (motionTarget && !sendOpen && (cutLayersStage === motionStage || cutLayersOf(motionRun) || cutLayersOf(waitingRun))) {
     return <CutLayersWork key={motionTarget.stageId} target={motionTarget} name={selectedMotion?.name ?? '동작'} runs={runs} navigation={navigation()}
-      startCut={place.kind === 'motion' ? place.frameId : undefined} onLibrary={onLibrary} onChanged={() => { void load() }}
+      offLimb={offLimb} startCut={offLimb?.cutId ?? (place.kind === 'motion' ? place.frameId : undefined)} onLibrary={onLibrary} onChanged={() => { void load() }}
       onClose={(frameId) => {
         setCutLayers(null)
+        setOffLimb(null)
         setMotionReads((n) => n + 1)
         setOpened((n) => n + 1)
         setPlace({ kind: 'motion', stageId: motionTarget.stageId, frameId })
@@ -1692,7 +1701,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
         {openDrawnPose && <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? undefined} onClick={openDrawnPose}>자세</button>}
         {plan.bar}
         {mapped && plan.planned && shownView?.draftHash && <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? undefined}
-          onClick={() => setCutLayers(motionStage)}>부위 바꾸기</button>}
+          onClick={() => { setOffLimb(null); setCutLayers(motionStage) }}>부위 바꾸기</button>}
         {redrawCuts.length > 0 && <button type="button" className="ws-btn" disabled={!!(rescueWhy ?? runChoice.why)}
           title={rescueWhy ?? runChoice.why ?? undefined} onClick={() => setAsk({ frameIds: redrawCuts, overwrite: false })}>
           다시 그리기 · {redrawCuts.length}컷</button>}
@@ -1790,9 +1799,9 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       slots.next = { id: 'build', label: '동작 만들기', run: () => undefined, disabledWhy: '동작 읽는 중' }
     } else if (shownView?.aiPlan?.widen?.blocked) {
       // W137: before 「다시 그리기」, which would meet the same narrow canvas.
-      const { wide, by } = shownView.aiPlan.widen
-      slots.next = { id: 'widen', label: `캔버스 넓히기 · 양쪽 ${by}칸`, disabledWhy: rescueWhy,
-        run: () => void motionAct('캔버스 넓히는 중', () => window.aixelMotions.widenPlan(motionTarget!, wide)) }
+      const { room, by } = shownView.aiPlan.widen
+      slots.next = { id: 'widen', label: `캔버스 넓히기 · ${roomWords(by)}`, disabledWhy: rescueWhy,
+        run: () => void motionAct('캔버스 넓히는 중', () => window.aixelMotions.widenPlan(motionTarget!, room)) }
       slots.state = '캔버스보다 넓은 컷'
       slots.note = '이 동작의 캔버스만 넓힙니다. 몸과 발의 위치는 그대로입니다. 넓힌 뒤 빈 컷을 다시 그립니다.'
     } else if (plan.redraw.length && shownView) {

@@ -51,7 +51,7 @@ import { checkMotionCuts } from './motionCheck'
 import { polishPlan, shadeMotionCut } from './motionPolishPlan'
 import { runMotionPolish, type PolishOptions, type PolishPlan } from './motionPolish'
 import { measurePolish, outdatedCuts, polishProducers, readPolish, recordPolish, savePolish, type PolishState } from './motionPolishState'
-import { wideOf, widened } from './planCanvas'
+import { grown, roomOf, widened } from './planCanvas'
 import { writeOutfits } from './directDraw'
 import { drawsWithCode } from './drawCode'
 import { completeCutRedraw, prepareCutRedraw } from './cutRedraw'
@@ -126,7 +126,8 @@ async function plannedDocument(
   generation: Awaited<ReturnType<typeof motionGeneration>>
 ): Promise<PixelDocument> {
   const source = (await readPinned(asset, settings.source)).document
-  const document = pixelDocument(source.width + 2 * wideOf(settings), source.height, source.palette)
+  const { width, height } = grown(source, roomOf(settings))
+  const document = pixelDocument(width, height, source.palette)
   const sameOrder = draft && generation?.frameIds && generation.frameIds.length === plan.rows.length &&
     draft.document.frames.length === plan.rows.length &&
     draft.document.frames.every(({ id }, i) => id === generation.frameIds![i]) &&
@@ -558,7 +559,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
   // W65: both reviews name a part from the character's own list, so the same spot is grouped across the two answers.
   const partWords = reviewPartWords(doc, motionBodyNames(assetBodyTemplate(prepared.asset.meta)))
   const outfits = prepared.settings.aiPlan?.pose ? await writeOutfits(folder,
-    widened(await motionReferenceImage(prepared.asset, (await readPinned(prepared.asset, prepared.inputs[0])).document, prepared.settings.dir), wideOf(prepared.settings)),
+    widened(await motionReferenceImage(prepared.asset, (await readPinned(prepared.asset, prepared.inputs[0])).document, prepared.settings.dir), roomOf(prepared.settings)),
     await Promise.all(doc.frames.map(({ id }) => renderFrame(doc, { blobs: prepared.asset.blobs }, id, cutKinds(prepared.settings))))) : null
   const saved = await readReviewAnswer(prepared)
   const reviewRetry: 1 | 2 | undefined = saved ? (saved.number === 1 ? 2 : 1) : undefined
@@ -589,7 +590,7 @@ export async function completeMotionCli(
   live?: PlannedLive
 ) {
   const cutLayers = cutLayersJob(prepared)
-  if (cutLayers) return completeCutLayers(prepared, folder, cutLayers, guard, runId)
+  if (cutLayers) return completeCutLayers(prepared, folder, cutLayers, guard, runId, live)
   // The drawing run painted its shapes through the tools: the AI draft is the result.
   if (prepared.aiDraft?.from === 'draft' || shortParts(prepared.task)) return null
   if (prepared.planned) return completePlannedCli(prepared, folder, guard, runId, live)

@@ -1,4 +1,5 @@
 import { ColorVariantTaskContext } from '../library/ColorVariantDialog'
+import { unverifiedWords } from '../../shared/motionPlan'
 import type { CheckReport } from '../../shared/stages'
 import type { Recheck } from '../stage/Cards'
 import { RunButton } from '../common/RunChoice'
@@ -269,7 +270,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
                 <ul>{size.map(checkRow)}</ul>
               </details></li>}
               {p.checked !== false && unverified.length > 0 && <li><details className="ws-check-unverified">
-                <summary>앱이 확인하지 못한 특징 {unverified.length}곳</summary>
+                <summary>{unverifiedWords(unverified)}</summary>
                 <ul>{unverified.map(checkRow)}</ul>
               </details></li>}
             </ul>

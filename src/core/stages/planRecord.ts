@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import type { JointVerdict } from '../../shared/drawnJoints'
 import type { AiMotionPlan } from '../../shared/motionPlan'
 import type { PixelDocument } from '../methods/pixel/document'
 import type { StageStore } from '../stage'
@@ -12,4 +13,6 @@ export type RunRecord = {
   hands?: AiMotionPlan['hands']
   /** What could not be measured, told with the result. */
   warnings?: string[]
+  /** W240: how the limbs of a cut read after one was drawn anew; null: it could not be read. */
+  joints?: Record<string, JointVerdict[] | null>
 }

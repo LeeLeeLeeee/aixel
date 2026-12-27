@@ -197,6 +197,8 @@ export interface WorkspaceCheck {
   fix?: boolean
   /** The one cut it is about: checks of the same words are one row (`arrangeChecks`). */
   cut?: { number: number; note?: string }
+  /** W240: how many arms and legs an `unverified` row says nothing of. */
+  limbs?: number
   /** The checks this row stands for, one per cut. */
   cuts?: WorkspaceCheck[]
 }

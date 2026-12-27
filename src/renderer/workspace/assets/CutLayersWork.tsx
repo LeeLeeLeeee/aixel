@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { jointRequest, JOINT_LIMBS, type JointLines, type JointPoint, type JointVerdict } from '../../../shared/drawnJoints'
 import { REDRAW_LIMIT } from '../../../shared/characterLayers'
 import type { CutLayersCut, CutLayersJob, CutLayersView, LayerMove, SampleView } from '../../../shared/cutLayers'
 import type { RunResult, RunView } from '../../../shared/runs'
@@ -31,7 +32,32 @@ function rim(width: number, height: number, inside: (cell: number) => boolean): 
   return lines.join('')
 }
 
-function CutPicture({ view, cut, src, picked, onPick, marks = [], children }: {
+/** W240: a limb whose joints do not bend as the 모형's, on the draft it was read from. */
+export interface OffLimb { cutId: string; draftHash: string | null; joints: JointLines }
+
+/** The layer seen under the lower half of the limb: a sleeve can share the upper half with the body. */
+function layerUnder({ width, height }: CutLayersView, { layers }: CutLayersCut, { read: [, middle, last], model }: JointLines): string | null {
+  const [from, to] = [middle ?? model[1], last ?? model[2]]
+  const found = new Map<string, number>()
+  for (let i = 0; i <= 20; i++) {
+    const [x, y] = [from.x + (to.x - from.x) * i / 20, from.y + (to.y - from.y) * i / 20].map(Math.floor)
+    if (x < 0 || y < 0 || x >= width || y >= height) continue
+    const id = layers?.findLast(({ cells }) => cells[y * width + x] !== null)?.id
+    if (id) found.set(id, (found.get(id) ?? 0) + 1)
+  }
+  return [...found].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+}
+
+function JointLine({ points, kind }: { points: (JointPoint | null)[]; kind: 'model' | 'read' }): React.JSX.Element {
+  const seen = points.filter((point) => point !== null)
+  const line = seen.map(({ x, y }) => `${x},${y}`).join(' ')
+  return <g className={`cl-joint cl-joint-${kind}`}>
+    <polyline className="cl-joint-rim" points={line} /><polyline points={line} />
+    {seen.map(({ x, y }) => <circle key={`${x},${y}`} cx={x} cy={y} r=".7" />)}
+  </g>
+}
+
+function CutPicture({ view, cut, src, picked, onPick, marks = [], lines, children }: {
   view: CutLayersView
   cut: CutLayersCut
   src: string
@@ -39,6 +65,7 @@ function CutPicture({ view, cut, src, picked, onPick, marks = [], children }: {
   /** Null: the picture is only looked at. */
   onPick: ((id: string) => void) | null
   marks?: number[]
+  lines?: { model: JointPoint[]; read: (JointPoint | null)[] | null } | null
   children?: ReactNode
 }): React.JSX.Element {
   const area = useRef<HTMLDivElement>(null)
@@ -70,6 +97,8 @@ function CutPicture({ view, cut, src, picked, onPick, marks = [], children }: {
         {marks.length ? <path d={marks.map((cell) => `M${cell % width} ${Math.floor(cell / width)}h1v1h-1z`).join('')} /> : null}
         {onPick && pointed && pointed !== picked ? <path className="cl-rim" d={rim(width, height, (cell) => owners[cell] === pointed)} /> : null}
         {onPick && picked ? <path className="cl-rim cl-picked" d={rim(width, height, (cell) => owners[cell] === picked)} /> : null}
+        {lines ? <JointLine kind="model" points={lines.model} /> : null}
+        {lines?.read ? <JointLine kind="read" points={lines.read} /> : null}
       </svg>
       <div className="ed-hit" onPointerMove={(event) => setPointed(onPick && under(event))} onPointerLeave={() => setPointed(null)}
         onPointerDown={(event) => { const id = under(event); if (id) onPick?.(id) }} />
@@ -86,12 +115,13 @@ const SampleButtons = ({ samples, chosen, onChoose }: { samples: SampleView[]; c
   </div>
 
 /** W233 부위 바꾸기: one layer of a drawn motion changed in one cut or in every cut, picked on the picture. */
-export function CutLayersWork({ target, name, runs, navigation, startCut, onLibrary, onClose, onChanged }: {
+export function CutLayersWork({ target, name, runs, navigation, startCut, offLimb, onLibrary, onClose, onChanged }: {
   target: StageTarget
   name: string
   runs: RunView[]
   navigation: CharacterNavigation
   startCut: string | undefined
+  offLimb: OffLimb | null
   onLibrary: () => void
   onClose: (cutId: string | undefined) => void
   onChanged: () => void
@@ -108,7 +138,7 @@ export function CutLayersWork({ target, name, runs, navigation, startCut, onLibr
   const [picked, setPicked] = useState<string | null>(null)
   const [form, setForm] = useState<{ all: boolean; text: string; fresh: boolean } | null>(null)
   const [move, setMove] = useState<{ layerId: string; sample: SampleView; answer: LayerMove } | null>(null)
-  const [result, setResult] = useState<{ run: RunResult; pictures: Record<string, string> } | null>(null)
+  const [result, setResult] = useState<{ run: RunResult; pictures: Record<string, string>; joints: Record<string, JointVerdict[] | null> } | null>(null)
   const [before, setBefore] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -137,13 +167,13 @@ export function CutLayersWork({ target, name, runs, navigation, startCut, onLibr
     if (!waiting) return
     let left = false
     void act(async () => {
-      const [answer, { pictures = {} }] = await Promise.all([window.aixelRuns.runResult(waiting.runId), ask({ type: 'result', runId: waiting.runId })])
+      const [answer, { pictures = {}, joints = {} }] = await Promise.all([window.aixelRuns.runResult(waiting.runId), ask({ type: 'result', runId: waiting.runId })])
       const { result: found } = answered(answer)
       if (left || !found) return
       setMove(null)
       setForm(null)
       setBefore(false)
-      setResult({ run: found, pictures })
+      setResult({ run: found, pictures, joints })
       const job = cutLayersOf(waiting)
       if (job?.job === 'redraw') setAt(job.cutIds[0])
     })
@@ -158,6 +188,20 @@ export function CutLayersWork({ target, name, runs, navigation, startCut, onLibr
     const timer = setTimeout(() => setAt(cuts[(index + 1) % cuts.length].id), cut.durationMs)
     return () => clearTimeout(timer)
   }, [playing, index, view])
+
+  // The lines are of the picture that was read: once another is taken they say nothing.
+  const off = offLimb && cut?.id === offLimb.cutId && view?.draftHash === offLimb.draftHash ? offLimb.joints : null
+  // A new picture has its own reading, which is there without `offLimb` too: the app may have been closed since.
+  const asked = cutLayersOf(waiting)
+  const limb = asked?.job === 'redraw' ? asked.limb : undefined
+  const reread = limb && cut ? result?.joints[cut.id] : undefined
+  const lines = result && !before ? reread?.find((one) => one.limb === limb)?.lines ?? null : off
+  useEffect(() => {
+    const under = off && view && cut?.layers && !waiting ? layerUnder(view, cut, off) : null
+    if (!under) return
+    setPicked(under)
+    setForm({ all: false, text: jointRequest(off!), fresh: true })
+  }, [off, cut?.layers, waiting?.runId])
 
   const moved = move ? new Map(move.answer.cuts.flatMap(({ cutId, picture }) => picture ? [[cutId, picture] as const] : [])) : null
   const pictureOf = ({ id, preview }: CutLayersCut): string => before ? preview : result?.pictures[id] ?? moved?.get(id) ?? preview
@@ -204,7 +248,11 @@ export function CutLayersWork({ target, name, runs, navigation, startCut, onLibr
     </CharacterStageFrame>
   if (!view || !cut) return frame('레이어 읽는 중', null, <p className="hint">{note ?? '컷마다 보관한 레이어를 읽고 있습니다.'}</p>)
 
-  const look = <CutPicture view={view} cut={cut} src={pictureOf(cut)} picked={null} onPick={null} />
+  const look = <CutPicture view={view} cut={cut} src={pictureOf(cut)} picked={null} onPick={null} lines={lines} />
+  const verdictWords = reread === undefined ? null : !reread?.length ? <p>관절 · 확인 필요 · {reread ? '앞뒤가 겹치는 방향' : 'AI가 읽지 못함'}</p>
+    : [...reread.filter((one) => one.limb === limb), ...reread.filter((one) => one.limb !== limb && one.result === 'off')].map((one) => <p key={one.limb} className={`cl-verdict cl-verdict-${one.result}`}>
+      {JOINT_LIMBS[one.limb]} · {one.result === 'right' ? '맞음' : `${one.result === 'off' ? '어긋남' : '확인 필요'} · ${one.why}`}</p>)
+  const offWords = off ? <p>{JOINT_LIMBS[off.limb]} · 파란 선은 모형, 빨간 선은 그림</p> : null
   const compare = <div className="wa-seg" role="group" aria-label="볼 그림">
     <button type="button" aria-pressed={before} onClick={() => setBefore(true)}>원본</button>
     <button type="button" aria-pressed={!before} onClick={() => setBefore(false)}>바꾼 모습</button>
@@ -222,6 +270,8 @@ export function CutLayersWork({ target, name, runs, navigation, startCut, onLibr
     const drawn = job?.job === 'redraw' ? job : null
     return frame('다시 그린 컷 확인', { id: 'take', label: '받기', disabledWhy: busy || !result ? '읽는 중' : null, run: take }, look, <>
       {compare}
+      {verdictWords}
+      {verdictWords && lines ? <p>파란 선은 모형, 빨간 선은 그림</p> : null}
       {drawn ? <p>AI가 그린 컷: {numbers(drawn.cutIds)}</p> : null}
       {drawn?.request ? <p>요청: {drawn.request}</p> : null}
       <p>나머지 레이어는 0칸 바뀌었습니다.</p>
@@ -263,9 +313,9 @@ export function CutLayersWork({ target, name, runs, navigation, startCut, onLibr
     const job = cutLayersOf(failed)
     const failure = failed && job?.job === 'split' && job.cutId === cut.id && view.failure?.runId === failed.runId ? view.failure : null
     return frame(failure ? '받지 않음' : '레이어 없는 컷', { id: 'split', label: '이 컷 레이어 나누기 · AI', disabledWhy: sendWhy, run: () => start({ job: 'split', cutId: cut.id }) },
-      <CutPicture view={view} cut={cut} src={cut.preview} picked={null} onPick={null} marks={failure?.cells} />,
+      <CutPicture view={view} cut={cut} src={cut.preview} picked={null} onPick={null} marks={failure?.cells} lines={lines} />,
       failure ? <div className="lw-failure" role="alert"><strong>나눈 레이어를 받지 않았습니다</strong><p>{failedWhy}</p></div>
-        : <p>{index + 1}컷에는 지금 그림과 맞는 레이어가 없습니다. 레이어로 나누면 이 컷도 부위를 바꿀 수 있습니다. 컷 그림은 바뀌지 않습니다.</p>)
+        : <>{offWords}<p>{index + 1}컷에는 지금 그림과 맞는 레이어가 없습니다. 레이어로 나누면 이 컷도 부위를 바꿀 수 있습니다. 컷 그림은 바뀌지 않습니다.</p></>)
   }
 
   const layer = cut.layers.find(({ id }) => id === picked) ?? null
@@ -274,13 +324,13 @@ export function CutLayersWork({ target, name, runs, navigation, startCut, onLibr
   const sent = form?.fresh ? null : other
   const oneWhy = sendWhy ?? (!form?.text.trim() && !sent ? '무엇으로 바꿀지 적기' : null)
   return frame(otherWhy ?? (failed ? '받지 못함' : '바꿀 부위 고르기'), null,
-    <CutPicture view={view} cut={cut} src={cut.preview} picked={layer?.id ?? null} onPick={(id) => { setPlaying(false); setPicked(id); setForm(null) }}>
+    <CutPicture view={view} cut={cut} src={cut.preview} picked={layer?.id ?? null} onPick={(id) => { setPlaying(false); setPicked(id); setForm(null) }} lines={lines}>
       {!layer ? <p className="cl-hint">그림에서 바꿀 부위를 누르세요.</p> : !form ? <div className="pp-actions">
         <button type="button" className="ws-btn" onClick={() => setForm({ all: false, text: '', fresh: !other?.sure })}>이 레이어만 다시 그리기 · AI</button>
       </div> : <form className="lw-redraw" onSubmit={(event) => {
         event.preventDefault()
         if (form.all || oneWhy) return
-        start({ job: 'redraw', cutIds: [cut.id], layerId: layer.id, request: form.text.trim(), sample: sent?.sample ?? null })
+        start({ job: 'redraw', cutIds: [cut.id], layerId: layer.id, request: form.text.trim(), sample: sent?.sample ?? null, ...(off && { limb: off.limb }) })
       }}>
         <div className="wa-seg" role="group" aria-label="적용할 곳">
           <button type="button" aria-pressed={!form.all} onClick={() => setForm({ ...form, all: false })}>이 컷만</button>
@@ -302,5 +352,5 @@ export function CutLayersWork({ target, name, runs, navigation, startCut, onLibr
           <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setForm(null)}>그만두기</button>
         </div>
       </form>}
-    </CutPicture>, failedWhy ? <p role="alert">{failedWhy}</p> : null)
+    </CutPicture>, failedWhy || offWords ? <>{failedWhy ? <p role="alert">{failedWhy}</p> : null}{offWords}</> : null)
 }

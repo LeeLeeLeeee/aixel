@@ -276,7 +276,8 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     ...(poseTemplate && isGameMotionName(poseTemplate.name, 'attack') && { arm: hand ?? 'right' })
   }
   const start = (details: boolean) => {
-    if (copy && copy.origin !== poseOrigin(input) &&
+    // Its own card is the copy itself, not another motion to start from.
+    if (copy && card?.choice.id !== copy.id && copy.origin !== poseOrigin(input) &&
       !window.confirm('같은 이름의 사본은 다른 원본에서 시작했습니다. 저장된 사본을 열까요? 취소하면 이름을 바꿀 수 있습니다.')) return
     return open(copy ? { type: 'open', id: copy.id } : input, details)
   }

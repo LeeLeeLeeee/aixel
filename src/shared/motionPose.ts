@@ -3,7 +3,7 @@ import { fitFacing, type MannequinFit } from './mannequin'
 import type { MannequinDocView } from './mannequinLibrary'
 import { cutPose, type MotionDoc, type MotionCut } from './mannequinMotion'
 import type { HeldArmChoice } from './heldArm'
-import type { PoseSize } from './motionPlan'
+import type { CanvasRoom, PoseSize } from './motionPlan'
 import type { Feel } from './motionPhysics'
 import type { Direction } from './rig'
 
@@ -30,11 +30,13 @@ export interface PoseCopy {
   redraws?: Direction[]
   confirmed?: Pick<MotionCut, 'id' | 'support' | 'held'>[]
   amounts?: Partial<Record<Direction, number>>
+  /** W240: the canvas made larger on the pose screen, until the direction's motion is there to keep it. */
+  rooms?: Partial<Record<Direction | 'base', CanvasRoom>>
 }
 export interface SheetPlace { width: number; height: number; scale: number; middles: { x: number; y: number }[] }
 
 /** `kept`: another copy's motion holds this direction, and confirming this one leaves it as it is (W117). */
-export interface PoseDirection { dir: Direction; fit?: MannequinFit; carry?: DrawnHeldArm; flip?: Direction; stageId?: string; polishedStage?: string; polishedIds?: string[]; ready: boolean; /** W126: its whole picture (04, or 07 for a direction) is there to draw from. */ drawable?: boolean; /** W126: `stageId` is a motion the AI draws whole. */ redrawn?: true; /** W126: that motion has its picture. */ drawn?: true; /** W126: each cut of the model sheet as it is sent. */ sheet?: string[]; /** W233: the sheet's cells, how many one 키 takes, and where each cut's middle is on it. */ sheetAt?: SheetPlace; registered?: boolean; kept?: true; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
+export interface PoseDirection { dir: Direction; fit?: MannequinFit; carry?: DrawnHeldArm; flip?: Direction; stageId?: string; polishedStage?: string; polishedIds?: string[]; ready: boolean; /** W126: its whole picture (04, or 07 for a direction) is there to draw from. */ drawable?: boolean; /** W126: `stageId` is a motion the AI draws whole. */ redrawn?: true; /** W126: that motion has its picture. */ drawn?: true; /** W126: each cut of the model sheet as it is sent. */ sheet?: string[]; /** W233: the sheet's cells, how many one 키 takes, and where each cut's middle is on it. */ sheetAt?: SheetPlace; /** W240: the cells its canvas lacks for the model and the weapon. */ lack?: CanvasRoom; registered?: boolean; kept?: true; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
 export interface PoseSession {
   fit: MannequinFit
   camera: PoseCamera
@@ -85,6 +87,8 @@ export type PoseAction =
   | { type: 'rewalk'; name: string }
   | { type: 'open' | 'discard'; id: string }
   | { type: 'preview'; id: string }
+  /** W240: every direction's canvas grows by what its cuts lack. */
+  | { type: 'widen'; id: string }
   | { type: 'sendModel'; id: string; hash: string; gameId: string }
   | { type: 'resizeIdle'; id: string; hash: string; cuts: number }
   | { type: 'feel'; id: string; feel: Feel }

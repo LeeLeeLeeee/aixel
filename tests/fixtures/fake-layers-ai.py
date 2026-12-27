@@ -69,9 +69,22 @@ def redraw(out: Path) -> None:
         image.save(picture['out'])
 
 
+def joints() -> str:
+    """W240: a new run that sees a picture and nothing else; JOINTS: a file with where it says the joints are."""
+    assert sorted(path.name for path in Path('.').iterdir()) == ['big.png', 'grid.png']
+    names = {'arm': ['shoulder', 'elbow', 'wrist'], 'leg': ['hip', 'knee', 'ankle']}
+    reads = json.loads(Path(os.environ['JOINTS']).read_text())
+    return json.dumps({limb: {name: {'see': 'seen', **at} if at else {'see': 'hidden', 'x': None, 'y': None}
+                              for name, at in zip(names[limb[-3:]], points)} for limb, points in reads.items()})
+
+
 if __name__ == '__main__':
     print(json.dumps({'type': 'system', 'subtype': 'init', 'session_id': 'layers', 'model': 'opus'}), flush=True)
-    folder = Path('out')
-    folder.mkdir(exist_ok=True)
-    redraw(folder) if Path('layers/order.json').exists() else split(folder)
-    print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'session_id': 'layers', 'result': '나눴습니다.'}))
+    said = '나눴습니다.'
+    if Path('grid.png').exists():
+        said = joints()
+    else:
+        folder = Path('out')
+        folder.mkdir(exist_ok=True)
+        redraw(folder) if Path('layers/order.json').exists() else split(folder)
+    print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'session_id': 'layers', 'result': said}))

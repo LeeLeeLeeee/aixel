@@ -34,6 +34,9 @@ export type AreaTool = 'select' | 'wand' | 'lasso'
 /** What a press inside the area does instead of dragging it: keep only the pressed colours, or take them out. */
 export type AreaFilter = 'keep' | 'drop'
 
+/** W240: what was copied last, kept while another motion or stage is opened. */
+let copied: Clip | null = null
+
 export function useAreaSelection({
   view, active, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource, rigPaintPending, across
 }: {
@@ -53,7 +56,7 @@ export function useAreaSelection({
   across: ((edit: { kind: 'move'; dx: number; dy: number } | { kind: 'clear' }, area: Area | null, refused?: () => void) => void) | null
 }) {
   const [selection, setSelection] = useState<Area | null>(null)
-  const [clip, setClip] = useState<Clip | null>(null)
+  const [clip, setClip] = useState(copied)
   /** The picture cell under the pointer (⌘V pastes there), or null when the pointer is off the picture. */
   const hover = useRef<Point | null>(null)
   /** M13a: dragging the selected area: where the drag started and the area it started from. */
@@ -272,7 +275,8 @@ export function useAreaSelection({
     const rect = selection ?? { x: 0, y: 0, width: view.width, height: view.height }
     // On the rig layer the chosen part's cells are copied, the same cells the area actions change.
     const rigPart = active.kind === 'rig-part' ? part : null
-    setClip(copyRect(rigPart ? { width: view.width, height: view.height, cells: rigPart.cells } : gridOf(view, active), rect))
+    copied = copyRect(rigPart ? { width: view.width, height: view.height, cells: rigPart.cells } : gridOf(view, active), rect)
+    setClip(copied)
     setNote({ text: `「${rigPart?.name ?? active.name}」 ${rect.width}×${rect.height}px 복사함`, refused: false })
     return true
   }

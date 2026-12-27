@@ -1,4 +1,5 @@
 import { projectDrawMotion } from '../../../shared/drawMotion'
+import { roomWords } from '../../../shared/motionPlan'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { motionForBody, motionGround, onPlanOf, withCurls } from '../../../shared/bodyMotion'
 import { isGameMotionName } from '../../../shared/gameMotionNames'
@@ -443,6 +444,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
       tell(error instanceof Error ? error.message : String(error))
     }
   }
+  // A drawn motion whose pose is as confirmed already has its pictures.
+  const lack = whole ? pictures.find(p => p.lack && (!p.drawn || !confirmed))?.lack : undefined
   const status = whole ? '자세 정함' : directions[0].ready ? '자세 정함 · 다듬기에서 그림을 확정해 주세요' : '자세 정함 · 부위 판 대기'
   return <main className="motion-pose" aria-busy={busy}>
     <header>
@@ -467,7 +470,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
       {modelWhy && <span id="mp-model-send-reason">{modelWhy}</span>}
       {whole ? <>
         {wrong.size > 0 && !confirmed && <span className="mp-left">어긋난 컷 {wrong.size}</span>}
-        {undrawn > 0 ? <RunButton pick={pickAI} className={waitingStage ? '' : 'primary'} label="자세 정하고 그리기" generations={undrawn}
+        {undrawn > 0 ? <RunButton pick={pickAI} className={waitingStage || lack ? '' : 'primary'} label="자세 정하고 그리기" generations={undrawn}
           note="「자세 잡기」와 컷 그리기에 씁니다."
           disabled={busy || !!workerWhy || seen !== view.hash} title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : workerWhy ?? undefined} onClick={() => void draw()} />
           : waitingStage && confirmed ? null : <button className={waitingStage ? '' : 'primary'} disabled={busy || confirmed || seen !== view.hash}
@@ -483,6 +486,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
       {polishedStage && !mismatch && <button disabled={busy} onClick={() => onPolish(polishedStage, '')}>다듬기 열기</button>}
       </>}
     </header>
+    {lack && <p role="status" className="mp-lack">모형이나 무기가 캔버스 밖으로 나갑니다. 그리기 전에 넓혀 주세요. 발 위치는 그대로입니다.{' '}
+      <button className="primary" disabled={busy} onClick={() => void request({ type: 'widen', id: view.id }, `캔버스 넓힘 · ${roomWords(lack)}`)}>캔버스 넓히기 · {roomWords(lack)}</button></p>}
     {whole && undrawn > 0 && pickAI.fromAgy && <p role="status">{AGY_NO_MOTION} 이번에는 {RUN_TOOL_LABELS[pickAI.choice.tool]}({pickAI.choice.model ?? PIXELIZATION_MODELS[pickAI.choice.tool]})로 그립니다.</p>}
     <nav>
       {directions.map(d => <button key={d.dir} aria-pressed={dir === d.dir} onClick={() => choose(d.dir)}>
