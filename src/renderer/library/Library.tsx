@@ -1,3 +1,4 @@
+import { colorVariantLabel } from '../../shared/colorVariant'
 import { AiAssetRecordPanel } from './AiAssetRecordPanel'
 import { useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
@@ -793,7 +794,7 @@ function AssetTable({ rows, available, picked, toggleSend, onOpen, justMade, rem
                     <button className="btn" type="button" disabled={row.colorVariant === 'unconfirmed'} onClick={() => {
                       setTaskAsset(null)
                       onColorVariant(row.assetId)
-                    }}>{row.colorVariant === 'remake' ? '색 변형 다시 만들기' : '색 변형 만들기'}</button>
+                    }}>{colorVariantLabel(row.colorVariant)}</button>
                     {row.colorVariant === 'unconfirmed' && <small>확정 그림이 필요합니다.</small>}
                   </span>}
                 </span>}

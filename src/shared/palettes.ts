@@ -94,13 +94,20 @@ export type PaletteListReply = PaletteReply<PaletteListItem[]> & {
   unreadable?: string[]
 }
 
+export interface PicturePalette {
+  frames: number
+  full: string[]
+  used: string[]
+}
+
 export interface AixelPalettesApi {
+  picture(root: string, assetId: string): Promise<PaletteReply<PicturePalette>>
   list(root: string): Promise<PaletteListReply>
   /** Reads the current version when version is omitted. */
   read(root: string, paletteId: string, version?: number): Promise<PaletteReply<LibraryPalette>>
   usage(root: string, paletteId: string): Promise<PaletteReply<PaletteColorUsage>>
   /** With no source, starts with two colors which can be edited. */
-  create(root: string, name: string, source?: { assetId: string }): Promise<PaletteReply<LibraryPalette>>
+  create(root: string, name: string, source?: { assetId: string; usedOnly?: boolean }): Promise<PaletteReply<LibraryPalette>>
   /** Opens a .gpl or JSON file picker. Null when canceled. */
   importFile(root: string): Promise<PaletteReply<LibraryPalette | null>>
   previewSave(root: string, paletteId: string, edit: PaletteEdit): Promise<PaletteReply<PaletteSavePreview>>
@@ -111,6 +118,7 @@ export interface AixelPalettesApi {
 }
 
 export const PALETTE_IPC = {
+  picture: 'palettes:picture',
   list: 'palettes:list',
   read: 'palettes:read',
   usage: 'palettes:usage',

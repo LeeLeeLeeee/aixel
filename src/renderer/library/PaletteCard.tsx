@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
-import type { PaletteListItem, PaletteListReply } from '../../shared/palettes'
+import type { PaletteListItem, PaletteListReply, PicturePalette } from '../../shared/palettes'
 import { gameLabel } from '../../shared/stages'
 import { useFocusCount } from '../useFocus'
 import { deleteRefusal } from './PaletteEditor'
@@ -32,6 +32,9 @@ export function PaletteCard({ root, assets, onOpen, onChanged }: {
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState('')
   const [source, setSource] = useState('')
+  const effect = assets.find((row) => row.assetId === source && row.kind === 'effect')
+  const [picture, setPicture] = useState<PicturePalette | null>(null)
+  const [usedOnly, setUsedOnly] = useState(false)
   /** W66: what an import or a removal did, in the line under the buttons. */
   const [note, setNote] = useState('')
   const [usedBy, setUsedBy] = useState<string | null>(null)
@@ -46,13 +49,24 @@ export function PaletteCard({ root, assets, onOpen, onChanged }: {
     })
     return () => { live = false }
   }, [root, focus, reread])
+  const effectId = effect?.assetId
+  useEffect(() => {
+    if (!effectId) return
+    let live = true
+    void window.aixelPalettes.picture(root, effectId).then((r) => {
+      if (!live) return
+      if (r.ok) setPicture(r.value)
+      else setError(r.error)
+    })
+    return () => { live = false }
+  }, [root, effectId])
   const items = list?.ok ? list.value : []
   const unreadable = list?.ok ? list.unreadable ?? [] : []
   const make = (): void => {
     setBusy(true)
     setError('')
     setUsedBy(null)
-    void window.aixelPalettes.create(root, name.trim(), source ? { assetId: source } : undefined).then((r) => {
+    void window.aixelPalettes.create(root, name.trim(), source ? { assetId: source, usedOnly: !!effect && usedOnly } : undefined).then((r) => {
       setBusy(false)
       if (r.ok) onOpen(r.value.paletteId)
       else setError(r.error)
@@ -126,13 +140,20 @@ export function PaletteCard({ root, assets, onOpen, onChanged }: {
       </div>
       <div className="mannequin-start">
         <input className="input" aria-label="새 팔레트 이름" placeholder="새 팔레트 이름" value={name} onChange={(e) => setName(e.target.value)} />
-        <select className="input" aria-label="새 팔레트의 시작" value={source} onChange={(e) => { setSource(e.target.value); setError('') }}>
+        <select className="input" aria-label="새 팔레트의 시작" value={source} onChange={(e) => { setSource(e.target.value); setPicture(null); setUsedOnly(false); setError('') }}>
           <option value="">빈 팔레트 · 흑백 2색</option>
           <optgroup label="확정한 에셋의 팔레트">
             {assets.map((a) => <option key={a.assetId} value={a.assetId}>{a.name}</option>)}
           </optgroup>
         </select>
       </div>
+      {effect && picture ? <div className="mannequin-start pal-source">
+        <button className="btn" type="button" aria-pressed={!usedOnly} onClick={() => setUsedOnly(false)}>전체 {picture.full.length}색</button>
+        <button className="btn" type="button" aria-pressed={usedOnly} onClick={() => setUsedOnly(true)}
+          disabled={picture.used.length < 2 || picture.used.length > 256}>{picture.frames}컷에 쓴 {picture.used.length}색</button>
+        <ColorStrip colors={usedOnly ? picture.used : picture.full} />
+        {picture.used.length < 2 || picture.used.length > 256 ? <span className="hint">팔레트는 2~256색</span> : null}
+      </div> : null}
       <div className="mannequin-start">
         <button type="button" className="btn" disabled={busy || !name.trim()} onClick={make}>만들기</button>
         <button type="button" className="btn" disabled={busy} onClick={importFile}>가져오기</button>

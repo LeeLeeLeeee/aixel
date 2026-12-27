@@ -37,7 +37,7 @@ const STAGE_LABELS: Record<string, string> = {
 /** One row of the library list: everything in words, nothing that needs a colour to understand. */
 export interface AssetSummary {
   pngOnly?: true
-  colorVariant?: "create" | "remake" | "unconfirmed"
+  colorVariant?: "create" | "continue" | "remake" | "unconfirmed"
   colorVariantSource?: { assetId: string; name: string; available: boolean }
   assetId: string
   createdAt: string | null
@@ -206,7 +206,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       const originId = variant && asset.meta.variantOf?.assetId
       const origin = originId ? await openAsset(lib, originId).catch(() => null) : null
       const colorVariantSource = originId ? { assetId: originId, name: origin?.meta.name ?? variant?.sourceName ?? '원본', available: !!origin } : undefined
-      const colorVariant = variant ? (origin && await colorVariantOutdated(asset, variant) ? 'remake' : undefined)
+      const colorVariant = variant ? (!origin ? undefined : await colorVariantOutdated(asset, variant) ? 'remake' : 'continue')
         : supported ? latest ? 'create' : 'unconfirmed' : undefined
       return {
         ...(colorVariant && { colorVariant }),

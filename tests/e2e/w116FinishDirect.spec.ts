@@ -247,9 +247,14 @@ for (const view of ['side', 'quarter'] as const satisfies readonly PropView[]) {
         await radius('41')
         await expect.poll(light).toMatchObject({ radius: 41 })
         await page.getByRole('group', { name: '빛 색' }).getByRole('button', { name: '흰색' }).click()
-        await expect.poll(async () => (await light())?.color).not.toBe('#ffd78a')
+        await expect.poll(async () => (await light())?.color).toBe(PROP_LIGHT_COLORS.white)
+        const glow = page.locator('.f3-light-radius')
+        const gradient = () => glow.evaluate(el => getComputedStyle(el).backgroundImage)
+        const white = await gradient()
+        expect(white).toContain('radial-gradient')
         await undo(page).click()
         await expect.poll(light).toEqual({ ...finish.light, radius: 41 })
+        await expect.poll(gradient).not.toBe(white)
 
         // 저장하는 사이에 누른 방향키, 색, 숫자, 되돌리기가 모두 남는다. 이어 누른 방향키는 한 번에 저장된다.
         const saving = await pauseIpc(app, STAGE_IPC.setFinish)

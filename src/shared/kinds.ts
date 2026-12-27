@@ -86,6 +86,7 @@ export const PROP_STATES = ['open', 'broken', 'flipped'] as const
 export type PropState = (typeof PROP_STATES)[number]
 export const PROP_STATE_LABELS: Readonly<Record<PropState, string>> = { open: '열림', broken: '부서짐', flipped: '뒤집힘' }
 export const PROP_LIGHT_COLORS = { warm: '#ffc773', white: '#ffffff' } as const
+export const PROP_LIGHT_NAMES: Record<string, string> = { [PROP_LIGHT_COLORS.warm]: '따뜻한 색', [PROP_LIGHT_COLORS.white]: '흰색' }
 export const EFFECT_FRAMES_STAGE = '04-frames'
 export const EFFECT_FINISH_STAGE = '05-effect'
 /** M37: 레이어 편집 of a layered prop, between 04 손질 (the base) and 05 마무리 (m37-layers.md 3-2). */

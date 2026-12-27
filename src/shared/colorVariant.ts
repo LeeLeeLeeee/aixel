@@ -1,3 +1,12 @@
+import type { LibraryPalette, PaletteRef } from './palettes'
+
+export type VariantPalette = Pick<LibraryPalette, 'name' | 'paletteId' | 'version' | 'colors'>
+
+export function colorVariantLabel(mode: 'create' | 'continue' | 'remake' | 'unconfirmed') {
+  if (mode === 'continue') return '이 색에서 시작'
+  return mode === 'remake' ? '색 변형 다시 만들기' : '색 변형 만들기'
+}
+
 export interface ColorVariantEdits {
   colors: Record<string, string>
   /** File path → sheet-relative pixel offsets kept in their original colors. */
@@ -22,9 +31,12 @@ export interface ColorVariantView {
   sheets: ColorVariantSheet[]
   edits?: ColorVariantEdits
   remakeName?: string
+  startName?: string
+  canPickPalette?: boolean
+  savedPalette?: VariantPalette
 }
 
-export type ColorVariantAction = { kind: 'open' } | ({ kind: 'create'; name: string; snapshot: string } & ColorVariantEdits)
+export type ColorVariantAction = { kind: 'open' } | ({ kind: 'create'; name: string; snapshot: string; palette?: PaletteRef; asNew?: boolean } & ColorVariantEdits)
 export type ColorVariantResult = { ok: false; error: string } | { ok: true; view: ColorVariantView } | { ok: true; assetId: string; stageId: string }
 
 const COLOR = /^#[0-9a-f]{6}$/

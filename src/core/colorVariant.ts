@@ -12,7 +12,7 @@ import { exists, writeJsonAtomic } from './fsx'
 import { hashJson, sha256 } from './hash'
 import { kindExporter } from './kinds/export'
 import { openLibrary, readProfile } from './library'
-import { readAssetPalette } from './palette'
+import { readAssetPalette, readPalette } from './palette'
 import type { PixelDocument } from './methods/pixel/document'
 import { decodePng } from './png'
 import { documentHash, StageStore, type VersionFile } from './stage'
@@ -300,13 +300,33 @@ export async function colorVariant(root: string, assetId: string, action: ColorV
     const source = await openAsset(lib, sourceId)
     const input = await readVariantSource(source, prior)
     const { version, view, sourceVersions } = input
-    if (action.kind === 'open') return { view: { ...view, ...(prior && { remakeName: picked.meta.name }) } }
+    if (action.kind === 'open') {
+      if (!source.meta.profile) {
+        view.canPickPalette = true
+        view.savedPalette = prior?.palette
+      }
+      if (prior && await colorVariantOutdated(picked, prior)) view.remakeName = picked.meta.name
+      else if (prior) view.startName = picked.meta.name
+      return { view }
+    }
     if (view.snapshot !== action.snapshot) throw new Error('그사이 확정 그림이나 팔레트가 바뀌었습니다. 색 변형을 다시 열어 주세요.')
-    const name = prior ? picked.meta.name : action.name.trim()
+    if (action.asNew && (!prior || await colorVariantOutdated(picked, prior))) throw new Error('원본이 바뀌었습니다. 색 변형을 다시 열어 주세요.')
+    const remake = prior && !action.asNew
+    const name = remake ? picked.meta.name : action.name.trim()
     if (!name || name.length > 100) throw new Error('새 에셋 이름을 1~100자로 적어 주세요.')
     const colors = Object.fromEntries(Object.entries(action.colors).filter(([from, to]) => from !== to))
     if (!Object.keys(colors).length) throw new Error('바꿀 색을 골라 주세요.')
-    if (Object.entries(colors).some(([from, to]) => !view.colors.includes(from) || !view.palette.includes(to))) throw new Error('그림의 색과 팔레트에서 바꿀 색을 골라 주세요.')
+    let palette: ColorVariantRecord['palette']
+    if (action.palette) {
+      if (source.meta.profile) throw new Error('게임 프로필의 팔레트에서 골라 주세요.')
+      const { paletteId, version } = action.palette
+      const saved = prior?.palette
+      const selected = saved && saved.paletteId === paletteId && saved.version === version
+        ? saved : await readPalette(lib, paletteId, version)
+      palette = { paletteId: selected.paletteId, version: selected.version, name: selected.name, colors: selected.colors }
+    }
+    const allowed = palette?.colors ?? view.palette
+    if (Object.entries(colors).some(([from, to]) => !view.colors.includes(from) || !allowed.includes(to))) throw new Error('그림의 색과 팔레트에서 바꿀 색을 골라 주세요.')
     const kept = Object.fromEntries(Object.entries(action.kept).map(([path, cells]) => {
       const sheet = view.sheets.find(item => item.path === path)
       if (!sheet || cells.some(cell => !Number.isInteger(cell) || cell < 0 || cell >= sheet.width * sheet.height * sheet.durations.length)) {
@@ -314,8 +334,8 @@ export async function colorVariant(root: string, assetId: string, action: ColorV
       }
       return [path, [...new Set(cells)].sort((a, b) => a - b)]
     }))
-    const record: ColorVariantRecord = { schemaVersion: 2, sourceConfiguration: rigConfigurationNumber(source.meta), sourceStage: version.stageId, sourceName: source.meta.name, sourceSnapshot: view.snapshot, sourceVersions, colors, kept }
-    if (prior) {
+    const record: ColorVariantRecord = { schemaVersion: 2, sourceConfiguration: rigConfigurationNumber(source.meta), sourceStage: version.stageId, sourceName: source.meta.name, sourceSnapshot: view.snapshot, sourceVersions, colors, kept, ...(palette && { palette }) }
+    if (remake) {
       await remakeVariant(source, picked, input, record)
       return { assetId, stageId: version.stageId }
     }

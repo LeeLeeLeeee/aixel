@@ -39,7 +39,7 @@
   background-image: linear-gradient(to right, #ffffff44 1px, transparent 1px),
     linear-gradient(to bottom, #ffffff44 1px, transparent 1px);
 }
-.f3-light-radius { position: absolute; border: 1px dashed #f2c94c; border-radius: 50%; background: #f2c94c14; }
+.f3-light-radius { position: absolute; border: 1px dashed #f2c94c; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--f3-light) 54%, transparent), transparent); }
 .f3-holder-preview { position: relative; }
 .f3-picture-tabs, .f3-side-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .f3-picture-tabs .ws-btn[aria-pressed="true"], .f3-compass .ws-btn[aria-pressed="true"] { background: #3d3d3d; }

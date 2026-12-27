@@ -1,11 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { colorVariant, colorVariantOutdated } from '../../src/core/colorVariant'
 import { readColorVariant } from '../../src/core/colorVariantFiles'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { importPicture } from '../../src/core/importPicture'
+import { createPalette, savePalette } from '../../src/core/palette'
 import { decodePng, pixelAt } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { renderFrame, BODY_KINDS } from '../../src/core/methods/pixel/render'
@@ -57,6 +58,52 @@ it('creates independent confirmed art with the original layout and keeps selecte
   }
 })
 
+it('starts a sibling from saved colors and kept pixels, even after a palette update', async () => {
+  const lib = await tempLibrary()
+  const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '등불', palette: [DARK, RED] })
+  const stage = new StageStore(await openAsset(lib, assetId), '04-touch')
+  await stage.commitVersion('human')
+  const blue = '#0066aa', gold = '#eebb44'
+  const palette = await createPalette(lib, '밤', [blue, gold])
+  const opened = (await colorVariant(lib.root, assetId, { kind: 'open' })).view!
+  const kept = { '기준그림.png': [7] }
+  const create = { kind: 'create' as const, name: '푸른 등불', snapshot: opened.snapshot,
+    colors: { [DARK]: blue }, kept, palette: { paletteId: palette.paletteId, version: 1 } }
+  await expect(colorVariant(lib.root, assetId, { ...create, colors: { [RED]: DARK } })).rejects.toThrow('팔레트')
+  const first = (await colorVariant(lib.root, assetId, create)).assetId!
+  const variant = await openAsset(lib, first)
+  const record = await readColorVariant(variant)
+  await savePalette(lib, palette.paletteId, { name: palette.name, colors: [DARK, RED] })
+  const reopen = (await colorVariant(lib.root, first, { kind: 'open' })).view!
+  expect(reopen).toMatchObject({ startName: create.name, savedPalette: { ...create.palette, colors: [blue, gold] },
+    edits: { colors: create.colors, kept } })
+  expect(reopen.remakeName).toBeUndefined()
+  const next = (await colorVariant(lib.root, first, { ...create, asNew: true, name: '밤 등불',
+    colors: { ...reopen.edits!.colors, [RED]: gold }, kept: reopen.edits!.kept })).assetId!
+  expect(next).not.toBe(first)
+  const sibling = await openAsset(lib, next)
+  expect(sibling.meta.variantOf?.assetId).toBe(assetId)
+  expect(await readColorVariant(sibling)).toMatchObject({ colors: { [DARK]: blue, [RED]: gold }, kept, palette: create.palette })
+  expect(await readColorVariant(variant)).toEqual(record)
+  const sent = await writeExportBundle(lib, next)
+  const png = decodePng(await readFile(join(sent.dir, '기준그림.png')))
+  expect([pixelAt(png, 1, 1), pixelAt(png, 2, 1), pixelAt(png, 4, 2)]).toEqual([DARK, blue, gold])
+})
+
+it('keeps profile colors locked even if a library palette is supplied directly', async () => {
+  const lib = await tempLibrary('game')
+  const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '등불', palette: [DARK, RED] })
+  const asset = await openAsset(lib, assetId)
+  asset.meta.profile = { gameId: 'game', version: 1 }
+  await saveAssetMeta(asset)
+  await new StageStore(asset, '04-touch').commitVersion('human')
+  const palette = await createPalette(lib, '밤')
+  const view = (await colorVariant(lib.root, assetId, { kind: 'open' })).view!
+  expect(view.canPickPalette).toBeFalsy()
+  await expect(colorVariant(lib.root, assetId, { kind: 'create', name: '밤 등불', snapshot: view.snapshot,
+    palette, colors: { [DARK]: '#000000' }, kept: {} })).rejects.toThrow('게임 프로필')
+})
+
 it('rebuilds the same variant, retaining the name, earlier confirmed art and publication history', async () => {
   const lib = await tempLibrary()
   const png = await writeSamplePng(await tempDir())
@@ -74,6 +121,9 @@ it('rebuilds the same variant, retaining the name, earlier confirmed art and pub
     ({ ...frame, durationMs: 125 })) }, 'human', { inputs: [], startedFrom: null }, draft)
   await original.commitVersion('human')
   const reopen = (await colorVariant(lib.root, made, { kind: 'open' })).view!
+  expect(reopen.remakeName).toBe('둘째 창병')
+  await expect(colorVariant(lib.root, made, { kind: 'create', asNew: true, name: '다른 이름',
+    snapshot: reopen.snapshot, colors, kept: {} })).rejects.toThrow('원본이 바뀌었습니다')
   const rebuilt = await colorVariant(lib.root, made, { kind: 'create', name: '다른 이름', snapshot: reopen.snapshot, colors, kept: {} })
   expect(rebuilt.assetId).toBe(made)
   expect((await openAsset(lib, made)).meta.name).toBe('둘째 창병')

@@ -1,5 +1,5 @@
 import { createContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
-import { applyVariantColors, colorGroupName, colorGroups, colorPatch, matchColorGroup, pictureColorGroups, rgbaColor, sortVariantShades, type ColorVariantEdits, type ColorVariantSheet, type ColorVariantView } from '../../shared/colorVariant'
+import { applyVariantColors, colorGroupName, colorGroups, colorPatch, matchColorGroup, pictureColorGroups, rgbaColor, sortVariantShades, type ColorVariantEdits, type ColorVariantSheet, type ColorVariantView, type VariantPalette } from '../../shared/colorVariant'
 import './colorVariant.css'
 
 import type { WorkspaceCommand } from '../workspace/contract'
@@ -8,7 +8,7 @@ export const ColorVariantTaskContext = createContext<WorkspaceCommand | null>(nu
 
 type Target = { root: string; assetId: string }
 type Drag = { palette: number } | { color: string }
-type Change = { edits: ColorVariantEdits; groups: string[][] }
+type Change = { edits: ColorVariantEdits; groups: string[][]; selectedPalette?: VariantPalette }
 const EMPTY: ColorVariantEdits = { colors: {}, kept: {} }
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
@@ -169,21 +169,34 @@ function Compare({ sheet, source, image, groups, hover, onHover, dragging, onDro
 function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
   view: ColorVariantView; pictures: ImageData[]; onClose: () => void; onMade: (id: string) => void
 } & Target) {
+  const [error, setError] = useState('')
+  const [choices, setChoices] = useState<VariantPalette[]>(view.savedPalette ? [view.savedPalette] : [])
+  useEffect(() => {
+    if (!view.canPickPalette) return
+    let live = true
+    void window.aixelPalettes.list(root).then(result => {
+      if (!live) return
+      if (!result.ok) return setError(result.error)
+      const saved = view.savedPalette
+      setChoices(saved ? [saved, ...result.value.filter(p => p.paletteId !== saved.paletteId || p.version !== saved.version)] : result.value)
+    })
+    return () => { live = false }
+  }, [root, view])
   const first = useMemo(() => ({
+    selectedPalette: view.savedPalette,
     groups: pictureColorGroups(view.colors, pictures.map(({ data, width, height }, i) =>
       ({ data, width, height, frameWidth: view.sheets[i].width }))),
     edits: view.edits ? { ...view.edits, colors: Object.fromEntries(Object.entries(view.edits.colors)
-      .filter(([from, to]) => view.colors.includes(from) && view.palette.includes(to))) } : EMPTY,
+      .filter(([from, to]) => view.colors.includes(from) && (view.savedPalette?.colors ?? view.palette).includes(to))) } : EMPTY,
   }), [view, pictures])
   const [history, setHistory] = useState<Change[]>([])
-  const { edits, groups } = history.at(-1) ?? first
-  const destinations = useMemo(() => colorGroups(view.palette), [view])
-  const [name, setName] = useState(view.remakeName ?? view.name + ' 2')
+  const { edits, groups, selectedPalette } = history.at(-1) ?? first
+  const destinations = useMemo(() => colorGroups(selectedPalette?.colors ?? view.palette), [selectedPalette, view])
+  const [name, setName] = useState(view.remakeName ?? (view.startName ?? view.name) + ' 2')
   const [selected, setSelected] = useState(0)
   const [chosen, setChosen] = useState<number | null>(null)
   const [hover, setHover] = useState<number | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
-  const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const sheet = view.sheets[selected]
   const source = pictures[selected]
@@ -201,8 +214,17 @@ function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
     setDrag(null)
     setHover(null)
   }
+  function choosePalette(next?: VariantPalette) {
+    const allowed = next?.colors ?? view.palette
+    const colors = Object.fromEntries(Object.entries(edits.colors).filter(([, to]) => allowed.includes(to)))
+    setHistory([...history, { edits: { ...edits, colors }, groups, selectedPalette: next }])
+    setError(Object.keys(colors).length < Object.keys(edits.colors).length ? '팔레트에 없는 색은 원래 색으로 돌아갔습니다.' : '')
+    setChosen(null)
+    endDrag()
+  }
   function replace(group: number, to: number) {
-    setHistory([...history, { groups, edits: { ...edits, colors: { ...edits.colors, ...matchColorGroup(groups[group], destinations[to]) } } }])
+    setError('')
+    setHistory([...history, { groups, selectedPalette, edits: { ...edits, colors: { ...edits.colors, ...matchColorGroup(groups[group], destinations[to]) } } }])
     endDrag()
     setChosen(null)
   }
@@ -211,7 +233,7 @@ function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
     if (from === to || (to === undefined && groups[from].length === 1)) { endDrag(); return }
     const next = groups.map((group, i) => i === from ? group.filter(entry => entry !== color) : i === to ? sortVariantShades([...group, color]) : group)
     if (to === undefined) next.push([color])
-    setHistory([...history, { edits, groups: next.filter(group => group.length) }])
+    setHistory([...history, { edits, selectedPalette, groups: next.filter(group => group.length) }])
     setChosen(null)
     endDrag()
   }
@@ -224,13 +246,16 @@ function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
       if (remove) kept.delete(cell)
       else kept.add(cell)
     }
-    setHistory([...history, { groups, edits: { ...edits, kept: { ...edits.kept, [sheet.path]: [...kept] } } }])
+    setHistory([...history, { groups, selectedPalette, edits: { ...edits, kept: { ...edits.kept, [sheet.path]: [...kept] } } }])
   }
   async function save() {
     setSaving(true)
     setError('')
     try {
-      const result = await window.aixelExport.colorVariant({ root, assetId }, { kind: 'create', snapshot: view.snapshot, name, ...edits })
+      const result = await window.aixelExport.colorVariant({ root, assetId }, {
+        kind: 'create', snapshot: view.snapshot, name, ...edits, asNew: !!view.startName,
+        palette: selectedPalette && { paletteId: selectedPalette.paletteId, version: selectedPalette.version }
+      })
       if (!result.ok) { setError(result.error); return }
       if ('assetId' in result) onMade(result.assetId)
     } catch (error) {
@@ -240,10 +265,15 @@ function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
     }
   }
   return <>
-    <header><h2>{view.remakeName ? view.remakeName + ' 다시 만들기' : view.name + '의 색 변형 만들기'}</h2><button type="button" className="btn" onClick={onClose} disabled={saving}>닫기</button></header>
+    <header><h2>{view.remakeName ? view.remakeName + ' 다시 만들기' : (view.startName ?? view.name) + '의 색 변형 만들기'}</h2><button type="button" className="btn" onClick={onClose} disabled={saving}>닫기</button></header>
     <div className="variant-body">
       <aside>
         <p>팔레트 색을 변형 그림이나 왼쪽 색 묶음 위에 끌어 놓으세요.</p>
+        {choices.length > 0 && <select className="input" aria-label="변형 팔레트"
+          value={selectedPalette ? choices.indexOf(selectedPalette) : -1} onChange={event => choosePalette(choices[Number(event.target.value)])}>
+          <option value={-1}>원본 팔레트</option>
+          {choices.map((p, i) => <option key={i} value={i}>{p.name} · {p.version}판</option>)}
+        </select>}
         <div className="variant-groups">
           <section><h3>그림의 색</h3>{groups.map((group, i) => <div key={group[0]} className="variant-group"
             data-highlight={hover === i} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)}
@@ -280,7 +310,7 @@ function VariantEditor({ view, pictures, root, assetId, onClose, onMade }: {
       <MotionPreview key={motion.path} sheet={motion} image={rendered[i]} selected={i === selected}
         onClick={() => { setSelected(i); setHover(null) }} />)}</div>
     <footer>
-      <button type="button" className="btn" disabled={!history.length || saving} onClick={() => { setHistory(history.slice(0, -1)); setChosen(null) }}>되돌리기</button>
+      <button type="button" className="btn" disabled={!history.length || saving} onClick={() => { setHistory(history.slice(0, -1)); setChosen(null); setError('') }}>되돌리기</button>
       {error && <p role="alert" className="hint-warn">{error}</p>}
       {view.remakeName ? <p className="hint-warn">같은 에셋에 새 판을 더합니다. 이 변형에서 따로 고친 작업은 새 판에 이어지지 않습니다.</p>
         : <label>새 에셋 이름 <input className="input" value={name} onChange={event => setName(event.target.value)} maxLength={100} /></label>}

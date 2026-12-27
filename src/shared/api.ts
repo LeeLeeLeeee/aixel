@@ -36,7 +36,7 @@ export interface AssetRow {
   roomWarning?: string
   /** M6a. The kind id (`character`, `item`…), for lists that pick assets of one kind (들 캐릭터). */
   kind?: string
-  colorVariant?: "create" | "remake" | "unconfirmed"
+  colorVariant?: "create" | "continue" | "remake" | "unconfirmed"
   colorVariantSource?: { assetId: string; name: string; available: boolean }
   pngOnly?: true
   /** W60m. Confirmed motions built on an older 기준 그림 than the newest (their names); absent when none. */
