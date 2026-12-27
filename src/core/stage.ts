@@ -240,7 +240,7 @@ export class StageStore<D = unknown> {
     if (raw.method !== this.method.id) throw new Error(`draft.json: 그림 방식이 ${String(raw.method)}입니다(에셋은 ${this.method.id})`)
     if (!isAuthor(raw.createdBy)) throw new Error('draft.json: createdBy가 올바르지 않습니다')
     const history = asRecord(raw.history, 'draft.json history')
-    return {
+    const draft: DraftFile<D> = {
       schemaVersion: 1,
       method: this.method.id,
       stageId: asString(raw.stageId, 'draft.json stageId'),
@@ -257,6 +257,24 @@ export class StageStore<D = unknown> {
         }) })
       },
       ...(raw.origin === undefined ? {} : { origin: raw.origin as DraftOrigin })
+    }
+    if (this.stageId === '06-parts' && this.asset.meta.variantOf) await this.recoverVariantInputs(draft)
+    return draft
+  }
+
+  /** Older editors pinned only the touch when opening confirmed variant parts. Repair in memory only. */
+  private async recoverVariantInputs(draft: DraftFile<D>): Promise<void> {
+    const origin = draft.origin
+    const from = origin?.startedFrom
+    if (!origin?.pose || origin.pending || from?.stageId !== this.stageId || from.assetId !== this.asset.meta.assetId) return
+    if (draft.createdBy !== 'human' || origin.inputs.length !== 1 || origin.inputs[0].stageId !== '04-touch') return
+    if (!this.matchesDocumentHash(draft.document, from.hash)) return
+    // Restoring a pose also starts from the parts version, but creates real working joints.
+    const joints = new StageStore(this.asset, '05-joints')
+    if (await joints.hasDraft() && (await joints.readDraft()).origin?.pose) return
+    const version = await this.readVersion(from.version)
+    if (version.documentHash === from.hash && version.inputs.some(({ stageId }) => stageId === '05-joints')) {
+      origin.inputs = version.inputs
     }
   }
 

@@ -1,6 +1,7 @@
 import { access, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { colorVariant } from '../../src/core/colorVariant'
 import { applyValueChange, isValueChange } from '../../src/core/edits'
 import type { PixelDocument, RigBone, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
@@ -21,6 +22,7 @@ import { rigLayer, setupInputs } from '../../src/core/stages/rigStages'
 import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
 import { confirmStage, stageArtifactsOf, versionRef } from '../../src/core/stages/state'
 import { calculatePoseJoints, calculatePoseParts } from '../../src/core/stages/taskPose'
+import { EditorSession } from '../../src/main/editorService'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
@@ -451,6 +453,54 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     }, options)
     return { asset, target, touch, modelStage, joints, parts, ref, current, confirm, newerTouch, checkRun }
   }
+
+  it('자세 계산에 실제로 쓴 관절 작업본이 바뀌면 부위 확정을 막는다', async () => {
+    const { target, joints } = await preparedPose()
+    const draft = await joints.readDraft()
+    await joints.replaceDraft(moveJoint(draft.document, 'arm_r_lo', 1), 'human', draft.origin!, draft)
+    const parts = (await readCharacterTasks(target)).stages.find(({ def }) => def.id === PARTS)!
+    expect(parts.confirmWhy).toContain('앞 작업본이 바뀌었습니다')
+  })
+
+  it('색 변형을 처음 열거나 예전 작업본을 다시 열면 관절 확정판을 쓰고, 복원 후 관절이 바뀌면 막는다', async () => {
+    const { target, confirm } = await preparedPose()
+    await confirm()
+    const { root, assetId } = target
+    const view = (await colorVariant(root, assetId, { kind: 'open' })).view!
+    const from = view.colors[0]
+    const made = await colorVariant(root, assetId, {
+      kind: 'create', name: '둘째 병정', snapshot: view.snapshot, kept: {}, colors: { [from]: view.palette.find((color) => color !== from)! }
+    })
+    const variant = { ...target, assetId: made.assetId! }
+    const row = async () => (await readCharacterTasks(variant)).stages.find(({ def }) => def.id === PARTS)!
+    const session = await EditorSession.open(root, variant.assetId, PARTS)
+    session.close()
+    const stage = session.stage
+    const confirmed = (await stage.latestVersion())!
+    const draft = await stage.readDraft()
+    const file = join(stage.dir, 'draft.json')
+    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ origin: { inputs: confirmed.inputs } })
+    expect((await row()).state).toBe('confirmed')
+
+    // 이전 편집기는 관절 확정판 대신 손질만 inputs에 기록했다.
+    const origin = draft.origin!
+    await stage.replaceDraft(draft.document, 'human', { ...origin, inputs: [origin.pose!.touch] }, draft)
+    const original = await readFile(file, 'utf8')
+    expect((await row()).state).toBe('confirmed')
+    const reopened = await EditorSession.open(root, variant.assetId, PARTS)
+    reopened.close()
+    expect((await stage.readDraft()).origin?.inputs).toEqual(confirmed.inputs)
+    expect(await readFile(file, 'utf8')).toBe(original)
+
+    // 자세 복원은 실제로 모형과 관절 작업본을 만든다. 여기서부터는 작업본을 따라야 한다.
+    const viewBeforeRestore = await readCharacterTasks(variant)
+    const draftHash = viewBeforeRestore.tasks.find(({ id }) => id === 'pose')!.draftHash
+    await restoreVersionAsDraft(variant, { version: confirmed.version, draftHash })
+    const joints = new StageStore<PixelDocument>(stage.asset, JOINTS)
+    const joint = await joints.readDraft()
+    await joints.replaceDraft(moveJoint(joint.document, 'arm_r_lo', 1), 'human', joint.origin!, joint)
+    expect((await row()).confirmWhy).toContain('앞 작업본이 바뀌었습니다')
+  })
 
   async function setGuides(parts: StageStore<PixelDocument>, touch: InputRef, groups: PartGuides['groups']) {
     const draft = await parts.readDraft()

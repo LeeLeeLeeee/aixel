@@ -609,7 +609,10 @@ export async function restorePoseVersion(asset: AssetHandle, version: VersionFil
     ]
     const versions = [model, joint, version]
     const drafts = [s.model, s.joints, s.parts]
-    for (const [i, stageId] of poseStages.entries()) {
+    // Old variant parts are read against the existing joints. Check and replace them before changing those joints.
+    const order = [...poseStages.entries()]
+    if (asset.meta.variantOf) order.reverse()
+    for (const [i, stageId] of order) {
       const { document, candidateId, runId } = versions[i]
       await store(asset, stageId).replaceDraftInLock(document, 'human', { ...origins[i], candidateId, runId }, drafts[i])
     }

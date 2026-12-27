@@ -235,7 +235,8 @@ async function confirmedPartsOrigin(stage: StageStore<PixelDocument>, latest: Ve
     ...((typeof raw.appliedGuideHash === 'string' || raw.appliedGuideHash === null) && { appliedGuideHash: raw.appliedGuideHash }),
     ...(typeof raw.baseline === 'string' && { baseline: raw.baseline })
   }
-  return { ...origin, inputs: [touch], pose }
+  // Color variants copy confirmed versions only. Keep the joint pin and its model.
+  return { ...origin, inputs: stage.asset.meta.variantOf ? latest.inputs : [touch], pose }
 }
 
 /** A draft's newest edit step (its count and id): changes with every step, a linked-only one included. */
