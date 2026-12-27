@@ -42,6 +42,13 @@ const PEAK: Step = { eye: 1, mouth: 1, face: 1, ear: 1 }
 const step = (eye: number, mouth: number, face: number, ear: number, more: Omit<Step, 'eye' | 'mouth' | 'face' | 'ear'> = {}): Step => ({ eye, mouth, face, ear, ...more })
 
 const TIMINGS: Record<FaceTiming, Timing> = {
+  surprise: {
+    peak: 5,
+    steps: [REST, step(-.12, 0, 0, 0, { blink: .42 }), step(.85, .18, .3, .4, { down: -1 }),
+      step(1.1, .85, 1, 1, { down: -2, shoulder: -1 }), PEAK, step(.86, .95, .9, .96),
+      step(.48, .7, .56, .63), step(.12, .21, .22, .18)],
+    play: [[1, 280], [2, 60], [3, 50], [4, 80], [5, 640], [6, 130], [7, 120], [8, 90], [1, 150]]
+  },
   smile: {
     peak: 6,
     steps: [REST, step(-.11, 0, 0, 0), step(.49, -.08, 0, 0), step(.92, .43, .36, 0), step(1.12, 1.1, 1.08, .64, { down: -1 }), PEAK,
