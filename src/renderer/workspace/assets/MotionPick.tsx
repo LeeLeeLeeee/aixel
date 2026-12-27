@@ -1,5 +1,7 @@
 /** W125 「+ 동작」: the motions this character can start from, drawn on its own model. A press picks one and opens its sheet. */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { AssetViewpoint } from '../../../shared/mannequin'
+import { VIEW_LABELS } from '../../library/direct/viewpoint'
 import type { MotionDoc } from '../../../shared/mannequinMotion'
 import type { PoseSession } from '../../../shared/motionPose'
 import type { Direction } from '../../../shared/rig'
@@ -10,7 +12,8 @@ export interface PickCard {
   group: string
   name: string
   words: string
-  /** Null: the blank motion. */
+  /** Blank and sketch actions have no viewpoints and do not count as motions. */
+  viewpoints?: AssetViewpoint[]
   motion: MotionDoc | null
   problem?: string
   tools?: React.ReactNode
@@ -30,6 +33,11 @@ export function MotionPick({ root, session, cards, open, note, action, onPick }:
 }): React.JSX.Element {
   const [plans, setPlans] = useState<readonly unknown[] | null>(null)
   const [error, setError] = useState('')
+  const [other, setOther] = useState(false)
+  const others = cards.filter(card => card.viewpoints?.length && !card.viewpoints.includes(session.camera))
+  const othersOnly = other && others.length > 0
+  const current = cards.filter(card => !card.viewpoints?.length || card.viewpoints.includes(session.camera))
+  const visible = othersOnly ? others : current
   const [direction, setDirection] = useState<Direction>(session.directions[0].dir)
   useEffect(() => {
     let active = true
@@ -43,15 +51,20 @@ export function MotionPick({ root, session, cards, open, note, action, onPick }:
   // What the pictures are drawn with: another held arm alone does not draw them all again.
   const model = useMemo((): SheetModel => ({ session }), [session.fit, session.directions, session.copies])
   const list = useRef<HTMLDivElement>(null)
-  useEffect(() => { list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }) }, [open])
+  useEffect(() => { list.current?.querySelector('.mb-pick[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }) }, [open])
   const chosen = cards.find(({ key }) => key === open)
-  const groups = [...new Set(cards.map(({ group }) => group))]
+  const groups = [...new Set(visible.map(({ group }) => group))]
   return <div ref={list} className="mb-main mb-picker" aria-label="동작 고르기">
     <div className="mb-choices">
+    <div className="mb-views" role="group" aria-label="시점으로 보기">
+      <button type="button" className="filter-chip" aria-pressed={!othersOnly} onClick={() => setOther(false)}>{VIEW_LABELS[session.camera]} <b>{current.filter(c => c.viewpoints).length}</b></button>
+      <button type="button" className="filter-chip" aria-pressed={othersOnly} disabled={!others.length} onClick={() => setOther(true)}>다른 시점 <b>{others.length}</b></button>
+    </div>
     <p className="mb-note" role="status">{error || note}</p>
     {groups.map((group) => <section key={group} aria-label={group}>
       <h2>{group}</h2>
-      {cards.filter((card) => card.group === group).map((card) => <MotionCard key={card.key} id={card.key} name={card.name} words={card.problem ?? card.words}
+      {visible.filter((card) => card.group === group).map((card) => <MotionCard key={card.key} id={card.key} name={card.name} words={card.problem ?? card.words}
+        viewpoints={othersOnly || !card.viewpoints?.length ? card.viewpoints : undefined}
         motion={card.problem ? null : card.motion} open={false} picked={card.key === open} disabled={!!card.problem} onPick={() => onPick(card.key)} tools={card.tools}
         root={root} model={plans && model} plans={plans ?? []} look={LOOK} zoom={1} direction={direction} onDirection={setDirection} actions={null} />)}
     </section>)}

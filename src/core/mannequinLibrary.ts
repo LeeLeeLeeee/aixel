@@ -12,7 +12,7 @@ import { basicMotions, basicViewpoints } from '../shared/basicMotions'
 import { BODY_TURNS } from '../shared/bodyTurn'
 import { bodyMotionDefaults } from '../shared/bodyMotionDefaults'
 import { listBodyPlans } from './bodyPlanLibrary'
-import type { AssetViewpoint, MannequinTemplateId } from '../shared/mannequin'
+import { characterViewpoint, type AssetViewpoint, type MannequinTemplateId } from '../shared/mannequin'
 import { onPlanOf } from '../shared/bodyMotion'
 import {
   DEFAULT_POSE_PLANS, defaultPoseSet, libraryDocProblem, motionLength, previewFit,
@@ -23,6 +23,8 @@ import type { TemplateSource } from '../shared/motionTemplates'
 import type { PoseCopy } from '../shared/motionPose'
 import type { MotionDraftRecord } from '../shared/motions'
 import { assetPaths, configurationNumbers, configurationRoot, parseAssetMeta } from './asset'
+import { BlobStore } from './blobs'
+import { directionDefaults } from './stages/character'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson } from './hash'
 import { asArray, asRecord, asString } from '../shared/json'
@@ -250,24 +252,30 @@ async function readOptional<T>(path: string): Promise<T | undefined> {
 
 interface MotionUse {
   /** Motion id → characters that read it. */
-  users: Map<string, Set<string>>
+  users: Map<string, Map<string, { name: string; camera?: AssetViewpoint }>>
   /** Motion id → the character whose copy it is. */
   owners: Map<string, { assetId: string; name: string }>
   /** Motion id → copies made from it. */
   started: Map<string, string[]>
 }
 
-async function motionUse(dirs: string[]): Promise<MotionUse> {
+async function motionUse(dirs: string[], suggestFor?: Library): Promise<MotionUse> {
   const users: MotionUse['users'] = new Map()
   const owners: MotionUse['owners'] = new Map()
   const started: MotionUse['started'] = new Map()
   for (const dir of dirs) {
     const meta = parseAssetMeta(await readJson(assetPaths.meta(dir)))
+    const user: { name: string; camera?: AssetViewpoint } = { name: meta.name }
+    if (suggestFor) {
+      const asset = { lib: suggestFor, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
+      // A missing profile must not prevent tracking references for deletion.
+      user.camera = await directionDefaults(asset).then(defaults => characterViewpoint(defaults, meta).camera, () => undefined)
+    }
     const add = (id: string | undefined): void => {
       if (!id) return
-      const names = users.get(id) ?? new Set<string>()
-      names.add(meta.name)
-      users.set(id, names)
+      const readers = users.get(id) ?? new Map()
+      readers.set(meta.assetId, user)
+      users.set(id, readers)
     }
     for (const number of configurationNumbers(meta)) {
       const root = configurationRoot({ dir, meta }, number)
@@ -300,21 +308,24 @@ async function motionUse(dirs: string[]): Promise<MotionUse> {
 function removalReason(kind: MannequinDocKind, id: string, users: MotionUse['users'] | null): string | null {
   if (kind === 'poses') return isDefaultPoseSet(id) ? '기본 자세 모음은 지울 수 없습니다.' : null
   if (!users) return '캐릭터에서 사용하는 동작을 확인하지 못했습니다. 다시 시도해 주세요.'
-  const names = users.get(id)
-  return names ? `${Array.from(names).join(', ')}에서 쓰는 동작은 지울 수 없습니다.` : null
+  const readers = users.get(id)
+  if (!readers) return null
+  const names = new Set(Array.from(readers.values(), user => user.name))
+  return `${Array.from(names).join(', ')}에서 쓰는 동작은 지울 수 없습니다.`
 }
 
 /** The 「자세와 동작」 card rows; a document that cannot be read shows why instead. */
 export async function listMannequinLibrary(lib: Library, withRemoval = false): Promise<MannequinLibraryItem[]> {
   await ensureMannequinDefaults(lib)
-  const use = withRemoval ? await characterDirs(lib).then(motionUse).catch(() => null) : null
+  const use = withRemoval ? await characterDirs(lib).then(dirs => motionUse(dirs, lib)).catch(() => null) : null
   const out: MannequinLibraryItem[] = []
   for (const kind of ['poses', 'motion'] as const) {
     for (const id of await ids(lib, kind)) {
       const viewpoints = kind === 'motion' ? await motionViewpoints(lib, id) : []
       const owner = kind === 'motion' ? use?.owners.get(id) : undefined
       const startedBy = kind === 'motion' ? use?.started.get(id) : undefined
-      const removal = withRemoval ? { removeWhy: removalReason(kind, id, use?.users ?? null), ...(owner && { owner }), ...(startedBy && { startedBy }) } : {}
+      const readers = kind === 'motion' && !viewpoints.length ? use?.users.get(id) : undefined
+      const removal = withRemoval ? { ...(readers && { usedBy: [...readers.values()] }), removeWhy: removalReason(kind, id, use?.users ?? null), ...(owner && { owner }), ...(startedBy && { startedBy }) } : {}
       try {
         const { document } = await readDraft(lib, kind, id)
         const version = (await libraryVersions(lib, kind, id)).at(-1) ?? null

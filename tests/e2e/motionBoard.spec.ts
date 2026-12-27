@@ -48,7 +48,7 @@ test('동작 관리에서 세 시점의 전체 시트를 보고, 반전 방향�
       // Every motion shows its cuts before anything is pressed.
       await expect(card(id).locator('.mb-strip canvas')).toHaveCount(motion.cuts.length)
       await pick(id)
-      const direction = page.getByLabel('시점')
+      const direction = page.getByRole('combobox', { name: '시점', exact: true })
       const rows = page.locator('[data-sheet-direction]')
       const check = async (camera: string, dirs: string[]) => {
         await direction.selectOption(camera)

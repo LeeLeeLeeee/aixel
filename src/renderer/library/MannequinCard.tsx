@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BodyPlanItem, BodyPlanList, BodyPlanSource, MannequinDocKind, MannequinLibraryItem } from '../../shared/mannequinLibrary'
 import { bodyPlan } from '../../shared/bodyPlan'
 import { bodyMotionDefaults } from '../../shared/bodyMotionDefaults'
+import { inView, ViewFilter, viewWords, type ViewChoice } from '../mannequin/ViewFilter'
 import { useFocusCount } from '../useFocus'
 import { BodyPlanThumb } from './BodyPlanThumb'
 import { BodySketchPanel } from './BodySketchPanel'
@@ -108,6 +109,8 @@ export function MannequinCard({ active, root, onOpen, onBoard, bodies }: {
 }): React.JSX.Element {
   const [items, setItems] = useState<MannequinLibraryItem[] | null>(null)
   const [error, setError] = useState('')
+  const [choice, setChoice] = useState<ViewChoice>('all')
+  const filter = choice === 'none' && !items?.some(item => item.kind === 'motion' && !item.viewpoints.length) ? 'all' : choice
   const [listError, setListError] = useState('')
   const [retry, setRetry] = useState(0)
   const defaults = bodyMotionDefaults(bodies?.items ?? [])
@@ -137,7 +140,7 @@ export function MannequinCard({ active, root, onOpen, onBoard, bodies }: {
     setBusy('만드는 중…')
     setError('')
     const api = window.aixelMannequinLibrary
-    const create = kind === 'poses' ? api.startPoseSet(root, plan) : api.startMotion(root, blank ? plan : start)
+    const create = kind === 'poses' ? api.startPoseSet(root, plan) : api.startMotion(root, blank ? plan : start, blank && filter !== 'all' && filter !== 'none' ? filter : undefined)
     void create.then((r) => {
       setBusy('')
       if (!r.ok) return setError(r.error)
@@ -167,15 +170,17 @@ export function MannequinCard({ active, root, onOpen, onBoard, bodies }: {
         <details><summary>오류 상세</summary><p className="hint">{listError}</p></details>
       </div> : items === null ? <p className="hint">자세·동작 읽는 중…</p> : null}
       {(['poses', 'motion'] as const).map((kind) => {
-        const rows = (items ?? []).filter((i) => i.kind === kind)
+        const all = (items ?? []).filter((i) => i.kind === kind)
+        const rows = kind === 'poses' ? all : all.filter(item => inView(item, filter))
         return (
           <div key={kind} className="mannequin-group">
             <span className="hint">{kind === 'poses' ? '자세 모음' : '동작'}</span>
+            {kind === 'motion' && all.length > 0 && <ViewFilter rows={all} choice={filter} onPick={setChoice} />}
             {items && rows.length === 0 ? <p className="hint">{kind === 'motion' ? '동작 없음' : '자세 모음 없음'}</p> : null}
             {rows.map((item) => (
               <div key={item.id} className="mannequin-row">
                 <button type="button" className="name name-link" disabled={!!busy || item.problem !== null} onClick={() => onOpen(item.kind, item.id)}>{item.name}</button>
-                <span className="hint">{itemWords(item)}</span>
+                <span className="hint">{kind === 'motion' && <span className="mb-tag" data-none={!item.viewpoints.length || undefined}>{viewWords(item.viewpoints)} · </span>}{itemWords(item)}</span>
                 <button type="button" className="btn" disabled={!!busy || !!item.removeWhy} onClick={() => remove(item)}
                   aria-label={`${item.name} 지우기`}>지우기</button>
                 {item.removeWhy ? <span className="hint">{item.removeWhy}</span> : null}

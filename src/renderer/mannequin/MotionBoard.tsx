@@ -15,9 +15,10 @@ import { VIEW_LABELS } from '../library/direct/viewpoint'
 import { LibraryEditorFrame } from '../library/LibraryEditorFrame'
 import { MotionCard, type SheetModel } from './MotionSheet'
 import { useLibraryMotions } from './useLibraryMotions'
-import './motionBoard.css'
+import { inView, ViewFilter, ViewSet, type ViewChoice } from './ViewFilter'
 
 export interface MotionBoardSettings {
+  filter: ViewChoice
   plan: string
   /** The open motion's id, or a basic motion's. */
   motion: string
@@ -29,7 +30,7 @@ export interface MotionBoardSettings {
   direction: Direction
 }
 
-const defaults: MotionBoardSettings = { plan: '', motion: '', model: '', camera: 'top-down', zoom: 1, joints: false, floor: true, direction: 's' }
+const defaults: MotionBoardSettings = { filter: 'all', plan: '', motion: '', model: '', camera: 'top-down', zoom: 1, joints: false, floor: true, direction: 's' }
 const planKey = (id: string, version: number): string => `${id}/${version}`
 const noPlans: unknown[] = []
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -46,9 +47,10 @@ export function MotionBoard({ root, bodies, initial, onLibrary, onBack, onEdit }
   const [models, setModels] = useState<PreviewModel[]>([])
   const [session, setSession] = useState<{ assetId: string; value: PoseSession } | null>(null)
   const [reads, setReads] = useState(0)
-  const { motions, error } = useLibraryMotions(root, reads)
+  const { motions, error, loading } = useLibraryMotions(root, reads)
   const items = motions?.items ?? null
-  const [busy, setBusy] = useState(false)
+  const [saving, setBusy] = useState(false)
+  const busy = saving || loading
   const [note, setNote] = useState('')
   const [naming, setNaming] = useState('')
   const plans = bodies?.documents ?? noPlans
@@ -72,7 +74,11 @@ export function MotionBoard({ root, bodies, initial, onLibrary, onBack, onEdit }
   const plan = groups.get(planId)
   const ref = useMemo(() => plan && { template: plan.id, templateVersion: plan.version }, [plan?.id, plan?.version])
   const basics = useMemo(() => ref ? basicMotions(ref) : [], [ref, bodies])
-  const compatible = models.filter((model) => ref && holdsPoses(ref, model.fit))
+  const rows = (items ?? []).filter((row) => row.template && row.templateVersion !== null && planKey(row.template, row.templateVersion) === planId && motions?.views.has(row.id))
+  const all = [...rows, ...basics]
+  const filter = settings.filter === 'none' && !all.some(row => inView(row, 'none')) ? 'all' : settings.filter
+  const camera = filter === 'all' || filter === 'none' ? undefined : filter
+  const compatible = models.filter((model) => ref && holdsPoses(ref, model.fit) && (!camera || model.camera === camera))
   const character = compatible.find(({ assetId }) => assetId === settings.model)
   useEffect(() => {
     if (!character) return
@@ -112,15 +118,15 @@ export function MotionBoard({ root, bodies, initial, onLibrary, onBack, onEdit }
     if (window.confirm(`「${item.name}」 동작을 지울까요?${started}`)) void run(() => api.remove(root, 'motion', item.id), () => change({ motion: '' }))
   }
 
-  const rows = (items ?? []).filter((row) => row.template && row.templateVersion !== null && planKey(row.template, row.templateVersion) === planId && motions?.views.has(row.id))
-  const card = (key: string, name: string, motion: MotionDoc, words: string, actions: React.ReactNode, view?: MannequinDocView): React.JSX.Element =>
-    <MotionCard key={key} id={key} name={name} words={words} motion={motion} open={key === settings.motion} onPick={() => pick(key)}
+  const card = (key: string, name: string, motion: MotionDoc, viewpoints: CharacterCamera[], words: string, actions: React.ReactNode, view?: MannequinDocView): React.JSX.Element =>
+    <MotionCard key={key} id={key} name={name} words={words} viewpoints={viewpoints} motion={motion} open={key === settings.motion} onPick={() => pick(key)}
       actions={view && naming === key ? <NameField name={name} onDone={(next) => rename(view, next)} /> : actions}
       root={root} docId={view?.id} hash={view?.hash} model={model} plans={plans} look={settings} zoom={settings.zoom}
       direction={settings.direction} onDirection={(direction) => change({ direction })} />
   const saved = (item: MannequinLibraryItem): React.JSX.Element => {
     const view = motions!.views.get(item.id)!
-    return card(item.id, item.name, view.document as MotionDoc, item.owner?.name ?? '', <>
+    return card(item.id, item.name, view.document as MotionDoc, item.viewpoints, item.owner?.name ?? '', <>
+      <ViewSet item={item} busy={busy} onChange={next => void run(() => api.setViewpoints(root, item.id, next))} />
       <button type="button" className="btn" disabled={busy} onClick={() => onEdit({ ...settings, plan: planId, motion: item.id, model: character?.assetId ?? item.owner?.assetId ?? '' })}>자세 고치기</button>
       <button type="button" className="btn" disabled={busy} onClick={() => void run(() => api.copyMotion(root, item.id), added)}>복사해서 바꾸기</button>
       <button type="button" className="btn" disabled={busy} onClick={() => setNaming(item.id)}>이름 바꾸기</button>
@@ -128,8 +134,10 @@ export function MotionBoard({ root, bodies, initial, onLibrary, onBack, onEdit }
       {item.removeWhy ? <small>{item.removeWhy}</small> : null}
     </>, view)
   }
-  const mine = rows.filter((row) => !row.owner)
-  const owned = rows.filter((row) => row.owner)
+  // Changing a tag can remove the open row from this filter. Keep it until the person closes it.
+  const visible = rows.filter(row => row.id === settings.motion || inView(row, filter))
+  const mine = visible.filter((row) => !row.owner)
+  const owned = visible.filter((row) => row.owner)
 
   return (
     <LibraryEditorFrame className="ed-app motion-board" top={{ root, crumbs: [
@@ -138,7 +146,7 @@ export function MotionBoard({ root, bodies, initial, onLibrary, onBack, onEdit }
       <div className="mb-top">
         <div className="mb-plans" role="group" aria-label="몸 틀">
           {Array.from(groups, ([key, { id, version, label }]) => <button key={key} type="button" className="body-thumb-pick" aria-label={label} aria-pressed={key === planId}
-            onClick={() => change({ plan: key, motion: '', model: '' })}>
+            onClick={() => change({ plan: key, filter: filter === 'none' ? 'all' : filter, motion: '', model: '' })}>
             <BodyPlanThumb id={id} version={version} label={label} /><span className="body-thumb-name">{label}</span>
           </button>)}
         </div>
@@ -147,7 +155,7 @@ export function MotionBoard({ root, bodies, initial, onLibrary, onBack, onEdit }
             <option value="">몸 틀 기본 모형</option>
             {compatible.map((c) => <option key={c.assetId} value={c.assetId}>{c.name} · {c.version}판</option>)}
           </select></label>
-          {character ? null : <label>시점 <select aria-label="시점" className="input" value={settings.camera} onChange={(event) => change({ camera: event.target.value as CharacterCamera })}>
+          {character || camera ? null : <label>시점 <select aria-label="시점" className="input" value={settings.camera} onChange={(event) => change({ camera: event.target.value as CharacterCamera })}>
             {Object.entries(VIEW_LABELS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </select></label>}
           <label>배율 <select aria-label="배율" className="input" value={settings.zoom} onChange={(event) => change({ zoom: Number(event.target.value) as MotionBoardSettings['zoom'] })}>
@@ -157,19 +165,23 @@ export function MotionBoard({ root, bodies, initial, onLibrary, onBack, onEdit }
           <label title="옆모습에서 보입니다"><input type="checkbox" checked={settings.floor} onChange={(event) => change({ floor: event.target.checked })} />바닥선</label>
         </div>
       </div>
+      {items && <ViewFilter rows={all} choice={filter} onPick={next => {
+        const camera = next === 'all' || next === 'none' ? undefined : next
+        change({ filter: next, motion: '', camera: camera ?? settings.camera, model: camera && camera !== character?.camera ? '' : settings.model })
+      }} />}
       <main className="mb-main">
         <p className="mb-note" role="status" aria-label="동작 관리 알림">{note || error || (!items ? '동작 읽는 중…' : '')}</p>
         {items && ref ? <>
           <section aria-label="내 동작">
             <h2>내 동작</h2>
             {mine.map(saved)}
-            <button type="button" className="mb-new" disabled={busy} onClick={() => void run(() => api.startMotion(root, ref), added)}>＋ 빈 동작</button>
+            <button type="button" className="mb-new" disabled={busy} onClick={() => void run(() => api.startMotion(root, ref, camera), added)}>＋ 빈 동작</button>
             {mine.length ? null : <p className="hint">아래 기본 동작을 눌러 내 동작으로 만들 수 있습니다.</p>}
           </section>
           {owned.length ? <section aria-label="캐릭터 동작"><h2>캐릭터 동작</h2>{owned.map(saved)}</section> : null}
           <section aria-label="기본 동작">
             <h2>기본 동작</h2>
-            {basics.map(({ id, name, doc }) => card(id, name, doc, '', <button type="button" className="btn" disabled={busy} onClick={() => void run(() => api.startBasic(root, ref, id), added)}>복사해서 바꾸기</button>))}
+            {basics.filter(row => inView(row, filter)).map(({ id, name, doc, viewpoints }) => card(id, name, doc, viewpoints, '', <button type="button" className="btn" disabled={busy} onClick={() => void run(() => api.startBasic(root, ref, id), added)}>복사해서 바꾸기</button>))}
           </section>
           {items.filter((row) => row.problem).map((row) => <p className="hint" key={row.id}>{row.name} · {row.problem}</p>)}
         </> : null}

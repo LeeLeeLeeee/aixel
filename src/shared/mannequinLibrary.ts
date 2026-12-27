@@ -28,6 +28,8 @@ export interface MannequinLibraryItem {
   removeWhy?: string | null
   /** With `removeWhy`: the character whose own copy this motion is (its 자세 screen edits it). */
   owner?: { assetId: string; name: string }
+  /** Characters that reference this motion, for suggesting unset viewpoints. */
+  usedBy?: { name: string; camera?: AssetViewpoint }[]
   /** With `removeWhy`: 「캐릭터 · 동작」 copies made from this motion. They keep their own poses when it is deleted. */
   startedBy?: string[]
 }
@@ -50,6 +52,7 @@ export type MannequinDocAction =
 
 /** A character whose 모형 can show a library motion (its newest confirmed 모형 판). */
 export interface PreviewModel {
+  camera?: AssetViewpoint
   assetId: string
   name: string
   version: number
