@@ -21,6 +21,18 @@ describe('parseOpenRequest (M36a 「aixel에서 열기」)', () => {
 describe('W208 「aixel에서 만들기」', () => {
   const good = { library: '/lib', screen: 'new-asset', kind: 'character', name: ' 등불지기 ', request: '낡은 외투를 입은 사람\n등불을 든다', gameId: 'g-1', plan: { id: 'plan-1', piece: 'person-1' } }
 
+  it('takes room props with a footprint and headroom independently of game plans', () => {
+    const form = { cols: 5, rows: 2, heightAllowance: 1, view: 'top-down', tileSize: 16 }
+    const room = { game: '물길', name: '나루', form }
+    const idea = { library: '/lib', screen: 'new-asset', kind: 'prop', gameId: 'g', name: '갈대', request: '연두색', room }
+    expect(parseOpenRequest(idea)).toEqual(idea)
+    expect(parseOpenRequest({ ...idea, plan: good.plan })).toBeNull()
+    expect(parseOpenRequest({ ...idea, kind: 'item' })).toBeNull()
+    for (const bad of [{ cols: 9 }, { rows: 0 }, { heightAllowance: -1 }, { view: 'front' }, { tileSize: 0 }]) {
+      expect(parseOpenRequest({ ...idea, room: { ...room, form: { ...form, ...bad } } })).toBeNull()
+    }
+  })
+
   it('takes a filled-in new asset and keeps only the agreed fields', () => {
     expect(parseOpenRequest(JSON.stringify({ ...good, extra: 1 }))).toEqual({ ...good, name: '등불지기' })
     expect(newAssetProblem(good)).toBeNull()
