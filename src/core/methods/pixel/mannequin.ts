@@ -13,8 +13,8 @@ import {
   numberText, poseValueProblem, type MannequinEdit, type MannequinPath, type MannequinExtra, type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId, type Vec3
 } from '../../../shared/mannequin'
 import { editWords, fitToPicture, opaqueBox } from '../../../shared/mannequinHandles'
-import { fitBodyToPicture, LEG_ON_PICTURE_MIN, placeOnPicture, shortBody } from '../../../shared/placeOnPicture'
-import { bodyValues, guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
+import { bodyMatches, fitBodyToPicture, LEG_ON_PICTURE_MIN, placeOnPicture, shortBody } from '../../../shared/placeOnPicture'
+import { guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
 import type { PixelDocument, RigPartLayer } from './document'
 import type { MethodContext } from '../../method'
 import { renderPixelLayers } from './render'
@@ -333,9 +333,7 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
   if (box && mBottom >= 0) {
     const target = shortBody(fit, picture, box)
     if (target) {
-      const { head, torso, leg } = bodyValues(model.template, fit.body)
-      const height = head + torso + leg + 0.1
-      const ok = Math.abs(head / height - target.head) < 0.12 && Math.abs(leg / height - target.leg) < 0.12
+      const ok = bodyMatches(fit, target.body)
       checks.push({ id: 'proportions', level: 'warn', ok, text: ok ? '머리와 다리 비율이 손질 그림과 비슷합니다'
         : '머리나 다리의 길이가 그림과 다릅니다. 「손질 그림에 맞추기」로 비율을 맞춰 주세요' })
     }

@@ -6,7 +6,7 @@ import { bodyPlanFor } from './bodyPlan'
 import { drawPose, plantChainShares } from './drawPose'
 import type { MannequinFit } from './mannequin'
 import { fitToPicture, insideCanvas, opaqueBox } from './mannequinHandles'
-import { partMask, posedModel, screenBounds } from './mannequinModel'
+import { bodyValues, partMask, posedModel, screenBounds } from './mannequinModel'
 
 type Picture = { width: number; height: number; data: ArrayLike<number> }
 
@@ -31,9 +31,11 @@ export function shortBody(fit: MannequinFit, picture: Picture, box = opaqueBox(p
   while (feet < height && row(bottom - feet).runs >= 2) feet++
   if (feet < 2 || feet > height * 0.16 || row(bottom - feet).runs !== 1) return null
   let widest = 0, neck = 0, narrowest = Infinity
+  const solid: { y: number; width: number }[] = []
   for (let y = 0; y < height * 0.65; y++) {
     const { width, runs } = row(top + y)
     if (runs !== 1) continue
+    solid.push({ y, width })
     if (y < height * 0.45) widest = Math.max(widest, width)
     else if (width < narrowest) {
       narrowest = width
@@ -41,15 +43,26 @@ export function shortBody(fit: MannequinFit, picture: Picture, box = opaqueBox(p
     }
   }
   if (widest < height * 0.67 || narrowest > widest * 0.9) return null
+  // A hat brim, a held weapon or a wing is broad for a few rows only; a big head is broad for most rows below its ears.
+  const head = solid.filter(({ y }) => y < neck)
+  if (head.filter(({ width }) => width >= height * 0.5).length < head.length / 2) return null
   // Include the thigh inside the belly. Neck and pelvis together take 0.1 of the standing height.
   const leg = Math.min(0.19, feet / height + 0.1)
-  const head = Math.min(neck / height, 0.75 - leg)
-  return { head, leg, torso: 0.9 - head - leg, arm: 0.22, depth: 0.3 }
+  const headShare = Math.min(neck / height, 0.75 - leg)
+  return { body: { head: headShare, leg, torso: 0.9 - headShare - leg, arm: 0.22, depth: 0.3 }, feet }
+}
+
+/** Whether the model's head and legs take about the share of its height they take on the picture. */
+export function bodyMatches(fit: MannequinFit, target: { head: number; leg: number }): boolean {
+  const { head, torso, leg } = bodyValues(bodyPlanFor(fit), fit.body)
+  const height = head + torso + leg + 0.1
+  return Math.abs(head / height - target.head) < 0.12 && Math.abs(leg / height - target.leg) < 0.12
 }
 
 export function fitBodyToPicture(fit: MannequinFit, picture: Picture): MannequinFit {
-  const body = shortBody(fit, picture)
-  if (!body) return { ...fit, ...placeOnPicture(fit, picture) }
+  const body = shortBody(fit, picture)?.body
+  // Proportions that already match stay as the person set them.
+  if (!body || bodyMatches(fit, body)) return { ...fit, ...placeOnPicture(fit, picture) }
   const rest = { ...fit.rest }
   // Keep the feet apart when the default drawing stride would hide one under the belly.
   const standard = drawPose(bodyPlanFor(fit), fit.view)

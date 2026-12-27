@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Matrix4 } from 'three'
 import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { drawPoseFit, guidePng, initialFit, mannequinChanges, mannequinChecks, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { fitBodyToPicture } from '../../src/shared/placeOnPicture'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { addMannequin, confirmStage, createCharacter, listStages, openStage } from '../../src/core/stages'
@@ -291,6 +292,28 @@ describe('짧은 다리의 옆모습', () => {
     expect(fit.body.head).toBeCloseTo(26 / 48, 1)
     expect(fit.body.leg).toBeLessThan(0.2)
     expect(mannequinChecks(fit, picture).filter((check) => !check.ok)).toEqual([])
+  })
+
+  it('긴 외투를 입은 사람은 넓은 모자나 옆으로 든 무기가 있어도 머리가 큰 몸으로 보지 않는다', () => {
+    for (const [left, top, right, bottom] of [[26, 12, 70, 15], [55, 36, 92, 38]]) {
+      const picture = blankImage(96, 96)
+      for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+        const body = y < 14 ? false : y < 28 ? x >= 41 && x <= 55 : y < 73 ? x >= 42 && x <= 54
+          : y < 78 && ((x >= 40 && x <= 45) || (x >= 51 && x <= 56))
+        if (body || (x >= left && x <= right && y >= top && y <= bottom)) setPixel(picture, x, y, RED)
+      }
+      expect(drawPoseFit('humanoid', view, picture).body).toEqual({})
+    }
+  })
+
+  it('비율이 맞으면 사람이 정한 몸 값을 두고 크기와 자리만 맞춘다', () => {
+    const picture = roundBody()
+    const fit = drawPoseFit('humanoid', view, picture)
+    const mine = { ...fit, scale: 30, body: { ...fit.body, head: 0.5, arm: 0.3, depth: 0.2 } }
+    const next = fitBodyToPicture(mine, picture)
+    expect(next.body).toEqual(mine.body)
+    expect(next.rest).toEqual(mine.rest)
+    expect(next.scale).not.toBe(30)
   })
 
   it('두 발이 보이지 않거나 다른 방향과 몸이면 사람형 비율을 추측하지 않는다', () => {

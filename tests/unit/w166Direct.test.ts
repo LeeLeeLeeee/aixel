@@ -103,6 +103,28 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
     }
   }, 60_000)
 
+  it('큰 그림에서 낮은 발의 색만 달라도 두 발을 구별한 것으로 본다', async () => {
+    const { asset } = await createCharacter(lib.root, { name: '큰 동글', request: '동글', gameId: null, partRig: 'biped', mannequin: true })
+    const at = { root: lib.root, assetId: asset.meta.assetId }
+    const picture = blankImage(160, 160)
+    const feet = [[62, 77], [83, 98]]
+    for (let y = 24; y <= 151; y++) for (let x = 26; x <= 134; x++) {
+      if (y < 93 || (y < 150 ? Math.abs(x - 80) <= 38 : feet.some(([a, b]) => x >= a && x <= b))) setPixel(picture, x, y, '#e0a458')
+    }
+    await seedTouch(asset, picture, ['#e0a458', '#914827'])
+    await confirmTestStage({ ...at, stageId: MANNEQUIN_STAGE })
+    const made = await poseSession(at, { type: 'create', name: '걷기', request: '', template: 'humanoid-walk' }, options)
+    await poseSession(at, { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
+    const { folder, stage, job, take } = await run('걷기', { kind: 'stage' }, 'codex', at.assetId)
+    await paint(folder, job, (image, number) => {
+      const [left, right] = feet[number <= 3 ? 0 : 1]
+      for (let y = 150; y <= 151; y++) for (let x = left; x <= right; x++) setPixel(image, x, y, '#914827')
+    })
+    await take()
+    const view = await openMotion({ ...at, stageId: stage.stageId })
+    expect(view.planChecks!.filter(({ text }) => text.includes('발이 거의'))).toEqual([])
+  }, 60_000)
+
   it('실행 폴더에 베이스, 자세, 팔레트, 컷마다의 영역을 넣고 보기 명령 하나만 준다', async () => {
     const { cli, folder, job } = await run('걷기', { kind: 'stage' })
     expect(cli).toMatchObject({ direct: true, write: true, command: [join(options.resourceRoot, 'resources/stages/look.sh'), options.pythonPath, folder, 'direct_look', 'codex'] })
