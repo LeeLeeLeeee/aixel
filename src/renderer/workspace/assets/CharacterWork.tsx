@@ -193,7 +193,7 @@ export function CharacterWork(props: Omit<Parameters<typeof CharacterWorkSurface
   </>
 }
 
-function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onStage, onOld, onInspect, onRecut, onWorkPlace, onSendDetails, onModel, onBody, onEditBody }: {
+function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onPortrait, onStage, onOld, onInspect, onRecut, onWorkPlace, onSendDetails, onModel, onBody, onEditBody }: {
   root: string
   assetId: string
   want: CharacterWant
@@ -203,6 +203,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   children?: React.ReactNode
   keyboardTarget: { current: string | null }
   onWorkPlace: (current: { assetId: string; stageId: string } | null) => void
+  onPortrait: (fields: import('../../library/NewAssetScreen').PortraitFields) => void
   onLibrary: () => void
   onSendDetails: (confirmOld: boolean) => void
   onModel: () => void
@@ -992,6 +993,12 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       void load()
     })
   }
+  const full = tasks.stages.find(({ def }) => def.id === '04-touch')?.versions.at(-1)
+  const portraitCommand: WorkspaceCommand | null = full ? {
+    id: 'portrait', label: '＋ 표정', disabledWhy: busy,
+    run: () => onPortrait({ name: assetName, preview: full.preview, gameId: game.info?.gameId,
+      ref: { assetId, stageId: '04-touch', version: full.version, hash: full.documentHash } })
+  } : null
   const motionRows: WorkspaceTask[] = [
     ...motions.map((m) => ({ id: m.stageId, label: m.name, status: m.version ? `끝 · ${m.version}판` : motionPictureWords(m),
       current: pathBase?.stageId === m.stageId && !sendOpen, open: () => openMotion(m.stageId) })),
@@ -1142,6 +1149,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       ['stand', initialPoseBase(tasks.initialPose) === 't' ? { open: openStanding, disabledWhy: standWhy } : { disabledWhy: mapWords.stand }],
       ['import', { disabledWhy: mapWords.import }]
     ])
+    if (portraitCommand) actions.set(portraitCommand.id, { open: portraitCommand.run, disabledWhy: busy })
     if (standing) actions.set(standing.stageId, { open: openStanding })
     const basisCommands: Record<string, WorkspaceCommand> = {
       stand: standCommand,
@@ -1206,10 +1214,10 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       await window.aixelMotions.setGoal({ root, assetId }, value)
       await load()
     } }, todo: { current, name, why: work?.why, done: work?.done, keyboardTarget, run, history: runs, running: waiting }, map: steps.flatMap(s => s.id === 'new'
-      ? [s, { ...s, id: importCommand.id, name: importCommand.label, lockedWhy: null }]
+      ? [s, ...[portraitCommand, importCommand].flatMap(command => command ? [{ ...s, id: command.id, name: command.label, running: false, lockedWhy: null }] : [])]
       : [s]).map((s) => {
       const action = actions.get(s.id)
-      const lock = action?.disabledWhy ? s.kind === 'trail' ? action.disabledWhy : s.kind === 'new' && s.id !== importCommand.id ? mapWords.bodyFirst : s.group === 'body' ? standingBody ? mapWords.jointsFirst : mapWords.modelFirst : action.disabledWhy : null
+      const lock = action?.disabledWhy ? s.kind === 'trail' ? action.disabledWhy : s.id === 'new' ? mapWords.bodyFirst : s.group === 'body' ? standingBody ? mapWords.jointsFirst : mapWords.modelFirst : action.disabledWhy : null
       // 손질은 픽셀 원본을 준비하는 화면도 맡는다. 준비 전에도 그곳에서 시작할 수 있다.
       const held = s.kind === 'touch' ? tasks.stages.find(({ def }) => def.id === '04-touch')?.heldWhy : s.lockedWhy
       const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? held ?? (action?.open ? null : mapWords.touchFirst)

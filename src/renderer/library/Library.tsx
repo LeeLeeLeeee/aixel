@@ -14,7 +14,7 @@ import { fixLeftPick, libraryPage, madeIds, madeSummary, unsentVersions, type Ba
 import { askDesignStep } from '../workspace/characterTabs'
 import { OUTCOME_CHIPS } from './BatchRows'
 import type { TilesetRemake } from './TileFields'
-import { hasBackForm, NewAssetScreen, type AskPick, type SketchCharacterFields } from './NewAssetScreen'
+import { hasBackForm, NewAssetScreen, type AskPick, type PortraitFields, type SketchCharacterFields } from './NewAssetScreen'
 import { setSentText, type EffectSetSummary } from '../../shared/effectSets'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
 import { sentSuccess, sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
@@ -37,7 +37,7 @@ import { palettePictureStageIds } from '../../shared/palettes'
 import { SCENE_METHOD } from '../../shared/scene'
 import type { ExportPreviewResult } from '../../shared/exportPreview'
 
-export type { SketchCharacterFields } from './NewAssetScreen'
+export type { PortraitFields, SketchCharacterFields } from './NewAssetScreen'
 
 const THUMB = { width: 112, height: 72 }
 const FILTERS: FilterKey[] = ['all', 'mine', 'work', 'wait', 'changed', 'blocked']
@@ -176,7 +176,7 @@ export function useStageViews(library: LibraryView | null, active: boolean, chan
 
 export type { LibTab } from './LibraryEditorFrame'
 
-export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, list, setList, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, initialTileset, initialPlanned, onMaking, sketchId, sketchVisit, initialTab, showList, onSketch }: {
+export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, list, setList, taskOrder, setTaskOrder, initialDesign, initialBody, initialPortrait, initialDoorWall, initialTileset, initialPlanned, onMaking, sketchId, sketchVisit, initialTab, showList, onSketch }: {
   stageViews: ReturnType<typeof useStageViews>
   onMotionBoard: () => void
   hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; /** W144: another tab, the new-asset form or a style was shown. */ onMoved: () => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
@@ -191,6 +191,7 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
   taskOrder: TaskOrder | null
   setTaskOrder: (order: TaskOrder | null) => void
   initialDesign?: DesignSelection
+  initialPortrait?: PortraitFields
   initialBody?: SketchCharacterFields
   /** W96: a box wall set's 「이 벽에 맞는 문틀 벌 만들기」: the new-asset screen opens as 문틀 벌 with it picked. */
   initialDoorWall?: string
@@ -216,7 +217,7 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
   // W66 (U6b): the list or the new-asset screen, the list's filter, and what 「N개 만들기」 just did. A form left for another
   // screen (a body plan, a render, 「시작 모양 관리」, 「선으로 모양 그리기」) comes back on the new-asset screen.
   const [page, dispatch] = useReducer(libraryPage, null, (): LibraryPage => ({
-    making: !!initialDesign || !!initialBody || (!showList && hasBackForm()), filter: 'all', notice: null
+    making: !!initialPortrait || !!initialDesign || !!initialBody || (!showList && hasBackForm()), filter: 'all', notice: null
   }))
   // The run menu can reopen the same sketch after a tab change, without remounting the library.
   useEffect(() => {
@@ -417,6 +418,7 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
     }
   }
 
+  const [portrait, setPortrait] = useState(initialPortrait)
   const making = page.making && !!library
   const notice = page.notice
   const newAsset = (): void => {
@@ -531,8 +533,8 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
           void window.aixel.currentLibrary().then(onResult)
         }} />}
       {library ? (
-        <NewAssetScreen key={library.root} hidden={!!hidden || !making || !!styleEditor} libraryName={library.name} onCancel={() => dispatch({ type: 'cancel' })} onBusy={(busy) => { setScreenBusy(busy); onMaking?.(busy) }}
-          root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)}
+        <NewAssetScreen key={portrait?.ref.assetId ?? library.root} hidden={!!hidden || !making || !!styleEditor} libraryName={library.name} onCancel={() => { setPortrait(undefined); dispatch({ type: 'cancel' }) }} onBusy={(busy) => { setScreenBusy(busy); onMaking?.(busy) }}
+          root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} initialPortrait={portrait} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)}
           names={library.assets.filter((a) => !a.problem).map((a) => a.name)} ask={ask} paletteRev={paletteRev} styleRev={styleRev} savedStyle={savedStyle}
           onRedoMaterial={(assetId, materialRedoReason) => onOpen({ assetId, stageId: MATERIAL_FINISH_STAGE, materialRedoReason })}
           onNewStyle={() => setStyleEditor({ fromForm: true })} onMade={(t) => {

@@ -21,7 +21,7 @@ import type { MannequinDocKind } from '../shared/mannequinLibrary'
 import { LAYERS_STAGE } from '../shared/characterLayers'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import type { MethodEditorRegistry } from './editor/methodEditors'
-import { Library, useStageViews, type LibTab, type OpenTarget, type TaskOrder, type LibraryList, type SketchCharacterFields } from './library/Library'
+import { Library, useStageViews, type LibTab, type OpenTarget, type TaskOrder, type LibraryList, type PortraitFields, type SketchCharacterFields } from './library/Library'
 import { LibraryEditorExitContext, LibraryEditorMenuContext, type LibraryEditorLeave } from './library/LibraryEditorFrame'
 import { allPictures, type DesignSelection } from './library/InputFields'
 import { StageScreen } from './stage/StageScreen'
@@ -62,6 +62,7 @@ const METHOD_EDITORS: MethodEditorRegistry = new Map([['paint', PaintEditor], ['
 type LibraryScreen = {
   kind: 'library'
   fromRender?: { root: string; design: DesignSelection }
+  fromPortrait?: { root: string; fields: PortraitFields }
   fromBody?: { root: string; fields: SketchCharacterFields }
   /** W96: 「이 벽에 맞는 문틀 벌 만들기」: 새 에셋 opens as 문틀 벌 with this wall set picked. */
   fromTileset?: { root: string; remake: import('./library/TileFields').TilesetRemake }
@@ -566,6 +567,7 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
     onMotionBoard={() => setScreen({ kind: 'motionBoard' })}
     onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })}
     initialDesign={libraryScreen?.fromRender?.root === library?.root ? libraryScreen?.fromRender?.design : undefined}
+    initialPortrait={libraryScreen?.fromPortrait?.root === library?.root ? libraryScreen?.fromPortrait?.fields : undefined}
     initialBody={libraryScreen?.fromBody?.root === library?.root ? libraryScreen?.fromBody?.fields : undefined}
     initialTileset={libraryScreen?.fromTileset?.root === library?.root ? libraryScreen?.fromTileset?.remake : undefined}
     initialPlanned={libraryScreen?.fromPlan} onMaking={(busy) => { making.current = busy }}
@@ -604,6 +606,11 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
         go()
       }} keyboardTarget={keyboardTarget} key={`${library.root}/${assetId}/${workKind}/${want.kind === 'motion' ? want.stageId : stageVisit.current}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
+      onPortrait={(fields) => {
+        const go = (): void => setScreen({ kind: 'library', fromPortrait: { root: library.root, fields } })
+        if (layerExitGuard.current) return layerExitGuard.current(go)
+        go()
+      }}
       onWorkPlace={onWorkPlace}
       onModel={() => {
         stageVisit.current++

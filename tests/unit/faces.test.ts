@@ -9,12 +9,13 @@ import { writeExportBundle } from '../../src/core/exportBundle'
 import { readExportPreview } from '../../src/core/sendToGame'
 import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
-import { characterGraph, createCharacter, TOUCH } from '../../src/core/stages/character'
+import { characterGraph, createCharacter, readCharacterSpec, TOUCH } from '../../src/core/stages/character'
 import { faceColors, faceProblems, movedPicture } from '../../src/core/stages/facePicture'
 import { completeFaceRun, prepareFaceCli } from '../../src/core/stages/faceRun'
 import { changeBook } from '../../src/core/stages/faceStore'
 import { faceAction } from '../../src/core/stages/faces'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { readCandidates } from '../../src/core/stages/state'
 import { prepareStageRun } from '../../src/core/stages/runs'
 import type { FaceAction, FaceJob, FaceValues } from '../../src/shared/face'
 import { swingEar, tiltHead } from '../../src/shared/faceShape'
@@ -96,6 +97,20 @@ beforeEach(ready)
 afterAll(() => rm(temp, { recursive: true, force: true }))
 
 describe('W245 표정', () => {
+  it('확정한 전신을 얼굴 요청의 참고 그림에만 넣는다', async () => {
+    const full = await portrait({ range: 'full', face: 'visible' })
+    const version = (await new StageStore(full, TOUCH).latestVersion())!
+    const portraitReference = { assetId: full.meta.assetId, stageId: TOUCH, version: version.version, hash: version.documentHash }
+    const { asset: face } = await createCharacter(lib.root, {
+      name: '여우의 얼굴', request: '여우', gameId: null, portraitReference, composition: { range: 'face', face: 'visible', view: 'front' }
+    })
+    const { references } = await readCharacterSpec(face)
+    expect(references).toHaveLength(1)
+    expect(await face.blobs.get(references[0].blob)).toEqual(encodePng(calm()))
+    expect(await readCandidates(face)).toEqual([])
+    expect(characterGraph(face).faces).toBe(true)
+  })
+
   it('옆모습과 가려진 얼굴에는 표정 단계가 없다', async () => {
     expect(characterGraph(asset).faces).toBe(true)
     for (const composition of [{ range: 'upper', face: 'visible', view: 'side' }, { range: 'face', face: 'covered', view: 'front' }] as const) {
