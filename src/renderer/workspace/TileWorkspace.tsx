@@ -216,6 +216,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const motion = p.candidate || p.going || check ? null : p.waiting ? result?.tileMotion : savedMotion
   const draftPicture = stage.draft?.preview ?? stage.versions.at(-1)?.preview
   const design = stage.design?.candidates ?? []
+  const sole = p.kind === 'material' && !stage.versions.length && !stage.design?.pickedId && design.length === 1 ? design[0].id : null
+  const autoPicked = useRef<string | null>(null)
+  useEffect(() => {
+    if (!sole || p.busy || p.going || p.opening || autoPicked.current === sole) return
+    autoPicked.current = sole
+    p.onPick(sole)
+  }, [sole, p.busy, p.going, p.opening, p.onPick])
   const designPicture = design.find(({ id }) => id === stage.design?.pickedId) ?? design[0]
   const settings = work?.settings ?? p.stages.find(({ kindPanel }) => kindPanel?.tileSettings)?.kindPanel?.tileSettings
   // W82 T1: a 16-piece tileset has a 시험 맵 (W83 qmap: quarter view too); the main process says so with the map itself.

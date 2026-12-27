@@ -258,6 +258,8 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const [said, setSaid] = useState<{ stageId: string; text: string | null }>({ stageId, text: props.note })
   const [busy, setBusy] = useState(false)
   const [relist, setRelist] = useState(0)
+  // Only a direct transition from an explicit material confirmation continues the first calculation.
+  const [materialStep, setMaterialStep] = useState<string | null>(null)
   const runs = useAssetRuns(root, assetId)
   const deferOpeningFrames = stageId === EFFECT_FRAMES_STAGE && !props.classic
 
@@ -362,6 +364,9 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       key={`${assetId}/${stage.def.id}`}
       graph={graph}
       workspace={!props.classic}
+      onStage={(...args) => { setMaterialStep(null); props.onStage(...args) }}
+      continuingMaterial={materialStep === stageId}
+      onMaterialStep={(id) => { setMaterialStep(id); props.onStage(id) }}
       onGraphChanged={() => new Promise((done) => {
         onRelisted.current.push(done)
         setRelist((n) => n + 1)
@@ -381,6 +386,8 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
 }
 
 interface BodyProps extends StagesScreenProps {
+  continuingMaterial: boolean
+  onMaterialStep(id: string): void
   workspace?: boolean
   graph: StageGraph
   /** Reads the stage list again (a direction set added 07). Done once it is on screen. */
@@ -1088,6 +1095,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     p.onStage(MANNEQUIN_STAGE, `모형 맞춤${overlap ? ` · ${overlap.text}` : ''}`)
   }
   const [areaReview, setAreaReview] = useState<{ revision: number; draftHash: string; total: number; noticed: AreaPictures[] } | null>(null)
+  const materialPlan = !p.classic && kind === 'material' && stage.coverPlan?.journey === 'ai-tile' && !stage.versions.length ? stage.coverPlan : null
+  const openCover = async (plan: NonNullable<StageView['coverPlan']>) => {
+    const made = await makeCover(root, assetId, plan, !stage.coverPlan)
+    if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: made.stageId, note: made.note })
+    else p.setMessage(made.error)
+  }
+  const toTiles = materialPlan && p.continuingMaterial && stage.def.id === MATERIAL_FINISH_STAGE && p.onOpenAsset
   const confirmWithAreas = async (accepted: typeof areaReview): Promise<void> => {
     if (!stage.draft || p.busy) return
     p.setBusy(true)
@@ -1127,6 +1141,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       }
       p.applyStage(result, stage.def.id)
       if (result.ok) setConfirmReason('')
+      if (result.ok && materialPlan) {
+        if (toTiles) return await openCover(materialPlan)
+        const after = stages.find(({ def }) => def.inputs.includes(stage.def.id))
+        if (after && !after.versions.length && !after.draft && !runs.some(({ target }) => target.stageId === after.def.id)) p.onMaterialStep(after.def.id)
+        return
+      }
       // Confirming 07 lists one 08 stage per drawn direction; 06 opens 「부위로 몸 틀 초안 만들기」 and the 모형 may name
       // the character's plan (M12d 이어서: the 06 card stayed at 「06 부위를 확정하면」 until the asset was opened again).
       // M41: the first 06 움직임 version makes 06 the stage the bundle is sent from.
@@ -2180,6 +2200,25 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     disabledWhy: stage.versions.length ? null : '디자인을 먼저 확정해 주세요'
   } : null
 
+  const blocks = [...(result?.tileProtection ?? []), ...(result?.tileChecks ?? [])]
+    .filter(({ ok, level, id }) => !ok && level === 'block' && id !== 'motion-pattern' && !takenPastCheck(stage.def.id, id))
+  const sentMaterial = useRef(false)
+  const receivedMaterial = useRef(false)
+  useEffect(() => {
+    if (!materialPlan || !p.continuingMaterial || p.opening || p.busy || going || stopped || stage.heldWhy || upstreamShown) return
+    if (!waiting) {
+      // Confirming 픽셀 already queues 정리 in the main process.
+      if (sentMaterial.current || !firstRun || sendWhy || !['02-pixel', MATERIAL_FINISH_STAGE].includes(stage.def.id)) return
+      sentMaterial.current = true
+      void send()
+      return
+    }
+    if ((!sentMaterial.current && stage.def.id !== '03-clean') || receivedMaterial.current || !reviewEdit || !result || review.reading || run?.worker.type !== 'app' || run.task.kind !== 'stage') return
+    if (stage.draft?.changedCells || blocks.length || result.tileRepair || result.pixelClashBlockedWhy || result.mineCount || result.overlaps.length) return
+    receivedMaterial.current = true
+    void accept(false)
+  })
+
   if ((p.workspace || (graph.pngOnly && !p.classic)) && kindDesignOn) return (
     <div ref={stagePage} className="app" data-method={graph.method}>
       <DesignWorkspace root={root} assetId={assetId} assetName={p.assetName} stage={stage} runs={runs}
@@ -2229,8 +2268,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         ? '빈 곳 덮개 · 위 재질을 「재질」로 먼저 확정해 새 덮개 타일셋'
         : '재질 조합 · 위·아래 재질을 확정해 두 재질로 새 타일셋' } : {})
     } : null
-    const blocks = [...(result?.tileProtection ?? []), ...(result?.tileChecks ?? [])]
-      .filter(({ ok, level, id }) => !ok && level === 'block' && id !== 'motion-pattern' && !takenPastCheck(stage.def.id, id))
     let command: WorkspaceCommand | null = null
     const repairTile = async (action: RunTileRepairRequest['action']): Promise<void> => {
       if (!result || p.busy) return
@@ -2262,15 +2299,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
     else if (stage.gridRedraw && stage.design?.pickedId) command = { id: 'grid-redraw', label: stage.gridRedraw.label,
       disabledWhy: p.busy ? '처리하는 중' : pickedWorker.why, run: redrawOnGrid }
-    else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
+    else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: toTiles ? '1판 확정 · AI 타일로' : confirmLabel(stage, next), run: () => void confirm(),
       disabledWhy: p.busy ? '처리하는 중' : stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
     else if (coverPlan && stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed' && p.onOpenAsset) command = {
       id: 'make-cover', label: coverPlan.journey === 'ai-tile' ? 'AI 타일 만들기' : coverPlan.journey === 'join-materials' ? (typeof coverPlan.join?.other === 'string' ? '다음 재질 만들기' : '두 재질 합치기') : '덮개 타일셋 만들기', disabledWhy: p.busy ? '처리하는 중' : null,
-      run: () => void once(async () => {
-        const made = await makeCover(root, assetId, coverPlan, !stage.coverPlan)
-        if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: made.stageId, note: made.note })
-        else p.setMessage(made.error)
-      })
+      run: () => void once(() => openCover(coverPlan))
     }
     else if (sendable && !sentHere(sendable.exportVersion) && !following) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
       disabledWhy: stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }

@@ -132,6 +132,69 @@ test('라이브러리와 새 에셋의 재질 목록은 합성 PNG를 쓰거나 
   }
 })
 
+for (const count of [1, 2]) test(`재질 시안 ${count}장 · 첫 계산은 작업본에 받고 각 판은 직접 확정한다`, async () => {
+  const fixture = await lnFixture('재질에서 AI 타일로')
+  try {
+    await fixture.settings({ defaultTool: 'codex', pythonPath: python })
+    const files = [join(fixture.dir, 'soil.png'), join(fixture.dir, 'sand.png')]
+    await writeFile(files[0], texture([170, 120, 78], 4))
+    await writeFile(files[1], texture([220, 160, 100], 5))
+    await fixture.ai.setPlan({ designFiles: files.slice(0, count) })
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      const form = page.locator('.new-screen')
+      await form.getByRole('button', { name: '타일셋', exact: true }).click()
+      await pickIn(page, 'lower', '빈 곳')
+      await openPart(page, 'upper')
+      await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption('')
+      await form.getByLabel('만들 재질 설명').fill('갈색 흙바닥')
+      await form.locator('#new-request').fill('새싹이 자라는 갈색 흙바닥')
+      await form.getByLabel('시안 수', { exact: true }).selectOption(String(count))
+      await form.getByRole('button', { name: /^재질부터 만들기/ }).click()
+      const choices = page.locator('.tw-list-item')
+      const next = page.locator('.ws-next')
+      await expect(choices).toHaveCount(count, { timeout: 30_000 })
+      if (count === 2) {
+        await expect(choices.first()).toHaveAttribute('aria-pressed', 'false')
+        await choices.last().click()
+      }
+      await expect(next).toHaveText(count === 1 ? '시안 1로 확정' : '시안 2로 확정')
+      await next.click()
+      for (const label of ['픽셀', '정리', '손질', '마무리']) {
+        await expect(currentStage(page)).toHaveText(label)
+        await expect(next).toHaveText(label === '마무리' ? '1판 확정 · AI 타일로' : '1판으로 확정', { timeout: 30_000 })
+        if (label === '마무리' && count === 2) {
+          await openStage(page, '손질')
+          await expect(currentStage(page)).toHaveText('손질')
+          await expect(next).toHaveText('다음 단계로')
+          await openStage(page, '마무리')
+          await expect(next).toHaveText('1판으로 확정')
+          await openStage(page, '손질')
+          const repeat = page.getByLabel('재질 3×3 반복')
+          const box = (await repeat.boundingBox())!
+          await page.getByRole('button', { name: '#cc9054', exact: true }).click()
+          for (const offset of [3, 10, 17, 24]) {
+            await repeat.click({ position: { x: box.width / 2 + offset, y: box.height / 2 + 3 } })
+          }
+          await expect(next).toHaveText('2판으로 확정')
+          await expect(next).toBeEnabled()
+          await next.click()
+          await expect(currentStage(page)).toHaveText('손질')
+          await expect(next).toHaveText('다음 단계로')
+          expect(await fixture.calls()).toHaveLength(1)
+          return
+        }
+        await next.click()
+      }
+      await expect(currentStage(page)).toHaveText('AI 타일')
+      await expect(next).toHaveText('타일 한 벌 그리기')
+      expect(await fixture.calls()).toHaveLength(1)
+      await next.click()
+      await expect.poll(async () => (await fixture.calls()).length).toBe(2)
+    })
+  } finally { await fixture.dispose() }
+})
+
 test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 확정 → 「AI 타일 만들기」 → AI 타일 · 옛 계획의 「덮개 타일셋 만들기」도 AI 타일', async () => {
   test.setTimeout(360_000)
   const fixture = await lnFixture('말로 설명 덮개')
