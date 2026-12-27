@@ -111,6 +111,7 @@ export function MannequinCard({ active, root, onOpen, onBoard, bodies }: {
   const [error, setError] = useState('')
   const [choice, setChoice] = useState<ViewChoice>('all')
   const filter = choice === 'none' && !items?.some(item => item.kind === 'motion' && !item.viewpoints.length) ? 'all' : choice
+  useEffect(() => { if (items && filter !== choice) setChoice(filter) }, [items, filter, choice])
   const [listError, setListError] = useState('')
   const [retry, setRetry] = useState(0)
   const defaults = bodyMotionDefaults(bodies?.items ?? [])

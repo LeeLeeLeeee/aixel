@@ -77,6 +77,8 @@ export function MotionBoard({ root, bodies, initial, onLibrary, onBack, onEdit }
   const rows = (items ?? []).filter((row) => row.template && row.templateVersion !== null && planKey(row.template, row.templateVersion) === planId && motions?.views.has(row.id))
   const all = [...rows, ...basics]
   const filter = settings.filter === 'none' && !all.some(row => inView(row, 'none')) ? 'all' : settings.filter
+  // Forget an emptied 'none' choice, or the next blank motion would bring it back.
+  useEffect(() => { if (items && motions && filter !== settings.filter) setSettings((current) => ({ ...current, filter })) }, [items, motions, filter, settings.filter])
   const camera = filter === 'all' || filter === 'none' ? undefined : filter
   const compatible = models.filter((model) => ref && holdsPoses(ref, model.fit) && (!camera || model.camera === camera))
   const character = compatible.find(({ assetId }) => assetId === settings.model)
