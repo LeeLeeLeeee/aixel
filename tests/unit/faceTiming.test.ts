@@ -45,6 +45,13 @@ describe('W245 처음 박자', () => {
     expect(Object.keys(back.values).sort()).toEqual(Object.keys(base.values).sort())
     expect(() => dropCut(split, split.peak)).toThrow('정점')
   })
+  it('머무는 정점 옆에 넣은 컷은 짧게 지나가고 정점이 머무는 시간이 남는다', () => {
+    const sad = faceMotion(fox.rest, { ...fox.angry, ears: fox.rest.ears.map((ear, i) => swingEar(ear, [i ? 185 : 5, 170])) } as FaceValues, 'sad', size)
+    expect(total(sad.cuts)).toBe(3000)
+    expect(sad.cuts.find(({ id }) => id === sad.peak)!.ms).toBeGreaterThan(500)
+    // Turned past level, the outline by the root does not fold into the head.
+    for (const { ears } of Object.values(sad.values)) for (const [i, ear] of ears.entries()) for (const [x] of ear) expect(i ? x > 90 : x < 100).toBe(true)
+  })
   it('눈물은 처음 박자에서 자라며 나오고, 한 컷에 통째로 나오면 알린다', () => {
     const peak = { ...fox.angry, drops: [[[90, 100], [88, 108], [90, 112]]] } as FaceValues
     const sad = faceMotion(fox.rest, peak, 'sad', size)

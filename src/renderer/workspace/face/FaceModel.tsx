@@ -6,7 +6,7 @@ import { dragFace, dragWords, faceHandles, partAt, type FaceHandle } from './fac
 import { FaceLines, FacePane, type FaceBox } from './FacePane'
 
 /** One picture with its model on it. A press picks the part there; only that part's handles show. */
-export function FaceModel({ size, box, picture, bare, dim, under, ghost, ghostFits, area, drawn, values, together, locked, word, onChange, onWord }: {
+export function FaceModel({ size, box, picture, bare, dim, under, ghost, ghostFits, area, drawn, values, rest, together, locked, word, onChange, onWord }: {
   size: FaceSize
   box?: FaceBox
   picture: string
@@ -23,6 +23,8 @@ export function FaceModel({ size, box, picture, bare, dim, under, ghost, ghostFi
   /** The lines the picture was drawn from. */
   drawn: FaceValues
   values: FaceValues
+  /** What the ears may not grow longer than. Left out where the ears at rest are being set. */
+  rest?: FaceValues
   together: boolean
   locked?: boolean
   /** 말로 고치기: a press marks the spot the words are about. */
@@ -46,7 +48,7 @@ export function FaceModel({ size, box, picture, bare, dim, under, ghost, ghostFi
     setLast(handle)
     return (dx: number, dy: number, commit: boolean, keyboard: boolean): void => {
       const cell = keyboard ? 1 : scale
-      const next = dragFace(from, handle, Math.round(dx / cell), Math.round(dy / cell), { ...size, together })
+      const next = dragFace(from, handle, Math.round(dx / cell), Math.round(dy / cell), { width: size.width, height: size.height, together, ears: rest?.ears })
       if (next === from || JSON.stringify(next) === JSON.stringify(from)) return setMoving(commit ? null : from)
       setMoving(next)
       if (commit) void onChange(next).finally(() => setMoving((current) => current === next ? null : current))

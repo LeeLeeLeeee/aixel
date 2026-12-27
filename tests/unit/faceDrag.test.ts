@@ -7,15 +7,21 @@ const room = { width: 140, height: 140, together: false }
 const handle = (part: Parameters<typeof faceHandles>[1], id: string) => faceHandles(face, part).find((one) => one.id === id)!
 
 describe('W245 표정 끌기', () => {
-  it('귀 끝을 끌어도 뿌리와 길이가 그대로이고 말로 얼마나 옮겼는지 보인다', () => {
+  it('귀 끝이 끈 자리로 가고 뿌리는 그대로이며 말로 얼마나 옮겼는지 보인다', () => {
     const tip = handle('ear_l', 'tip')
     const next = dragFace(face, tip, -4, 12, room)
     const [before, after] = [face.ears[0]!, next.ears[0]!]
     expect([after[0], after.at(-1)]).toEqual([before[0], before.at(-1)])
-    expect(Math.abs(earLength(after) - earLength(before))).toBeLessThan(0.5)
-    expect(after[earTip(after)][1]).toBeGreaterThan(before[earTip(before)][1] + 5)
+    const [x, y] = before[earTip(before)]
+    expect(Math.hypot(after[earTip(after)][0] - (x - 4), after[earTip(after)][1] - (y + 12))).toBeLessThan(0.5)
     expect(next.ears[1]).toEqual(face.ears[1])
-    expect(dragWords(face, next, tip)).toMatch(/^왼쪽 귀 끝 \d+칸 아래/)
+    expect(dragWords(face, next, tip)).toBe('왼쪽 귀 끝 12칸 아래 4칸 왼쪽')
+  })
+  it('정점의 귀는 평온보다 길어지지 않고 절반보다 짧아지지 않는다', () => {
+    const at = (dx: number, dy: number): number => earLength(dragFace(face, handle('ear_l', 'tip'), dx, dy, { ...room, ears: face.ears }).ears[0]!)
+    const rest = earLength(face.ears[0]!)
+    expect(at(-6, -15)).toBeLessThan(rest + 0.5)
+    expect(at(24, 14)).toBeGreaterThan(rest / 2 - 0.5)
   })
   it('귀가 그림 가장자리에서 두 칸을 남긴다', () => {
     const next = dragFace(face, handle('ear_l', 'tip'), -60, 10, room)

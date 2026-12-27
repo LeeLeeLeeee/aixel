@@ -150,21 +150,28 @@ export const drawnCut = (cut: FaceCut): string => cut.same ?? cut.id
 /** How far (cells) the ear that moves most goes from one picture to another, as a share of its length. */
 export function earJump(a: FaceValues, b: FaceValues): number {
   return Math.max(0, ...a.ears.map((ear, i) => {
-    const [p, q] = [ear[earTip(ear)], b.ears[i]?.[earTip(b.ears[i])] ?? ear[earTip(ear)]]
-    return Math.hypot(p[0] - q[0], p[1] - q[1]) / earLength(ear)
+    const other = b.ears[i]
+    if (!other) return 0
+    // The tip is the same point of both outlines, whichever of the two shows it better.
+    const gone = [earTip(ear), earTip(other)].map((tip) => Math.hypot(ear[tip][0] - (other[tip] ?? ear[tip])[0], ear[tip][1] - (other[tip] ?? ear[tip])[1]))
+    return Math.min(...gone) / Math.max(earLength(ear), earLength(other))
   }))
 }
-/** An ear goes this share of its length in one cut at most. */
+/** An ear that goes more than this share of its length in one cut gets cuts between, two at most: a person adds more. */
 export const EAR_STEP = 1 / 3
+const MOST_BETWEEN = 2
 
 const newId = (cuts: readonly FaceCut[], letter: string): string =>
   `${letter}${1 + Math.max(0, ...cuts.map(({ id }) => id[0] === letter ? Number(id.slice(1)) : 0))}`
 
-/** `count` times out of `total` in tens of ms, the even rest in the middle: 160 for three is 50, 60, 50. */
-function shares(total: number, count: number): number[] {
-  const each = Math.max(FACE_LIMITS.ms, Math.floor(total / count / 10) * 10)
-  const times = Array<number>(count).fill(each)
-  times[Math.floor((count - 1) / 2)] += total - each * count
+/**
+ * Times for two cuts with `count` more between them, in tens of ms. Cuts alike share evenly, the rest in the middle:
+ * 80 and 80 with one between is 50, 60, 50. Beside a held cut the new ones go by as fast as the shorter, and the hold stays.
+ */
+function shares(before: number, after: number, count: number): number[] {
+  const total = before + after, even = Math.floor(total / (count + 2) / 10) * 10
+  const each = Math.max(FACE_LIMITS.ms, Math.min(even, before, after)), times = Array<number>(count + 2).fill(each)
+  times[each >= even ? Math.floor((count + 1) / 2) : before > after ? 0 : count + 1] += total - each * (count + 2)
   return times
 }
 
@@ -179,7 +186,7 @@ function insertCuts(made: Made, index: number, count: number, size: FaceSize): M
     lender.ms -= needed
     before.ms += needed
   }
-  const times = shares(before.ms + after.ms, count + 2)
+  const times = shares(before.ms, after.ms, count)
   const values = { ...made.values }, [a, b] = [values[drawnCut(before)], values[drawnCut(after)]]
   before.ms = times[0]
   after.ms = times[count + 1]
@@ -211,7 +218,7 @@ export function faceMotion(rest: FaceValues, peak: FaceValues, timing: FaceTimin
     const [a, b] = [drawnCut(made.cuts[i]), drawnCut(made.cuts[i + 1])]
     const jump = earJump(made.values[a], made.values[b])
     if (jump < EAR_STEP) continue
-    const count = Math.ceil(jump / EAR_STEP + 1e-9) - 1 || 1
+    const count = Math.min(MOST_BETWEEN, Math.ceil(jump / EAR_STEP + 1e-9) - 1 || 1)
     const there = between.get(`${b} ${a}`) ?? between.get(`${a} ${b}`)
     if (!there && Object.keys(made.values).length + count > FACE_LIMITS.pictures) continue
     made = insertCuts(made, i, count, size)

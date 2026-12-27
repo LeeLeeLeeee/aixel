@@ -439,7 +439,8 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
     return editorMenu(<EffectSetScreen key={setId} root={library.root} setId={setId} onBack={toLibrary} onEdit={edit} onMoved={dropOpen} onOpenSet={(id) => setScreen({ kind: 'effectSet', setId: id })} />, 'assets')
   }
   if (library && screen.kind === 'faces') return <FaceWork key={`${library.root}/${screen.assetId}`} root={library.root} assetId={screen.assetId} assetName={nameOf(screen.assetId)}
-    onLibrary={toLibrary} onStage={(stageId) => setScreen({ kind: 'stage', assetId: screen.assetId, stageId, note: null })} />
+    onLibrary={toLibrary} onStage={(stageId) => setScreen({ kind: 'stage', assetId: screen.assetId, stageId, note: null })}
+    onSendDetails={(confirmOld) => setScreen({ kind: 'stage', assetId: screen.assetId, stageId: '04-touch', note: null, send: true, sendBack: screen, confirmOld })} />
   if (library && screen.kind === 'optionLab') return <OptionLabScreen root={library.root} onBack={toLibrary} />
   if (library && screen.kind === 'startShapes') {
     return editorMenu(<StartShapesScreen root={library.root} onBack={toLibrary} />, 'assets')

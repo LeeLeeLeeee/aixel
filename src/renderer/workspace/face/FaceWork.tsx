@@ -21,12 +21,13 @@ type Step = 'rest' | 'concepts' | 'peaks' | 'motions'
 const STEP_NAMES: Record<Step, string> = { rest: '얼굴 자리', concepts: '시안', peaks: '정점', motions: '표정' }
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)}초`
 
-export function FaceWork({ root, assetId, assetName, onLibrary, onStage }: {
+export function FaceWork({ root, assetId, assetName, onLibrary, onStage, onSendDetails }: {
   root: string
   assetId: string
   assetName: string
   onLibrary: () => void
   onStage: (stageId: string) => void
+  onSendDetails: (confirmOld: boolean) => void
 }): React.JSX.Element {
   const faces = useFaces(root, assetId)
   const { view, act, start } = faces
@@ -244,7 +245,7 @@ export function FaceWork({ root, assetId, assetName, onLibrary, onStage }: {
   } else if (peak && open) {
     tools = <>{toggle('평온과 비교', compare, setCompare)}{toggle('시안 겹쳐 보기', overlay, setOverlay)}{toggle('바뀌는 곳', showArea, setArea)}<span className="fw-space" />{pairButton}{wordButton}</>
     canvas = <><FaceModel key={editing} size={view} box={faceBox(view, [view.rest!.values, peak.values], 2)} picture={peak.picture} under={compare ? view.picture : null} ghost={overlay ? concept : null} area={showArea ? peak.area : null}
-      drawn={peak.values} values={peak.edited ?? peak.values} together={together} locked={!!openRun} word={word} onChange={change} onWord={say} />
+      drawn={peak.values} values={peak.edited ?? peak.values} rest={view.rest!.values} together={together} locked={!!openRun} word={word} onChange={change} onWord={say} />
     {concept && <figure className="fw-concept"><img src={concept} alt="" draggable={false} /><figcaption>시안</figcaption></figure>}</>
   } else if (step === 'motions' && !open) {
     const ids = moving.map(({ id }) => id)
@@ -274,10 +275,10 @@ export function FaceWork({ root, assetId, assetName, onLibrary, onStage }: {
     canvas = playing ? <FacePane size={view} box={box}>{() => <CutPicture size={view} motion={motion} cut={cutAt(motion.cuts, time)} dim={view.picture} />}</FacePane>
       : <div className="fw-three">{side(near[0], index)}
         <div className="fw-here"><FaceModel key={editing} size={view} box={box} picture={motion.pictures[drawn] ?? under} bare={!!motion.pictures[drawn]} dim={!motion.pictures[drawn]} ghost={overlay ? motion.pictures[before] : null} ghostFits="cells"
-          area={showArea ? motion.areas[drawn] : null} drawn={motion.values[drawn]} values={motion.values[drawn]} together={together} locked={!!openRun || rests || drawn === motion.peak} word={word && !!motion.pictures[drawn]} onChange={change} onWord={say} />
+          area={showArea ? motion.areas[drawn] : null} drawn={motion.values[drawn]} values={motion.values[drawn]} rest={view.rest!.values} together={together} locked={!!openRun || rests || drawn === motion.peak} word={word && !!motion.pictures[drawn]} onChange={change} onWord={say} />
           <span className="fw-tag" data-tone={motion.pictures[drawn] ? undefined : 'new'}>{index + 1}컷 · {motion.pictures[drawn] ? '' : '새 컷 '}{cut.ms}ms</span></div>
         {side(near[1], index + 2)}</div>
-    timeline = <FaceTimingBar size={view} box={box} motion={motion} rest={view.picture} picked={index} time={playing ? time : null} locked={!!openRun}
+    timeline = <FaceTimingBar size={view} box={faceBox(view, Object.values(motion.values), 2, false)} motion={motion} rest={view.picture} picked={index} time={playing ? time : null} locked={!!openRun}
       onPick={(at) => { setPlaying(false); setCutId(motion.cuts[at].id) }} onCuts={(cuts) => act({ type: 'cuts-save', id: open.id, cuts })} />
   }
 
@@ -288,7 +289,7 @@ export function FaceWork({ root, assetId, assetName, onLibrary, onStage }: {
     crumbMenus={open ? [{ id: 'face', label: open.name, menuLabel: '표정', items: used.filter((face) => step === 'peaks' ? face.peak : face.motion).map((face) => ({ id: face.id, label: face.name, on: face === open, run: () => go(step, face.id) })) }] : undefined}
     header={<FaceHeader groups={groups} title={title} state={view.why ?? (state || failure || '')} tone={view.why || view.stale || (!state && failure) ? 'warn' : undefined} along={along} next={next} />}
     bar={tools} canvas={<div className="fw-canvas" data-step={open ? 'one' : step}>{canvas}</div>} timeline={timeline} primaryShortcut
-    side={sending ? <SendBox root={root} assetId={assetId} onClose={() => setSending(false)} onSent={() => faces.say('게임에 보냄')} onStage={onStage} onDetails={() => {}} /> : undefined}
+    side={sending ? <SendBox root={root} assetId={assetId} onClose={() => setSending(false)} onSent={() => faces.say('게임에 보냄')} onStage={onStage} onDetails={onSendDetails} /> : undefined}
     checks={checks} closeChecksOnPick onCheck={(check) => {
       const [id] = check.id.split('/')
       go(step, id)

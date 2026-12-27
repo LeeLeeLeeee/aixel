@@ -1,9 +1,10 @@
 /** W245: 표정 모형을 끄는 규칙. 값만 받아 새 값을 돌려준다. */
 import { FACE_PART_LABELS, type FaceLine, type FacePart, type FacePoint, type FaceValues } from '../../../shared/face'
-import { bendEar, earTip, insetEar, jawLine, swingEar, tiltHead } from '../../../shared/faceShape'
+import { bendEar, earLength, earRoot, earTip, insetEar, jawLine, swingEar, tiltHead } from '../../../shared/faceShape'
 
 export interface FaceHandle { id: string; part: FacePart; at: FacePoint; label: string }
-export interface DragRoom { width: number; height: number; together: boolean }
+/** `ears`: the ears at rest. An ear that lies over looks shorter, down to half of that, and never longer. Without them the tip goes anywhere. */
+export interface DragRoom { width: number; height: number; together: boolean; ears?: FaceValues['ears'] }
 
 const PAIR: Partial<Record<FacePart, FacePart>> = { brow_l: 'brow_r', brow_r: 'brow_l', ear_l: 'ear_r', ear_r: 'ear_l', cheek_l: 'cheek_r', cheek_r: 'cheek_l' }
 const TILT_MAX = 15
@@ -95,12 +96,19 @@ function moveMouth(values: FaceValues, id: string, dx: number, dy: number): Face
   return { ...values, mouth: [...lines.slice(0, -1), push(low, 0, down, bump)], tongue: values.tongue.map((line) => push(line, 0, down, () => 1)) }
 }
 
-function moveEar(values: FaceValues, i: 0 | 1, id: string, dx: number, dy: number, { width, height }: DragRoom): FaceValues {
+/** The ear as long as its tip needs to come to `to`. */
+function reach(ear: FaceLine, to: FacePoint, rest: FaceLine | undefined): FaceLine {
+  const [cx, cy] = earRoot(ear), now = earLength(ear), far = Math.hypot(to[0] - cx, to[1] - cy)
+  const k = (rest ? clamp(far, earLength(rest) / 2, Math.max(now, earLength(rest))) : far) / now
+  return ear.map(([x, y], n) => n === 0 || n === ear.length - 1 ? [x, y] : [round(cx + (x - cx) * k), round(cy + (y - cy) * k)])
+}
+
+function moveEar(values: FaceValues, i: 0 | 1, id: string, dx: number, dy: number, room: DragRoom): FaceValues {
   const ear = values.ears[i]
   if (!ear) return values
   const index = id === 'tip' ? earTip(ear) : foldOf(ear)
   const to: FacePoint = [ear[index][0] + dx, ear[index][1] + dy]
-  const moved = insetEar(id === 'tip' ? swingEar(ear, to) : bendEar(ear, index, to), { width, height })
+  const moved = insetEar(id === 'tip' ? reach(swingEar(ear, to), to, room.ears?.[i]) : bendEar(ear, index, to), room)
   return { ...values, ears: values.ears.map((old, at) => at === i ? moved : old) as FaceValues['ears'] }
 }
 

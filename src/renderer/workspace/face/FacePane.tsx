@@ -5,9 +5,9 @@ import { faceCurve, isShut, jawLine, type FaceSize } from '../../../shared/faceS
 /** Left, top, right, bottom in cells. */
 export type FaceBox = [number, number, number, number]
 
-/** What moves on a face over all these poses, with `around` cells about it. */
-export function faceBox(size: FaceSize, poses: FaceValues[], around = 6): FaceBox {
-  const points = poses.flatMap(({ eyes, mouth, ears, chin, cheeks }) => [chin, ...mouth.flat(), ...ears.flat(),
+/** What moves on a face over all these poses, with `around` cells about it. `withEars` false: they may be cut off. */
+export function faceBox(size: FaceSize, poses: FaceValues[], around = 6, withEars = true): FaceBox {
+  const points = poses.flatMap(({ eyes, mouth, ears, chin, cheeks }) => [chin, ...mouth.flat(), ...(withEars ? ears.flat() : []),
     ...eyes.flatMap(({ upper, lower, brow }) => [...upper, ...lower, ...brow]), ...cheeks.flatMap(([x, y, rx, ry]) => [[x - rx, y - ry], [x + rx, y + ry]])])
   if (!points.length) return [0, 0, size.width, size.height]
   const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)]
@@ -29,16 +29,19 @@ export function useRoom<T extends HTMLElement>(): [React.RefObject<T | null>, { 
   return [place, room]
 }
 
-/** One picture as large as its place allows, whole screen pixels a cell, with `box` in the middle. */
-export function FacePane({ size, box = [0, 0, size.width, size.height], children, ...props }: {
+/** One picture as large as its place allows (or `most`), whole screen pixels a cell, with `box` in the middle. */
+export function FacePane({ size, box = [0, 0, size.width, size.height], most = Infinity, children, ...props }: {
   size: FaceSize
   box?: FaceBox
+  most?: number
   children: (scale: number) => ReactNode
 } & Omit<React.ComponentPropsWithoutRef<'div'>, 'children'>): React.JSX.Element {
   const [place, room] = useRoom<HTMLDivElement>()
   const step = 1 / window.devicePixelRatio
   const [left, top, right, bottom] = box
-  const scale = room ? Math.max(step, Math.floor(Math.min(room.w / (right - left), room.h / (bottom - top)) / step) * step) : 1
+  const fit = room ? Math.min(most, room.w / (right - left), room.h / (bottom - top)) : 1
+  /** Too small a place for a whole screen pixel a cell shows the box shrunk. */
+  const scale = fit < step ? fit : Math.floor(fit / step) * step
   /** The box in the middle, but no empty side while the picture has more to show there. */
   const put = (space: number, middle: number, cells: number): number => {
     const whole = cells * scale

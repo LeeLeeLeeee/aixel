@@ -6,6 +6,7 @@ import { encodeGif, type GifFrame } from '../../shared/gif'
 import { blankImage, decodePng, paste, type Rgba } from '../png'
 
 const SLOW = 3
+const SHORTEST = 20
 const SCALE = 2
 export function faceGif(view: FaceView, { ids, slow }: FaceGifAsk): { bytes: Uint8Array; name: string } {
   const picked = view.expressions.flatMap(({ id, name, motion }) => ids.includes(id) && motion ? [{ name, motion }] : [])
@@ -16,10 +17,18 @@ export function faceGif(view: FaceView, { ids, slow }: FaceGifAsk): { bytes: Uin
   // 짧은 표정은 평온에서 기다린다. 어느 표정이든 컷이 바뀌는 때마다 한 장이다.
   const starts = picked.flatMap(({ motion }) => motion.cuts.reduce((at, { ms }) => [...at, at[at.length - 1] + ms], [0]))
   const times = [...new Set(starts)].sort((a, b) => a - b)
-  const frames = times.slice(0, -1).map((time, i): GifFrame => {
+  const end = times[times.length - 1]
+  // GIF는 20ms보다 짧은 장을 받지 않는다. 그보다 가까이 바뀌는 컷은 한 장으로 묶고 마지막 모습을 그린다.
+  const shots: { at: number; show: number }[] = []
+  for (const time of times.slice(0, -1)) {
+    const last = shots[shots.length - 1]
+    if (last && (time - last.at < SHORTEST || end - time < SHORTEST)) last.show = time
+    else shots.push({ at: time, show: time })
+  }
+  const frames = shots.map(({ at, show }, i): GifFrame => {
     const sheet = blankImage(view.width * picked.length, view.height)
-    picked.forEach(({ motion }, at) => paste(sheet, images[at].get(cutAt(motion.cuts, time))!, view.width * at, 0))
-    return { rgba: sheet.data, ms: (times[i + 1] - time) * (slow ? SLOW : 1) }
+    picked.forEach(({ motion }, n) => paste(sheet, images[n].get(cutAt(motion.cuts, show))!, view.width * n, 0))
+    return { rgba: sheet.data, ms: ((shots[i + 1]?.at ?? end) - at) * (slow ? SLOW : 1) }
   })
   const result = encodeGif({ width: view.width * picked.length, height: view.height }, frames, SCALE)
   if (!result.ok) throw new Error(result.reason === 'colors' ? '색이 256가지를 넘어 GIF로 저장하지 못합니다' : 'GIF로 저장하지 못했습니다')

@@ -45,8 +45,10 @@
 .fw-concepts { position: absolute; inset: 14px 16px; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; }
 .fw-rest { height: 330px; max-height: 100%; display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid #404040; border-radius: 8px; background: #171717; text-align: center; font-size: 12px; color: #a3a3a3; }
 .fw-rest .fw-pane { flex: 1; }
-.fw-grid, .fw-tiles { display: grid; gap: 10px; min-height: 0; }
-.fw-tiles { position: absolute; inset: 8px; gap: 6px; }
+.fw-grid { display: grid; gap: 10px; min-height: 0; }
+.fw-tiles { position: absolute; inset: 8px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; }
+.fw-whole { position: absolute; inset: 0; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.fw-whole[aria-label='모두 보기'] { cursor: zoom-out; }
 .fw-tile { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0; overflow: hidden; border: 2px solid #333; border-radius: 8px; background: #111; color: #fff; }
 .fw-tile[data-on='true'] { border-color: #fb794d; }
 .fw-tile[data-tone='warn'] { border-color: #f2c94c; }
@@ -72,7 +74,7 @@
 .fw-new textarea { flex: 1; min-height: 0; resize: none; }
 .fw-new > span { display: flex; justify-content: flex-end; gap: 6px; }
 .fw-new select { flex: 1; min-width: 0; }
-.fw-sub { position: absolute; left: 8px; top: 8px; width: 72px; height: 72px; object-fit: contain; border: 1px solid #555; border-radius: 6px; background: #111; }
+.fw-sub { position: absolute; left: 8px; top: 8px; width: 72px; height: 72px; object-fit: contain; border: 1px solid #555; border-radius: 6px; background: #111; pointer-events: none; }
 .fw-marks { position: absolute; left: 88px; right: 8px; top: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: none; }
 .fw-menu { display: flex; flex-direction: column; }
 
@@ -88,6 +90,7 @@ button.fw-near { cursor: pointer; }
 .fw-cut b { display: block; line-height: 15px; white-space: nowrap; }
 .fw-cut small { display: block; line-height: 14px; font-size: 11px; color: #a3a3a3; white-space: nowrap; overflow: hidden; }
 .fw-cut-picture { display: block; height: 58px; font-size: 22px; line-height: 58px; }
+.fw-cut-picture .fw-px { image-rendering: auto; }
 .fw-cut[data-peak='true'] { border-color: #6ee7a8; }
 .fw-cut[data-link='true'] { border-style: dashed; opacity: .75; }
 .fw-cut[aria-current='true'] { box-shadow: 0 0 0 2px #ffb765; }

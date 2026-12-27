@@ -62,28 +62,28 @@ export function bendEar(ear: FaceLine, index: number, to: FacePoint): FaceLine {
   return index === earTip(ear) ? ear : inner(ear, (point, i) => i === index ? [round(to[0]), round(to[1])] : point)
 }
 
-/** An ear part of the way from one place to another: turned about its root, so it does not get shorter on the way. */
+/** An ear part of the way from one place to another: its tip turns about the root, so it does not get shorter on the way, and the outline by the roots goes straight. */
 export function earBetween(from: FaceLine, to: FaceLine, t: number): FaceLine {
   if (from.length !== to.length) return lineBetween(from, to, t)
-  const [a, b] = [earRoot(from), earRoot(to)], root = mixPoint(a, b, t)
+  const [a, b] = [earRoot(from), earRoot(to)], root = mixPoint(a, b, t), tip = earTip(from), last = from.length - 1
   return from.map((point, i) => {
     if (i === 0 || i === from.length - 1) return mixPoint(point, to[i], t)
     const start = Math.atan2(point[1] - a[1], point[0] - a[0]), turn = Math.atan2(to[i][1] - b[1], to[i][0] - b[0]) - start
     const angle = start + t * Math.atan2(Math.sin(turn), Math.cos(turn)), far = dist(point, a) * (1 - t) + dist(to[i], b) * t
-    return [round(root[0] + far * Math.cos(angle)), round(root[1] + far * Math.sin(angle))]
+    const turned: FacePoint = [round(root[0] + far * Math.cos(angle)), round(root[1] + far * Math.sin(angle))]
+    return mixPoint(mixPoint(point, to[i], t), turned, i <= tip ? i / tip : (last - i) / (last - tip))
   })
 }
 
-/** Moves an ear that reaches the edge back in. The roots stay on the head, so it may end a little shorter. */
+/** Shortens an ear that reaches the edge towards its root until it is inside, as an ear lying over looks shorter. */
 export function insetEar(ear: FaceLine, { width, height }: FaceSize): FaceLine {
-  const curve = faceCurve(ear)
-  const push = (k: 0 | 1, size: number): number => {
-    const at = curve.map((point) => point[k])
-    const low = Math.max(0, EDGE - Math.min(...at)), high = Math.max(0, Math.max(...at) - (size - 1 - EDGE))
-    return low - high
-  }
-  const [dx, dy] = [push(0, width), push(1, height)]
-  return dx || dy ? inner(ear, ([x, y]) => [round(x + dx), round(y + dy)]) : ear
+  const root = earRoot(ear), curve = faceCurve(ear)
+  const fits = curve.flatMap((point) => [width, height].map((size, k) => {
+    const from = root[k], gone = point[k] - from, room = gone < 0 ? from - EDGE : size - 1 - EDGE - from
+    return Math.abs(gone) > room ? Math.max(room, 0) / Math.abs(gone) : 1
+  }))
+  const share = Math.min(...fits)
+  return share < 1 ? inner(ear, (point) => mixPoint(root, point, share)) : ear
 }
 
 // ── 선 사이 ─────────────────────────────────────────────────

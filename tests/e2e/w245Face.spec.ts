@@ -100,7 +100,7 @@ test('확정한 상반신에서 얼굴 자리, 시안, 정점, 움직임까지 �
       // 4. 움직임.
       await next.click()
       await expect(map.locator('[data-tab=motions]')).toHaveAttribute('aria-current', 'step')
-      await expect(todo).not.toContainText('그리는 중', { timeout: 40_000 })
+      await expect(next).toHaveText('확정하고 보내기', { timeout: 40_000 })
       await expect(tile('경멸')).toHaveCount(0)
       await page.screenshot({ path: shot('5-motions') })
 
@@ -124,6 +124,27 @@ test('확정한 상반신에서 얼굴 자리, 시안, 정점, 움직임까지 �
       await expect(page.locator('.ct-caption span')).toHaveText(whole)
       await page.screenshot({ path: shot('6-timing') })
       for (const line of await page.locator('.ws-canvas, .ws-timeline, .fw-tiles, .fw-cuts').evaluateAll((nodes) => nodes.map((node) => node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1))) expect(line).toBe(true)
+
+      // 6. GIF, then the motions confirmed and sent.
+      const gif = join(temp, 'faces.gif')
+      await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as unknown as typeof dialog.showSaveDialog }, gif)
+      await next.click()
+      await button('GIF로 저장').click()
+      await button('나란히').first().click()
+      await expect(page.getByText('GIF 저장함')).toBeVisible()
+      expect((await readFile(gif)).subarray(0, 6).toString('latin1')).toBe('GIF89a')
+      await next.click()
+      const side = page.getByLabel('게임에 보내기 확인')
+      await expect(side).toContainText('✓폭소')
+      await page.screenshot({ path: shot('7-send') })
+      await side.getByRole('button', { name: '자세히' }).click()
+      await expect(page.getByRole('row', { name: /^폭소 동작/ })).toBeVisible()
+      await page.screenshot({ path: shot('8-details') })
+      await button('여우').click()
+      await map.locator('[data-tab=motions]').click()
+      await next.click()
+      await side.getByRole('button', { name: '보내기', exact: true }).click()
+      await expect(side).toContainText('1번째 묶음')
       expect((await calls()).filter((line) => line.startsWith('concept'))).toHaveLength(5)
     } finally {
       await app.close()
