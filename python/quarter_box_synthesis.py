@@ -1,6 +1,6 @@
 """Projection, material and atlas checks for W96 quarter box walls."""
 
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import NamedTuple
 
 import numpy as np
@@ -21,7 +21,7 @@ def plane(size, offset=0):
     return y + .5 + offset + d, y + .5 + offset - d
 
 
-def elevation(role, size, low, u, v):
+def elevation(role, size, low, u, v, *, stepped=False):
     n = size // 2
     w = n * RULES["thickness"]
     dim = geometry(size)
@@ -34,6 +34,11 @@ def elevation(role, size, low, u, v):
     height = high
     if low and role in RULES["transition"]:
         a, b = (u, v) if "top" in sides else (v, u)
+        if not stepped:
+            # Keep the full tall strip at an inner turn. Only an outer tip needs a low contact sample.
+            front_part = ((b >= n - .25) & (a >= .25)) if outer else b < n - w
+            height = np.where(front_part, front, high)
+            return np.where(inside, height, 0).astype(int)
         if outer:
             # The two contacts are perpendicular. Keep the first sample (.25) along each
             # edge level, giving the low wall the shared tip when both distances tie.
@@ -58,16 +63,17 @@ class Projection(NamedTuple):
 
 
 @lru_cache(maxsize=48)
-def projection(role, size, low):
+def projection(role, size, low, *, stepped=False):
     """Resolve occlusion by projecting the footprint from the floor up, once per role and bank."""
     high = geometry(size)["highHeight"]
     n = size // 2
     u, v = plane(size)
-    heights = elevation(role, size, low, u, v)
+    sample = partial(elevation, role, size, low, stepped=stepped)
+    heights = sample(u, v)
     if low and n % 2 and geometry(size)["lowHeight"] == 1:
         # A one-pixel wall has no side below its cap to cover the half-row rounding
         # at alternate origins. Include cap samples from both origins in the atlas.
-        shifted = elevation(role, size, low, u + .5, v + .5)
+        shifted = sample(u + .5, v + .5)
         extra = (heights == 0) & (shifted == 1)
         u[extra] += .5
         v[extra] += .5
@@ -78,8 +84,8 @@ def projection(role, size, low):
     y, x = np.indices(z.shape)
     row = np.clip(y - high + z, 0, n - 1)
     u, v, height = u[row, x], v[row, x], heights[row, x]
-    du = elevation(role, size, low, u + 1, v)
-    dv = elevation(role, size, low, u, v + 1)
+    du = sample(u + 1, v)
+    dv = sample(u, v + 1)
     a, b = np.floor(u).astype(int), np.floor(v).astype(int)
     across = "top" in role or "bottom" in role
     cap = z + 1 == height
@@ -101,20 +107,32 @@ def projection(role, size, low):
     return Projection(band, along, depth, gain, join)
 
 
-def layers(size, count):
+def layers(size, count, *, stepped=()):
     for bank, name in enumerate(RULES["banks"]):
         for col, role in enumerate(box.ROLES):
-            tile = projection(role, size, name == "low")
+            tile = projection(role, size, name == "low", stepped=role.startswith(stepped))
             for variant in range(count):
                 row = bank * count + variant
                 yield (slice(row * size * 2, (row + 1) * size * 2), slice(col * size, (col + 1) * size)), tile, variant
 
 
-def masks(size, count):
+def _masks(size, count, stepped):
     shape = (len(RULES["banks"]) * count * 2 * size, len(box.ROLES) * size)
     bands, joins = np.zeros(shape, np.uint8), np.zeros(shape, int)
-    for at, tile, _ in layers(size, count):
+    for at, tile, _ in layers(size, count, stepped=stepped):
         bands[at], joins[at] = tile.band, tile.join
+    return bands, joins
+
+
+def masks(size, count, image=None):
+    bands, joins = _masks(size, count, stepped=())
+    if image is None or np.array_equal(image[..., 3], (bands > 0) * 255):
+        return bands, joins
+    # Earlier sheets stepped either the inner turns or both kinds. Match the entire silhouette.
+    for stepped in (("inner",), ("inner", "outer")):
+        old_bands, old_joins = _masks(size, count, stepped)
+        if np.array_equal(image[..., 3], (old_bands > 0) * 255):
+            return old_bands, old_joins
     return bands, joins
 
 
@@ -175,7 +193,7 @@ def face_regions(size, count):
 def palette_pieces(source, mapped, size, count, colors, floor, material, material_scale, *, readable=False):
     from pixel import rgbs, to_palette
 
-    bands, _ = masks(size, count)
+    bands, _ = masks(size, count, source)
     lip, foot = bands == LIP, bands == FOOT
     palette = all_palette = rgbs(colors)
     light = palette @ box.LUMA

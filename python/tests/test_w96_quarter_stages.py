@@ -1,5 +1,6 @@
 """쿼터뷰 상자 벽 — synthesis and the same 02–05 tools the editor calls."""
 import sys
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -30,9 +31,7 @@ class QuarterStagesTest(Tools):
                 np.testing.assert_array_equal(q.elevation(role, size, True, *low_edge),
                                               (along < n / 2) * dim["lowHeight"])
                 heights = set(q.elevation(role, size, True, *q.plane(size)).flat)
-                self.assertTrue({dim["highHeight"], dim["lowHeight"]} <= heights)
-                if size == 32:
-                    self.assertEqual(heights, {0, 4, 15, 26, 37, 48})
+                self.assertEqual(heights, {0, dim["highHeight"], dim["lowHeight"]}, (size, role))
         for size, count in [(8, 1), (10, 2), (14, 3), (32, 4), (64, 4)]:
             image = q.compose(dark_earth(), size, count)
             bands, joins = q.masks(size, count)
@@ -43,14 +42,29 @@ class QuarterStagesTest(Tools):
                 top, low = np.split(image[:, col * size:(col + 1) * size], 2)
                 np.testing.assert_array_equal(top, low)
 
+    def test_only_low_corners_change_and_both_old_sheets_still_pass(self):
+        from kinds_wall import box_alpha
+        size, count = 32, 2
+        wall = dict(view="quarter", tileSize=size, variants=count)
+        new = q.compose(dark_earth(), size, count)
+        for stepped, columns in [(("inner",), {9, 10}), (("inner", "outer"), {5, 6, 9, 10})]:
+            with patch.object(q, "layers", partial(q.layers, stepped=stepped)):
+                old = q.compose(dark_earth(), size, count)
+            high, low = np.split((old != new).any(axis=2), 2)
+            self.assertFalse(high.any())
+            self.assertEqual(set(np.where(low)[1] // size), columns)
+            self.assertFalse(box_alpha(old, wall, True).any())
+            old[0, 0, 3] = 255
+            self.assertTrue(box_alpha(old, wall, True)[0, 0])
+
     def test_seams_reject_steps_along_low_contact_even_when_colours_match(self):
         from kinds_wall import quarter_checks
         size = 32
         image = q.compose(dark_earth(), size, 1)
         elevation = q.elevation
 
-        def stepped(role, size, low, u, v):
-            heights = elevation(role, size, low, u, v)
+        def stepped(role, size, low, u, v, **kwargs):
+            heights = elevation(role, size, low, u, v, **kwargs)
             if low and role == "outer-bottom-left":
                 return np.where((u > size / 2 - .01) & (v < size / 8), 48, heights)
             return heights
