@@ -587,6 +587,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     setPastedPicture(null)
     if (method === PICTURE_SET_LABEL || method === '3D') setMethod('픽셀')
     if (request.gameId) chooseGame(request.gameId)
+    if (!request.room) return
+    const { cols, rows, heightAllowance, view, tileSize } = request.room.form
+    setPropChoice(ONE_PICTURE)
+    setKindForm({ ...EMPTY_KIND_FORM, cols: String(cols), rows: String(rows), heightAllowance: String(heightAllowance), view, tileSize: String(tileSize) })
   }
   useEffect(() => {
     if (!ask) return
@@ -1558,7 +1562,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
             <details><summary>오류 상세</summary><p className="hint">{profileError}</p></details>
           </div> : profiles.length === 0 ? <p className="hint">연결된 게임 없음</p> : null}
           {!specialEffect && !modeling && !importing && roomWarning ? <p className="hint hint-warn">{roomWarning}</p> : null}
-          {planned && !batchMode ? <p className="hint new-planned">기획에서 온 요청 · 만들면 기획에 이어짐 <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setPlanned(undefined)}>잇지 않기</button></p> : null}
+          {planned?.room && !batchMode && <p className="hint new-planned">{planned.room.game} · {planned.room.name} 방에서 온 요청</p>}
+          {plannedAs && !batchMode ? <p className="hint new-planned">기획에서 온 요청 · 만들면 기획에 이어짐 <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setPlanned(undefined)}>잇지 않기</button></p> : null}
           {goalHint ? <p className="hint">{goalHint}</p> : null}
           {!batchMode && sameName ? <p className="hint hint-warn" role="status">{sameName}</p> : null}
           {normal && !batchMode && libraryDesignName && defaultName && !name.trim() ? <p className="hint">자동 이름 · {defaultName}</p> : null}
