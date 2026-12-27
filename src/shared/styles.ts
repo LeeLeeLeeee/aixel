@@ -195,7 +195,7 @@ export type StyleRedrawResult =
   | { state: 'canceled' }
 
 export type KindPixelizationSize = { width: number; height: number; characterHeight?: undefined } & (
-  | { kind: 'item'; longSide?: number }
+  | { kind: 'item'; longSide?: number; item?: import('./kinds').ItemSettings }
   | { kind: 'prop' | 'effect' | 'character'; longSide?: undefined }
 )
 
@@ -235,6 +235,7 @@ export interface PixelizationRequest extends PixelizationTarget {
   tool?: RunTool
   source: 'improved' | 'design'
   features: StyleFeature[]
+  item?: import('./kinds').ItemSettings
   targetSize?: PixelizationSize
   draftMethod?: PixelizationDraftMethod
 }

@@ -104,6 +104,7 @@ export interface TilesetSettings {
 
 /** A material made from words first carries the settings of its future cover until the tileset is created. */
 export interface CoverPlan extends Pick<TilesetSettings, 'tileSize' | 'view' | 'layout' | 'motion'> {
+  scene?: import('./gameScene').SceneSnapshot
   journey?: 'ai-tile' | 'join-materials'
   join?: { side: 'upper' | 'lower'; other: AssetInputChoice | string }
   name: string

@@ -129,7 +129,7 @@ export const itemMargin = (size: number, turned: boolean): number => turned ? si
 export function posesTooBig(size: number, span: number): string {
   const larger = ITEM_SIZES.find((n) => n >= span)
   const what = `무기를 돌리면 ${span}칸이라 ${size}×${size}px 그림판에 들어가지 않습니다.`
-  return larger ? `${what} 더 큰 ${larger}×${larger}px 그림판으로 새 아이템을 만들어 주세요.` : `${what} 가장 큰 그림판도 넘으니 더 짧게 다시 그려 주세요.`
+  return larger ? `${what} 픽셀화에서 그림판을 ${larger}×${larger}px로 넓혀 주세요.` : `${what} 가장 큰 그림판도 넘으니 더 짧게 다시 그려 주세요.`
 }
 
 export interface ItemSettings {
@@ -215,6 +215,9 @@ export type KindSettings =
 export const WEAPON_POSES = ['held', 'raised', 'swing_a', 'swing_b'] as const
 export type WeaponPose = (typeof WEAPON_POSES)[number]
 /** Degrees counterclockwise from screen right, as the game checks them. */
+/** How far a pose's points may be off, as the pose check judges them (python/kinds_poses.py). */
+export const POSE_ANGLE_OFF = 10
+export const POSE_LENGTH_OFF = 2
 export const WEAPON_POSE_ANGLES: Readonly<Record<WeaponPose, number>> = { held: -30, raised: 110, swing_a: 20, swing_b: -70 }
 export const WEAPON_POSE_LABELS: Readonly<Record<WeaponPose, string>> = {
   held: '앞으로 내린 채 듦', raised: '머리 위로 치켜듦', swing_a: '내리치는 중간', swing_b: '내리친 끝'
@@ -259,9 +262,13 @@ export type HolderFacing = 'front' | 'back'
 
 export interface HolderPicture {
   preview: string
+  foot: number
   width: number
   height: number
-  hand?: { at: CellPoint; layer: NonNullable<ItemHold['layer']> }
+  head?: number[]
+  motion?: string
+  cut?: number
+  hand?: { at: CellPoint; pose?: WeaponPose; layer: NonNullable<ItemHold['layer']> }
   hands?: Partial<Record<HoldSide, NonNullable<HolderPicture['hand']>>>
   sideUnknown?: boolean
 }
@@ -325,9 +332,10 @@ export interface KindPanelView {
   review: { label: string; image: string }[]
   /** 05 아이템: the item is held, so its grip can be set even while it is empty. */
   held?: boolean
-  holder?: { name: string; base?: HolderPicture; facings?: Partial<Record<HolderFacing, HolderPicture>> }
+  holder?: { name: string; itemId?: string; motions?: string[]; base?: HolderPicture; facings?: Partial<Record<HolderFacing, HolderPicture>> }
   /** 06 자세: the document's cuts, and the confirmed icon's length from its grip to its far end (null: not readable). */
-  poseCuts?: { id: string; preview: string }[]
+  poseCuts?: { id: string; preview: string; bottom: number }[]
+  poseHold?: ItemHold
   iconLength?: number | null
   /** Why the newest draft edit is the finishing values one 「되돌리기」 takes back (its reason), or null when the newest
    * edit is something else or there is none. */
@@ -424,6 +432,7 @@ export interface KindExportFields {
 
 /** `createAsset` (stageSetup.ts) for the M6a kinds. Characters keep `createCharacter`. */
 export interface KindAssetRequest {
+  scene?: import('./gameScene').SceneSnapshot
   plannedAs?: PlannedAs
   /** Item and effect viewpoint. Other kinds keep the view in their settings. */
   viewpoint?: AssetViewpoint

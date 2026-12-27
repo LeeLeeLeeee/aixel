@@ -9,11 +9,15 @@ import type { CellPoint, Proposal, StageCheck } from '../../shared/stages'
 import { openAsset, type AssetHandle } from '../asset'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { bundleDirections } from '../exportBundle'
-import { exportRigFields } from '../exportRig'
+import { sentMotions } from '../stages/motions'
+import { poseHandFields } from '../stages/poseHands'
+import { drawnVersion } from '../stages/drawnCuts'
+import { exportRigFields, type RigFields } from '../exportRig'
 import { heldArmOf } from '../stages/heldArm'
 import { readJson, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
-import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { BODY_KINDS, PREVIEW_KINDS, renderFrame, rigDrawOrder } from '../methods/pixel/render'
+import { opaqueBox } from '../../shared/mannequinHandles'
 import { decodePng, encodePng } from '../png'
 import { documentHash, StageStore } from '../stage'
 import { exportStageOf, readKindRequest, type KindArtifacts } from '../stages/kinds'
@@ -81,10 +85,79 @@ export async function framePng(asset: AssetHandle, doc: PixelDocument, frameId =
   return encodePng(await renderFrame(doc, { blobs: asset.blobs }, frameId, effects ? PREVIEW_KINDS : BODY_KINDS, true))
 }
 
+/** Count only visible head cells. An arm or the original weapon can cover the head. */
+async function visibleHead(asset: AssetHandle, doc: PixelDocument, id: string): Promise<number[] | undefined> {
+  const rig = doc.layers.find(layer => layer.kind === 'rig-part' && layer.visible)
+  if (rig?.kind !== 'rig-part' || !rig.parts.some(part => part.id === 'head')) return
+  const cells = new Set<number>()
+  for (const placed of rigDrawOrder(rig.parts.map(part => part.id), rig.frames[id] ?? [])) {
+    if (!cells.size && placed.partId !== 'head') continue
+    const shape = rig.shapes.find(s => s.id === placed.shapeId)
+    if (!shape) continue
+    const { width, data } = decodePng(await asset.blobs.get(shape.image))
+    for (let i = 0; i < data.length / 4; i++) {
+      if (!data[i * 4 + 3]) continue
+      const x = placed.x + i % width, y = placed.y + Math.floor(i / width)
+      if (x < 0 || x >= doc.width || y < 0 || y >= doc.height) continue
+      const at = y * doc.width + x
+      if (placed.partId === 'head') cells.add(at)
+      else cells.delete(at)
+    }
+  }
+  return [...cells]
+}
+
+function handPicture(doc: PixelDocument, bytes: Buffer, hand: RigFields['hand'], index: number): HolderPicture {
+  const legacy = hand?.frames[index]
+  const left = hand?.hands?.left?.[index]
+  const right = hand?.hands?.right?.[index]
+  return {
+    preview: `data:image/png;base64,${bytes.toString('base64')}`,
+    width: doc.width, height: doc.height,
+    foot: (opaqueBox(decodePng(bytes))?.bottom ?? doc.height - 1) + 1,
+    ...(legacy && { hand: { at: point(legacy.at), pose: legacy.pose, layer: legacy.layer } }),
+    ...(hand?.sideUnknown?.[index] && { sideUnknown: true }),
+    hands: {
+      ...(left && { left: { at: point(left.at), pose: left.pose, layer: left.layer } }),
+      ...(right && { right: { at: point(right.at), pose: right.pose, layer: right.layer } })
+    }
+  }
+}
+
+/** An empty name requests the pose chooser's confirmed motion cuts. */
+export async function holderMotion(asset: AssetHandle, name: string): Promise<HolderPicture[]> {
+  const settings = (await readKindRequest(asset))?.settings
+  if (settings?.kind !== 'item' || !settings.item.madeFor) throw new Error('들 캐릭터를 골라 주세요.')
+  const holder = await openAsset(asset.lib, settings.item.madeFor)
+  const motions = (await sentMotions(holder)).filter(m => m.latest && (!name || m.settings.request.name === name))
+  if (name && !motions.length) throw new Error('확정한 동작 그림이 없습니다.')
+  const cuts: HolderPicture[] = []
+  for (const motion of motions) {
+    if (!motion.latest) continue
+    cuts.push(...await motionCuts(holder, motion, motion.latest))
+  }
+  return cuts
+}
+
+type HolderMotion = Awaited<ReturnType<typeof sentMotions>>[number]
+
+async function motionCuts(holder: AssetHandle, motion: HolderMotion, latest: NonNullable<HolderMotion['latest']>): Promise<HolderPicture[]> {
+  const { document } = latest
+  const ids = document.frames.map(frame => frame.id)
+  const held = holder.meta.heldArm
+  const { hand } = motion.settings.aiPlan?.pose
+    ? await poseHandFields(holder, motion.stage, motion.settings, latest, held)
+    : await exportRigFields(document, ids, holder.blobs, held, drawnVersion(motion.settings, document))
+  return Promise.all(ids.map(async (id, index) => ({
+    ...handPicture(document, await framePng(holder, document, id), hand, index),
+    head: await visibleHead(holder, document, id), motion: motion.settings.request.name, cut: index + 1
+  })))
+}
+
 /** The item's holder (들 캐릭터): its name and, when its export stage has a version, that picture and its drawn height. */
 export async function holderPicture(asset: AssetHandle, madeFor: string, includeHand = false): Promise<{
   name: string; png: Buffer | null; height: number | null;
-  base?: HolderPicture; facings?: Partial<Record<HolderFacing, HolderPicture>>
+  motions?: string[]; base?: HolderPicture; facings?: Partial<Record<HolderFacing, HolderPicture>>
 }> {
   const holder = await openAsset(asset.lib, madeFor)
   const stage = new StageStore<PixelDocument>(holder, await exportStageOf(holder))
@@ -102,19 +175,7 @@ export async function holderPicture(asset: AssetHandle, madeFor: string, include
     const rig = doc.layers.find(layer => layer.kind === 'rig-part')
     const held = rig ? holder.meta.heldArm ?? (await heldArmOf(holder, rig))?.arm : undefined
     const { hand } = await exportRigFields(doc, [frameId], holder.blobs, held)
-    const legacy = hand?.frames[0]
-    const left = hand?.hands?.left?.[0]
-    const right = hand?.hands?.right?.[0]
-    return {
-      preview: `data:image/png;base64,${bytes.toString('base64')}`,
-      width: doc.width, height: doc.height,
-      ...(legacy && { hand: { at: point(legacy.at), layer: legacy.layer } }),
-      ...(hand?.sideUnknown?.[0] && { sideUnknown: true }),
-      hands: {
-        ...(left && { left: { at: point(left.at), layer: left.layer } }),
-        ...(right && { right: { at: point(right.at), layer: right.layer } })
-      }
-    }
+    return { ...handPicture(doc, bytes, hand, 0), head: await visibleHead(holder, doc, frameId) }
   }
   const base = await picture(document, document.frames[0].id, png)
   const facings: Partial<Record<HolderFacing, HolderPicture>> = {}
@@ -137,7 +198,7 @@ export async function holderPicture(asset: AssetHandle, madeFor: string, include
       facings[facing] = await picture(doc, frameId, await framePng(holder, doc, frameId))
     }
   }
-  return { ...info, base, facings }
+  return { ...info, base, facings, motions: Object.keys(holder.meta.motions) }
 }
 
 export async function prepareKindPython(prepared: PreparedStageRun, document: PixelDocument, mode: KindPyMode): Promise<{

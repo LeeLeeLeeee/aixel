@@ -33,7 +33,7 @@ export function useTimelinePlayback({ startMs, endMs, selectedMs = startMs, play
   playing: boolean
   setPlaying(playing: boolean): void
   repeat: boolean
-  setRepeat(repeat: boolean): void
+  setRepeat?(repeat: boolean): void
   speedControl?: Pick<TimelinePlayback, 'speed' | 'setSpeed'>
   playFromStart?: boolean
   onEnd?: () => void

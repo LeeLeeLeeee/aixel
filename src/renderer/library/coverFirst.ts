@@ -70,7 +70,7 @@ export async function makeCover(root: string, materialId: string, plan: CoverPla
   const side = join?.side ?? 'upper'
   const otherSide = side === 'upper' ? 'lower' : 'upper'
   const pin = { slot: side, assetId: materialId, version: material.version, name: material.name }
-  const profile = { gameId: plan.gameId, profileVersion: plan.profileVersion, palette: plan.palette }
+  const profile = { scene: plan.scene, gameId: plan.gameId, profileVersion: plan.profileVersion, palette: plan.palette }
   if (typeof join?.other === 'string') {
     const description = join.other
     const made = await window.aixelStageSetup.createAsset({

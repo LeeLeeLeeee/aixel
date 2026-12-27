@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { ItemSettings } from '../../../shared/kinds'
 import type { RunTool, RunView } from '../../../shared/runs'
 import type { DesignCandidate, DesignFeature } from '../../../shared/stages'
 import { DEFAULT_PIXELIZATION_TOOL, PIXELIZATION_AIS, type PixelizationDisplay, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../../shared/styles'
@@ -144,10 +145,12 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const targetPick = sizeKey ? rememberedTarget?.key === sizeKey ? rememberedTarget.value
     : storedSize?.length === 3 && storedSize.every((n) => Number.isInteger(n) && n >= 8 && n <= 512) && storedSize[2] <= storedSize[1] - 2
       ? { width: storedSize[0], height: storedSize[1], characterHeight: storedSize[2] } : null : temporaryTarget
+  const [itemPick, setItemPick] = useState<ItemSettings | null>(null)
   const [pxError, setPxError] = useState<string | null>(null)
   useEffect(() => {
     setSourceChoice(null)
     setTemporaryTarget(null)
+    setItemPick(null)
     setPxError(null)
   }, [picked])
   const last = record?.last ?? null
@@ -171,7 +174,14 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
             : pxLast?.state === 'canceled' ? { kind: 'canceled' } : { kind: 'none' }
   // 픽셀화 원본: the 개선한 시안 taken, unless the person picked the 시안 (or skipped 이미지 개선).
   const source: 'improved' | 'design' = sourcePick === 'design' || skipped || !improved ? 'design' : 'improved'
-  const pxTarget: PixelizeTarget | null = (editTarget ? targetPick : null) ?? redraw.view?.pixelizationDefaults ?? null
+  const initial = redraw.view?.pixelizationDefaults
+  const pxShown = pxLast?.state === 'ready' ? pxLast : pxReceived
+  const savedTarget = pxRunning?.targetSize ?? pxShown?.targetSize
+  const originalItem = initial?.kind === 'item' ? initial.item : undefined
+  const savedItem = savedTarget?.kind === 'item' ? savedTarget.item ?? originalItem : originalItem
+  const item = originalItem && (itemPick ?? savedItem)
+  const pxTarget: PixelizeTarget | null = item ? { kind: 'item', width: item.size, height: item.size, item }
+    : (editTarget ? targetPick : null) ?? initial ?? null
   const sourcePicture = source === 'improved' ? improved?.src ?? null : pickedCandidate?.preview ?? null
   const pixelSizeGame = redraw.view?.pixelSizeGame ?? null
   const paletteName = redraw.view?.palette?.name ?? '시안에서 뽑기'
@@ -197,9 +207,20 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const pxWhy = !pickedCandidate ? '고른 시안 없음' : styleOff ?? busyWhy ?? heightWhy
     ?? (improvedReady ? '개선한 시안 받기 전' : !pxTarget ? '크기 읽을 수 없음' : !settings ? settingsError ?? '실행 설정 읽는 중' : null)
   const sourceHash = source === 'improved' ? improved?.hash : pickedCandidate?.blob
+  const versions = new Map<number, { version: number; src: string }>()
+  if (item) {
+    for (const [number, row] of Object.entries(redraw.view?.confirmed ?? {})) {
+      if (row.candidateId === picked && row.width === row.height) versions.set(row.width, { version: Number(number), src: row.src })
+    }
+  }
+  const selectedVersion = item && item.size !== pxShown?.targetSize.width ? versions.get(item.size)?.version : undefined
+  const changedHand = item && savedItem && (item.held !== savedItem.held || item.madeFor !== savedItem.madeFor)
   const resultStaleWhy = (result: { targetSize: PixelizeTarget; sourceHash: string } | null): string | null => !result ? null
-    : !pxTarget || !sameTarget(result.targetSize, pxTarget) ? '목표 크기가 바뀌었습니다. 다시 픽셀화해 주세요.'
-      : result.sourceHash !== sourceHash ? '원본이 바뀌었습니다. 다시 픽셀화해 주세요.' : null
+    : result.sourceHash !== sourceHash ? '원본이 바뀌었습니다. 다시 픽셀화해 주세요.'
+      : selectedVersion ? '확정한 그림을 불러오거나 다시 픽셀화해 주세요.'
+      : item && item.size > result.targetSize.width ? '캔버스를 넓히거나 다시 픽셀화해 주세요.'
+        : !pxTarget || !sameTarget(result.targetSize, pxTarget) ? '목표 크기가 바뀌었습니다. 다시 픽셀화해 주세요.'
+          : changedHand ? '손 설정을 적용해 주세요.' : null
   const staleWhy = resultStaleWhy(pxLast?.state === 'ready' ? pxLast : null)
   const takeWhy = busyWhy ?? staleWhy ?? heightWhy ?? takeBlock
   const startPixelize = async (): Promise<void> => {
@@ -212,7 +233,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     setPxAsked({ candidateId: picked, runId, startedAt })
     try {
       const r = await window.aixelStyles.pixelize({ root, assetId, stageId, candidateId: picked, runId, source, tool: pxTool,
-        features: featurePixels(), ...(editTarget && targetPick ? { targetSize: targetPick } : {}) },
+        features: featurePixels(), item, ...(editTarget && targetPick ? { targetSize: targetPick } : {}) },
       (display) => setPxAsked((current) => current?.runId === runId ? { ...current, display } : current))
       if (!r.ok) setPxError(r.error)
     } catch (e) {
@@ -292,7 +313,6 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const onSource = shownFeatures.map((f) => edit?.kind === 'move' && edit.id === f.feature.id && movingBox ? { ...f, box: movingBox } : f)
   const improveWord = improveStateWord(improveState, improved !== null, skipped)
   const pxWord = pixelizeStateWord(pxState, pxReceived !== null)
-  const pxShown = pxLast?.state === 'ready' ? pxLast : pxReceived
   const isHanded = pxReceived !== null && handedVersion !== null && redraw.view?.confirmed[String(handedVersion)]?.runId === pxReceived.runId
   const sampleEdit = edit?.kind === 'sample' ? edit : null
   const currentSample = record?.features?.find((feature) => feature.id === sampleEdit?.id)?.sample
@@ -437,7 +457,14 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       candidateStyle, styleUnreadable, featureCount, showFeatures, setShowFeatures, sideBySide, setSideBySide,
       improve: { state: improveState, before: pickedCandidate?.preview ?? null, after: improvedReady?.original ?? improved?.src ?? null,
         received: improved !== null, skipped, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
-      pixel: { state: pxState, shown: pxShown, previous: px?.previous, received: pxReceived, handed: isHanded, source, selectSource,
+      pixel: { state: pxState, item, selectItem: (value: ItemSettings) => { setPxError(null); setItemPick(value) },
+        versions, selectedVersion,
+        applyItem: item && picked && pxShown && pxShown.sourceHash === sourceHash && (selectedVersion || item.size >= pxShown.targetSize.width) &&
+          (item.size !== pxShown.targetSize.width || changedHand) ? async () => {
+            const r = await window.aixelStageSetup.prepareItemCanvas({ root, assetId, stageId }, picked, pxShown.runId, item, selectedVersion)
+            setPxError(r.ok ? null : r.error)
+            if (r.ok) await redraw.refresh()
+          } : null, shown: pxShown, previous: px?.previous, received: pxReceived, handed: isHanded, source, selectSource,
         sourcePicture, pixelSizeGame, paletteName,
         target: pxTarget, words: targetText(pxTarget), selectTarget,
         defaults: settings?.runDefaults, runningEngine: active?.engine, tool: pxRunning?.tool ?? pxTool, selectTool: pickPxTool,

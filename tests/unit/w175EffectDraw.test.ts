@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { beforeEach, expect, it } from 'vitest'
 import type { AssetHandle } from '../../src/core/asset'
 import { completeKindStageCli, prepareKindStageCli } from '../../src/core/kinds/draw'
+import { effectOpening } from '../../src/core/kinds/firstDraw'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
@@ -51,16 +52,24 @@ async function drawing(redo?: RedoRequest) {
 
 beforeEach(() => registerBuiltinMethods())
 
-it('한 번 나는 이펙트는 첫 컷을 참고로만 쓰고, 마지막 컷이 첫 컷보다 줄지 않으면 고치게 한다', async () => {
+it('시안과 픽셀은 요청 글 전체를 보존하고 첫 순간만 그리도록 별도로 지시한다', () => {
+  const request = '소금바람. 옆모습 6컷 도트. 1~2컷 왼쪽 아래 모이고 3컷 터진 뒤 4~6컷 사라짐. 인물 없이 투명하게.'
+  const start = effectOpening(request)
+  expect(start).toContain(request)
+  expect(start.replace(request, '')).toContain('첫 순간만')
+  expect(effectOpening('푸른 불꽃 6컷')).toContain('푸른 불꽃 6컷')
+})
+
+it('마지막 컷의 칠한 칸 수를 가장 큰 앞 컷과 비교한다', async () => {
   await effect(false, 3)
   const { prepared, folder, run, answer } = await drawing()
   expect(run.prompt).toContain('base.png는 모양과 색의 참고로만 씁니다')
   expect(run.prompt).not.toContain('base.png에서 이어 갑니다')
   expect(run.prompt).not.toMatch(/undefined|\{\{/)
   await answer(1, 24)
+  await answer(2, 24)
+  expect(await run.followUp()).toContain('2컷: 마지막 컷인데 칠한 칸 24개로 가장 큰 앞 컷(24개)보다 줄지 않음')
   await answer(2, 16)
-  expect(await run.followUp()).toContain('2컷: 마지막 컷인데 칠한 칸 16개로 1번 컷(16개)보다 줄지 않음')
-  await answer(2, 3)
   expect(await run.followUp()).toBeNull()
   const notes: string[] = []
   expect((await completeKindStageCli(prepared, folder, () => {}, undefined, (note) => notes.push(note)))?.frames).toHaveLength(3)

@@ -27,7 +27,12 @@ const KINDS: Record<KindPixelizationSize['kind'], { name: string; compare: strin
   character: { name: '초상', floor: 1, compare: '누구인지 바로 알아보이는지, 머리와 어깨의 비율, 빛의 방향, 끊긴 선, 뜻 없는 한 칸' }
 }
 
+export function effectOpening(request: string): string {
+  return `${request}\n\n이번 그림은 한 번 재생하는 이펙트의 첫 순간만 그립니다. 뒤에 커지는 부분은 비워 두고 시작 위치와 작은 크기를 지킵니다. 뒤 컷이나 전체 동작을 한 장에 그리지 마세요.`
+}
+
 export interface FirstPicture {
+  opening?: boolean
   size: KindPixelizationSize
   design: Uint8Array
   palette: string[] | null
@@ -43,13 +48,13 @@ type Tools = { resourceRoot: string; pythonPath: string }
 
 const sizeRules = ({ width, height }: { width: number; height: number }) => SIZES.find(({ side }) => Math.max(width, height) <= side)!
 
-function firstJob({ size, design, palette, maxColors, turned }: FirstPicture): StillJob {
+function firstJob({ size, design, palette, maxColors, turned, opening }: FirstPicture): StillJob {
   const { name, floor } = KINDS[size.kind]
   const base = blankImage(size.width, size.height)
   const edge = itemMargin(size.width, !!turned)
   const limit = turned ? { left: edge, right: size.width - 1 - edge, top: edge, bottom: size.height - 1 - edge }
     : insideCanvas(base, size.height - 1 - (floor ?? 1))
-  const least = Math.floor(Math.min(limit.right - limit.left + 1, limit.bottom - limit.top + 1) * FILLS)
+  const least = opening ? undefined : Math.floor(Math.min(limit.right - limit.left + 1, limit.bottom - limit.top + 1) * FILLS)
   return { base, design, palette, maxColors: Math.min(maxColors, sizeRules(size).colors), zoom: stillZoom(base), stills: [{
     id: size.kind, name, limit, least, ...(floor === undefined && { floats: true })
   }] }
@@ -69,7 +74,7 @@ export async function readFirstPicture(folder: string, picture: FirstPicture, to
   const warnings: string[] = []
   const [png] = await readStills(folder, firstJob(picture), tools, (text) => warnings.push(text))
   const drawn = decodePng(png)
-  const image = inPlace(drawn, KINDS[size.kind].floor)
+  const image = picture.opening ? drawn : inPlace(drawn, KINDS[size.kind].floor)
   const palette = picture.palette ?? usedColors(image)
   validatePixelization(image, size, palette)
   return { png: encodePng(image), palette, warnings }

@@ -250,6 +250,7 @@ export function stageContextOf(asset: AssetHandle, def: StageDef): StageContext 
 }
 
 export interface CharacterRequest {
+  scene?: import('../../shared/gameScene').SceneSnapshot
   viewpoint?: AssetMeta['viewpoint']
   goal?: AssetMeta['goal']
   plannedAs?: AssetMeta['plannedAs']
@@ -286,7 +287,7 @@ export interface CharacterRequest {
 export interface CharacterSpec extends Partial<AssetStyleSelection> {
   request: string
   profile: GameProfile | null
-  defaults: StageDefaults
+  defaults: StageDefaults & Pick<CharacterRequest, 'scene'>
   references: { name: string; blob: BlobRef }[]
   mannequinReference?: boolean
   /** Colours identified in the reference request as part of the character's identity. */
@@ -405,8 +406,9 @@ export async function createCharacter(root: string, input: CharacterRequest, inh
   const body = { partRig, ...(plan ? { bodyPlan: { id: plan.id, version: plan.version } } : {}) }
   if (plan) await loadLibraryBodyPlans(lib)
   const template = plan ? bodyPlan(plan.id, plan.version) : null
-  const sized = input.size && template?.gameSize?.measure === 'height' ? defaults
+  const sized: CharacterSpec['defaults'] = input.size && template?.gameSize?.measure === 'height' ? defaults
     : withBodySize(defaults, template, input.sizeTimes, base.characterHeight)
+  if (input.scene) sized.scene = input.scene
   const styleRef = input.styleRef
   const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', plannedAs: input.plannedAs, ...body, viewpoint, directionSet, mannequin, goal: portrait ? undefined : input.goal, initialPose, composition, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}

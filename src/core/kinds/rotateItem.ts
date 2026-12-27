@@ -1,4 +1,4 @@
-import { posesTooBig, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, WEAPON_POSES } from '../../shared/kinds'
+import { POSE_ANGLE_OFF, POSE_LENGTH_OFF, type PoseCell, posesTooBig, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, WEAPON_POSES } from '../../shared/kinds'
 import type { CellPoint, StageCheck } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import type { PixelDocument } from '../methods/pixel/document'
@@ -19,6 +19,29 @@ export function itemTip(image: Rgba, grip: CellPoint): CellPoint {
   }
   if (tip === grip) throw new Error('원본에서 잡는 점과 다른 끝점 칸이 필요합니다.')
   return tip
+}
+
+/** Keep the painted tip fixed and place the hand along the existing axis. */
+export function shiftedGrip(image: Rgba, { grip, tip }: PoseCell, angle: number, length: number): CellPoint | null {
+  if (!tip || !grip) return grip
+  const old = Math.sqrt(squaredDistance(grip, tip))
+  if (!old) return grip
+  const target = { x: tip.x + (grip.x - tip.x) * length / old, y: tip.y + (grip.y - tip.y) * length / old }
+  let best = grip, distance = Infinity
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) {
+      if (image.data[offset(image, x, y) + 3] !== 255) continue
+      const reach = Math.hypot(tip.x - x, y - tip.y)
+      if (!reach || Math.abs(reach - length) > POSE_LENGTH_OFF) continue
+      const measured = Math.atan2(y - tip.y, tip.x - x) * 180 / Math.PI
+      if (Math.abs((measured - angle + 540) % 360 - 180) > POSE_ANGLE_OFF) continue
+      const d = squaredDistance({ x, y }, target)
+      if (d >= distance) continue
+      distance = d
+      best = { x, y }
+    }
+  }
+  return best
 }
 
 const SIDES = [[0, -1], [-1, 0], [1, 0], [0, 1]] as const

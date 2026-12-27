@@ -5,6 +5,7 @@
  */
 
 import { exitSetClash, libraryExitSets } from '../kinds/exitSets'
+import { scenePrompt } from '../../shared/gameScene'
 import { join } from 'node:path'
 import { assetViewpoint } from '../../shared/mannequin'
 import { drawingProfile } from '../profile'
@@ -12,6 +13,7 @@ import { createAsset, openAsset, type AssetHandle } from '../asset'
 import { framePng, holderPicture } from '../kinds/run'
 import { effectCutHasDrawing, effectCutMark, hasPixels } from '../kinds/effectBetween'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { opaqueBox } from '../../shared/mannequinHandles'
 import { blankImage, decodePng, encodePng, type Rgba } from '../png'
 import { BACKGROUND_PAINT_STAGE, type PaintDocument, type PaintSize } from '../../shared/paint'
 import type { BlobStore } from '../blobs'
@@ -216,7 +218,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const palette = await chosenPalette(lib, input.palette, base)
     const shape = input.startShapeId ? await readStartShape(lib, input.startShapeId) : null
     const asset = await createEffectValues(lib, {
-      name, description: request, profile, palette, viewpoint, startShape: input.startShape, plannedAs: input.plannedAs,
+      name, description: request, scene: input.scene, profile, palette, viewpoint, startShape: input.startShape, plannedAs: input.plannedAs,
       document: shape ? { layers: shape.layers } : undefined
     })
     return { asset, defaults: withPalette(base, palette) }
@@ -227,7 +229,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const base = defaultsFor(profile)
     const palette = await chosenPalette(lib, input.palette, base)
     const { parts } = input.settings.ui
-    return { asset: await createUiAsset(lib, { name, request, parts, profile, palette, plannedAs: input.plannedAs }), defaults: withPalette(base, palette) }
+    return { asset: await createUiAsset(lib, { name, request, scene: input.scene, parts, profile, palette, plannedAs: input.plannedAs }), defaults: withPalette(base, palette) }
   }
   const layered = input.layered ? layeredRequest(input.layered, input.settings) : undefined
   // M38 3-1: a layered effect keeps only the canvas of the effect settings; the frame fields are fixed.
@@ -275,8 +277,9 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     : settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall' || settings.kind === 'door'
     ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
     : KIND_STAGES[settings.kind].defaults(settings, profile, method.id)
-  const kindDefaults = viewpoint ? withViewpoint(drawingDefaults, viewpoint) : drawingDefaults
+  const kindDefaults: StageDefaults & Pick<KindAssetRequest, 'scene'> = viewpoint ? withViewpoint(drawingDefaults, viewpoint) : drawingDefaults
   const propColors = settings.kind === 'prop' && input.propPalette ? await readPropPalette(lib, input.propPalette) : null
+  if (input.scene) kindDefaults.scene = input.scene
   const palette = propColors ? { colors: propColors } : await chosenPalette(lib, input.palette, kindDefaults) ?? (materialColors?.length ? { colors: materialColors } : null)
   const defaults = propColors ? { ...kindDefaults, palette: propColors, maxColors: propColors.length } : withPalette(kindDefaults, palette)
   const madeFor = settings.kind === 'item' ? settings.item.madeFor : settings.kind === 'wall' ? settings.wall.actor : null
@@ -303,7 +306,8 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
       references.push({ name: `재질 「${source.meta.name}」 · 무늬와 색만 참고하고 이 격자에 새로 그립니다`, blob: await staged.blobs.put(bytes, 'png') })
     }
     if (backgroundDesign && start && !backgroundReference) references.push({ name: '배경 참고 그림', blob: await staged.blobs.put(start.bytes, 'png') })
-    const file = { schemaVersion: 1, request, settings, defaults, fit, profile: drawingProfile(profile), references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}), ...style }
+    const cues = method.id === 'paint' && kind !== 'background' ? scenePrompt(kind, defaults) : ''
+    const file = { schemaVersion: 1, request: cues ? [request, cues].join('\n\n') : request, settings, defaults, fit, profile: drawingProfile(profile), references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}), ...style }
     await writeJsonAtomic(requestPath(staged), file)
     if (kind === 'material' && input.coverPlan) await writeJsonAtomic(coverPath(staged), { plan: input.coverPlan })
     // M38 3-2: the one 레이어 편집 stage has no input, so its first draft is made here.
@@ -462,7 +466,11 @@ async function iconLength(asset: AssetHandle, icon: PixelDocument): Promise<numb
 /** The four poses' pictures and the icon's length their points are measured by: the draft's, or a run result's. */
 export async function poseCutsView(asset: AssetHandle, document: PixelDocument, icon?: PixelDocument | null) {
   return {
-    poseCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) }))),
+    poseCuts: await Promise.all(document.frames.map(async ({ id }) => {
+      const png = await framePng(asset, document, id)
+      return { id, preview: pngUrl(png), bottom: (opaqueBox(decodePng(png))?.bottom ?? -1) + 1 }
+    })),
+    poseHold: icon?.finish?.kind === 'item' ? icon.finish.hold : undefined,
     iconLength: icon ? await iconLength(asset, icon) : null
   }
 }
@@ -476,12 +484,13 @@ export async function kindPanelView(
   const request = await readKindRequest(asset)
   const tile = await readTileDrawingRequest(asset)
   const item = request?.settings.kind === 'item' ? request.settings.item : null
-  const holder = def.kindPanel === 'item' && item?.held && item.madeFor
+  const holder = (def.kindPanel === 'item' || def.kindPanel === 'poses') && item?.held && item.madeFor
     ? await holderPicture(asset, item.madeFor, true).catch(() => null) : null
   return {
     panel: def.kindPanel, firstRun, ...more,
     finish: finish ?? (document && def.kindPanel === 'item' ? { kind: 'item', grip: null } : null),
-    ...(holder && { holder: { name: holder.name, base: holder.base, facings: holder.facings } }),
+    ...(holder && { holder: { itemId: asset.meta.assetId, name: holder.name, base: holder.base, facings: holder.facings,
+      motions: holder.motions } }),
     ...(request?.settings.kind === 'item' ? { held: request.settings.item.held } : {}),
     ...(tile && { tileSettings: tile.settings, found: saved?.found }),
     ...(tile && document?.finish && tile.settings.kind !== 'wall' && {
@@ -518,5 +527,5 @@ export async function effectFramesView(asset: AssetHandle, document: PixelDocume
   const latest = await new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE).latestVersion()
   const compare = latest && latest.document !== document && hashJson(latest.document) !== hashJson(document)
     ? { version: latest.version, frames: await cuts(latest.document), width: latest.document.width, height: latest.document.height } : null
-  return { frames: await cuts(document), width: document.width, height: document.height, loop, anchor, latest: compare }
+  return { gameId: asset.meta.profile?.gameId, frames: await cuts(document), width: document.width, height: document.height, loop, anchor, latest: compare }
 }

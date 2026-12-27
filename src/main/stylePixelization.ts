@@ -1,5 +1,6 @@
 import { realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { scenePrompt } from '../shared/gameScene'
 import { preserveCharacterComposition } from '../shared/initialPose'
 import { AGY_NO_PIXELS, type RunChoice } from '../shared/runs'
 import { DEFAULT_PIXELIZATION_TOOL, PIXELIZATION_AIS, pixelizationChoice, type PixelizationDisplay, type PixelizationRequest, type StyleImageRef } from '../shared/styles'
@@ -16,7 +17,7 @@ import type { candidatePng, PrepareStageOptions } from '../core/stages/runs'
 import { hashJson } from '../core/hash'
 import { drawingStyle } from './picturePixels'
 import { readPalette } from '../core/palette'
-import { prepareFirstPicture, readFirstPicture, usedColors, type FirstPicture } from '../core/kinds/firstDraw'
+import { effectOpening, prepareFirstPicture, readFirstPicture, usedColors, type FirstPicture } from '../core/kinds/firstDraw'
 import { readKindRequest } from '../core/stages/kinds'
 import { runDirect } from './runner/pictureRun'
 import { recordStyleRun } from './styleRunLog'
@@ -35,7 +36,7 @@ export async function pixelizeStyle(
   if (!PIXELIZATION_AIS.some((option) => option === tool)) throw new Error(tool === 'agy' ? AGY_NO_PIXELS : '픽셀화 AI를 골라 주세요.')
   const choice = pixelizationChoice(tool, options.runDefaults)
   const { asset } = ctx
-  const kind = await readKindPixelization(asset)
+  const kind = await readKindPixelization(asset, input.item)
   if (kind && input.targetSize !== undefined) throw new Error('이 종류의 목표 크기는 에셋 설정을 따릅니다.')
   if (!kind && asset.meta.kind !== 'character') throw new Error('이 종류의 디자인은 픽셀화할 수 없습니다.')
   const { draftMethod } = input
@@ -76,7 +77,7 @@ export async function pixelizeStyle(
         rules: ['캐릭터', tall >= 64 ? '큰 캐릭터' : tall >= 40 ? '중간 캐릭터' : '작은 캐릭터'],
         compare: '머리와 몸의 비율, 몸의 폭, 얼굴, 빠진 특징, 달라진 색, 서로 붙어 버린 팔다리',
         request: [
-          preserveCharacterComposition(asset.meta.composition), style && `화풍: ${style.description}`,
+          scenePrompt('character', defaults), preserveCharacterComposition(asset.meta.composition), style && `화풍: ${style.description}`,
           await drawingStyle(resourceRoot, style?.pixelization)
         ].filter(Boolean).join('\n\n'),
         given: features.map(({ name, note }) => `남길 특징: ${name}${note ? ` — ${note}` : ''}`)
@@ -108,11 +109,14 @@ export async function pixelizeStyle(
     const kindRequest = asset.meta.kind === 'character' ? null : await readKindRequest(asset)
     const request = asset.meta.kind === 'character' ? await readCharacterSpec(asset) : kindRequest
     const keep = features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`)
+    const effect = kindRequest?.settings.kind === 'effect' ? kindRequest.settings.effect : null
+    const opening = !!effect && !effect.loop && effect.frameCount > 1
     const picture: FirstPicture = {
+      opening,
       size: target, design: sourceBytes, palette: defaults.palette, maxColors: defaults.maxColors,
-      turned: kindRequest?.settings.kind === 'item' && !!kindRequest.settings.item.madeFor,
+      turned: target.kind === 'item' && !!target.item?.madeFor,
       face: asset.meta.composition?.face === 'visible',
-      request: [`그릴 것 · ${asset.meta.name}`, request?.request, preserveCharacterComposition(asset.meta.composition),
+      request: [`그릴 것 · ${asset.meta.name}`, opening ? effectOpening(request?.request ?? '') : request?.request, scenePrompt(asset.meta.kind, defaults), preserveCharacterComposition(asset.meta.composition),
         keep.length && `남길 특징\n${keep.join('\n')}`, await drawingStyle(resourceRoot, style?.pixelization, target.kind !== 'effect')].filter(Boolean).join('\n\n')
     }
     const tools = { resourceRoot, pythonPath: options.pythonPath ?? 'python3' }

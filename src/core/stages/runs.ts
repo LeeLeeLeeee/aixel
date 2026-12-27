@@ -1,3 +1,4 @@
+import { scenePrompt } from '../../shared/gameScene'
 import { configurationRoot } from '../asset'
 import { compositionRule, DESIGN_VIEW_RULES, initialArmAngles, isArmPose, isPortrait, portraitView, poseGuide, preserveCharacterComposition } from '../../shared/initialPose'
 import materialPattern from '../../../resources/rules/materialPattern.json'
@@ -64,6 +65,7 @@ import { gridFloor, gridPicture, usedColors } from './gridPicture'
 import { drawnOutlineRule, readKindPixelization } from './kindPixelization'
 import { validatePixelization } from './pixelization'
 import { readKindRequest, readTileDrawingRequest, readTileRequest, type KindArtifacts } from './kinds'
+import { effectOpening } from '../kinds/firstDraw'
 import { assertEffectBetween, betweenRedo, effectCutRedo, hasPixels, protectEffectCuts } from '../kinds/effectBetween'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
 import { prepareKindDraft } from '../kinds/draw'
@@ -341,7 +343,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     if (task.kind === 'stage' && task.design?.request !== undefined) {
       spec.request = await saveFirstDesignRequest(ctx, task.design.request)
     }
-    const prompt = stagePrompt(ctx, { guide, spec, tile, design, task, reason, rigScope })
+    const effect = ctx.id === DESIGN && kindRequest?.settings.kind === 'effect' ? kindRequest.settings.effect : null
+    const promptSpec = effect && !effect.loop && effect.frameCount > 1 ? { ...spec, request: effectOpening(spec.request) } : spec
+    const prompt = stagePrompt(ctx, { guide, spec: promptSpec, tile, design, task, reason, rigScope })
     return {
       asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
       inputs: start.inputs, latestAtStart, ...(pose && { pose }), ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope, editableCuts,
@@ -740,7 +744,7 @@ export function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task
       : null
   const motif = motifTileSize === null ? '' : materialPattern.request.replace('{pixels}', String(minMaterialMotifPixels(motifTileSize)))
   return [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-    canvas, palette, motif, !design && preserveCharacterComposition(composition), work, scope, rigScope].filter(Boolean).join('\n\n')
+    canvas, palette, scenePrompt(ctx.asset.meta.kind, spec.defaults), motif, !design && preserveCharacterComposition(composition), work, scope, rigScope].filter(Boolean).join('\n\n')
 }
 
 /**
@@ -1952,7 +1956,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     const { view, repeat } = settings.material
     rules.push(`${viewLabel(view)} · ${REPEAT_LABELS[repeat]} 반복`)
   } else if (settings?.kind === 'tileset' && sides.length) {
-    request = await drawnMaterialsPrompt(prepared, tile!, settings.tileset, sides)
+    request = [await drawnMaterialsPrompt(prepared, tile!, settings.tileset, sides), scenePrompt('tileset', prepared.spec.defaults)].filter(Boolean).join('\n')
     for (const [side, material] of Object.entries(await tileMaterialPictures(prepared))) {
       await addReference('옆에 놓일 재질(그리지 않고 색과 밀도만 맞춥니다)', `material-${side}.png`, materialSwatch(material.bytes))
     }

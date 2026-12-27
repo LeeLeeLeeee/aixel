@@ -1,11 +1,25 @@
 import { expect, it } from 'vitest'
-import { rotateItemPoses } from '../../src/core/kinds/rotateItem'
+import { shiftedGrip, rotateItemPoses } from '../../src/core/kinds/rotateItem'
 import { framePng } from '../../src/core/kinds/run'
 import { blankImage, decodePng, parseHex, setPixel } from '../../src/core/png'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { WEAPON_POSES } from '../../src/shared/kinds'
 import { tempLibrary } from './helpers'
+
+it('moves grips along each weapon axis, keeping the tip and snapping to painted cells', () => {
+  const frame = blankImage(32, 32)
+  const tip = { x: 15, y: 15 }
+  for (const [dx, dy, angle] of [[1, 0, 180], [0, 1, 90], [-1, 0, 0], [0, -1, -90]]) {
+    const at = (d: number) => ({ x: tip.x + d * dx, y: tip.y + d * dy })
+    const target = at(10)
+    setPixel(frame, target.x, target.y, '#ffaa00')
+    const cell = { frameId: 'cut', grip: at(5), tip }
+    expect(shiftedGrip(frame, cell, angle, 10.6)).toEqual(target)
+    expect(cell.grip).toEqual(at(5))
+    expect(shiftedGrip(frame, { ...cell, tip: null }, angle, 10)).toEqual(cell.grip)
+  }
+})
 
 const line = '#302010'
 const fill = '#ffcc50'
@@ -91,7 +105,7 @@ it('돌린 무기가 그림판을 넘으면 줄이지 않고 그림판을 키우
     for (let x = from; x <= to; x++) for (let i = 0; i < 4; i++) setPixel(source, x, Math.max(from, 31 - x - i), fill)
     return source
   }
-  await expect(rotateItemPoses(asset, diagonal(1, 30), { x: 7, y: 24 }, poseDraft(32, 32))).rejects.toThrow(/32×32px 그림판에 들어가지 않습니다\. 더 큰 48×48px 그림판으로 새 아이템을 만들어 주세요/)
+  await expect(rotateItemPoses(asset, diagonal(1, 30), { x: 7, y: 24 }, poseDraft(32, 32))).rejects.toThrow(/32×32px 그림판에 들어가지 않습니다\. 픽셀화에서 그림판을 48×48px로 넓혀 주세요/)
   const { checks } = await rotateItemPoses(asset, diagonal(5, 26), { x: 9, y: 22 }, poseDraft(32, 32))
   expect(checks).toEqual([])
 })

@@ -8,6 +8,7 @@ import type { StartBody } from './bodyPlan'
 import type { RunChoice, RunTool } from './runs'
 import type { InputVersionRef, StageDefaults } from './stages'
 import type { BoxWallSettings } from './tileKinds'
+import type { GameScene, SceneSnapshot, SceneChoice } from './gameScene'
 import type { KindAssetRequest } from './kinds'
 import type { PaletteRef } from './palettes'
 import type { StyleRef } from './styles'
@@ -120,7 +121,7 @@ export interface AixelStageSetupApi {
    * `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults.
    * `profileVersion`: the profile version shown; a different one in the library refuses the request.
    */
-  createCharacter(input: { plannedAs?: PlannedAs; viewpoint?: AssetViewpoint; goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; palette?: PaletteRef | null; styleRef?: StyleRef | null; partRig?: RigBody; bodyPlan?: { id: string; version: number }; bodyExample?: string; directionSet?: DirectionSetName; mannequin?: boolean; mannequinReference?: boolean; assetInputs?: AssetInputChoice[]; startingPng?: Uint8Array; startingDesign?: LibraryDesignPick; sizeTimes?: number }): Promise<
+  createCharacter(input: { scene?: SceneSnapshot; plannedAs?: PlannedAs; viewpoint?: AssetViewpoint; goal?: CharacterGoal; initialPose?: InitialPose; composition?: CharacterComposition; root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; palette?: PaletteRef | null; styleRef?: StyleRef | null; partRig?: RigBody; bodyPlan?: { id: string; version: number }; bodyExample?: string; directionSet?: DirectionSetName; mannequin?: boolean; mannequinReference?: boolean; assetInputs?: AssetInputChoice[]; startingPng?: Uint8Array; startingDesign?: LibraryDesignPick; sizeTimes?: number }): Promise<
     { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
   >
   mannequinReference(target: { root: string; assetId: string }, enabled?: boolean): Promise<{ ok: true; enabled: boolean } | { ok: false; error: string }>
@@ -141,6 +142,9 @@ export interface AixelStageSetupApi {
   importPictureSet(input: { root: string; path: string; name: string; kind: KindId; assetId?: string; plannedAs?: PlannedAs }): Promise<{ ok: true; assetId: string } | { ok: false; error: string }>
   watchProfiles(root: string | null): void
   onProfilesChanged(callback: (root: string) => void): () => void
+  holderMotion(root: string, assetId: string, name: string): Promise<{ ok: true; cuts: import('./kinds').HolderPicture[] } | { ok: false; error: string }>
+  prepareItemCanvas(target: import('./stages').StageTarget, candidateId: string, runId: string, item: import('./kinds').ItemSettings, version?: number): Promise<{ ok: true } | { ok: false; error: string }>
+  gameScene(root: string, gameId: string, change?: Partial<SceneChoice>): Promise<{ ok: true; scene: GameScene } | { ok: false; error: string }>
   listProfiles(root: string): Promise<{ ok: true; profiles: StageDefaults[] } | { ok: false; error: string }>
   getSettings(): Promise<StageSettingsView>
   setSettings(settings: StageSettings): Promise<StageSettingsView>
@@ -151,6 +155,9 @@ export const STAGE_SETUP_IPC = {
   createCharacter: 'stage-setup:create-character',
   mannequinReference: 'stage-setup:mannequin-reference',
   createAsset: 'stage-setup:create-asset',
+  holderMotion: 'stage-setup:holder-motion',
+  prepareItemCanvas: 'stage-setup:prepare-item-canvas',
+  gameScene: 'stage-setup:game-scene',
   listProfiles: 'stage-setup:list-profiles',
   watchProfiles: 'stage-setup:watch-profiles',
   profilesChanged: 'stage-setup:profiles-changed',

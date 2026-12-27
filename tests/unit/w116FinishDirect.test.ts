@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { measurePose, tipZone, toPainted } from '../../src/renderer/workspace/assets/poseMeasure'
+import { defaultPoseCut, measurePose, poseDepth, tipZone, toPainted } from '../../src/renderer/workspace/assets/poseMeasure'
 import { draggedSize, floorCorners } from '../../src/renderer/workspace/assets/propEdges'
 import { rebase, withChange, withUndo, type FinishStep } from '../../src/renderer/workspace/assets/useFinishQueue'
 import type { CellPoint } from '../../src/shared/stages'
+
+it('손에서 무기 아래 끝까지 발밑을 넘은 칸만 세고 가장 덜 묻히는 동작을 고른다', () => {
+  expect(poseDepth(40, 20, 40, 60)).toBe(0)
+  expect(poseDepth(43, 20, 40, 60)).toBe(3)
+  expect(defaultPoseCut([])).toBe(0)
+  expect(defaultPoseCut([{ motion: '웅크림', depth: 6 }, { motion: '듣기', depth: 2 }])).toBe(1)
+  expect(defaultPoseCut([0, 0, 0, 0].map((depth, i) => ({ motion: i < 3 ? '꽂기' : '듣기', depth })))).toBe(1)
+})
 
 const row = ({ x, y }: CellPoint): boolean => y === 8 && x >= 2 && x <= 12
 

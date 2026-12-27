@@ -1,8 +1,18 @@
 import type { CellPoint } from '../../../shared/stages'
+import { POSE_ANGLE_OFF, POSE_LENGTH_OFF } from '../../../shared/kinds'
 
-/** How far a pose's points may be off, as the pose check judges them (python/kinds_poses.py). */
-export const POSE_ANGLE_OFF = 10
-export const POSE_LENGTH_OFF = 2
+/** Both bottom and foot are edges just below the last painted row. */
+export function poseDepth(handY: number, gripY: number, bottom: number, foot: number): number {
+  return Math.max(0, handY - gripY + bottom - foot)
+}
+
+export function defaultPoseCut(cuts: { motion?: string; depth: number }[]): number {
+  if (!cuts.length) return 0
+  const min = Math.min(...cuts.map(cut => cut.depth))
+  const best = cuts.filter(cut => cut.depth === min)
+  const first = best.filter(cut => cut.motion === best[0].motion)
+  return cuts.indexOf(first[Math.floor(first.length / 2)])
+}
 
 export type Painted = (at: CellPoint) => boolean
 

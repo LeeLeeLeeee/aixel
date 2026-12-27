@@ -16,7 +16,9 @@ import { readPalette } from '../palette'
 import {
   discardUnpublishedAssetStyle, parseStyleRef, pinAssetStyle, readAssetStyleImage, readAssetStyleSnapshot, readStyle, readStyleImage, withStyleLock
 } from '../styles'
-import { decodePng, type Rgba } from '../png'
+import { randomUUID } from 'node:crypto'
+import type { ItemSettings } from '../../shared/kinds'
+import { blankImage, paste, encodePng, decodePng, type Rgba } from '../png'
 import type { PixelDocument } from '../methods/pixel/document'
 import { StageStore } from '../stage'
 import { readKindPixelization, type KindPixelizationPin } from './kindPixelization'
@@ -500,6 +502,42 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
   return readDesignRedraw(target)
 }
 
+/** Keep the painted cells, changing only the item's settings and the transparent border. */
+export async function prepareItemCanvas(target: StageTarget, candidateId: string, runId: string, item: ItemSettings, version?: number) {
+  const asset = await stageAsset(target)
+  await graphLock(asset, async () => {
+    const file = await readFile(asset)
+    if (designWorkRunning(asset, file)) throw new Error('픽셀화가 진행 중입니다.')
+    const px = file.candidates[candidateId]?.pixelization
+    const saved = px?.last?.state === 'ready' ? px.last : px?.received
+    if (!px || !saved || saved.runId !== runId || saved.targetSize.kind !== 'item') throw new Error('결과를 다시 확인해 주세요.')
+    let original: PixelizationRecord & PixelizationPictures = saved
+    if (version !== undefined) {
+      const past = await new StageStore(asset, DESIGN).readVersion(version)
+      const pin = past?.kindPixelization
+      if (past?.candidateId !== candidateId || pin?.targetSize.kind !== 'item' || pin.result.width !== item.size) {
+        throw new Error('이 크기로 확정한 그림이 없습니다.')
+      }
+      // Older versions recorded dimensions without the item settings. Validate at the selected size.
+      original = { ...pin, targetSize: { ...pin.targetSize, item }, at: past.committedAt }
+    }
+    await checkedKindPixelization(asset, candidateId, original)
+    const kind = await readKindPixelization(asset, item)
+    if (!kind || item.size < original.result.width) throw new Error('더 작게 그리려면 픽셀화를 요청해 주세요.')
+    const offset = (item.size - original.result.width) / 2
+    let result = original.result
+    if (offset) {
+      const image = blankImage(item.size, item.size)
+      paste(image, decodePng(await asset.blobs.get(result)), offset, offset)
+      result = { ...result, ...await asset.blobs.put(encodePng(image), 'png'), ext: 'png', width: item.size, height: item.size }
+    }
+    px.previous = saved
+    px.last = { state: 'ready', runId: randomUUID(), at: new Date().toISOString(), source: original.source, sourceKind: original.sourceKind,
+      palette: original.palette, result, targetSize: kind.targetSize, settingsHash: kind.settingsHash }
+    await writeJsonAtomic(filePath(asset), file)
+  })
+}
+
 /** Record progress and the decision, while the app works on a separate AI draft. */
 export async function runDesignPixelization(
   asset: AssetHandle, input: PixelizationRequest, design: StyleImageRef, targetSize: PixelizationTargetSize, signal: AbortSignal,
@@ -746,7 +784,7 @@ export async function designPixelizationSource(asset: AssetHandle, candidateId: 
 }
 
 async function checkedKindPixelization(asset: AssetHandle, candidateId: string, saved: PixelizationRecord & PixelizationPictures) {
-  const kind = await readKindPixelization(asset)
+  const kind = await readKindPixelization(asset, saved.targetSize.kind === 'item' ? saved.targetSize.item : undefined)
   if (!kind || saved.targetSize.kind !== kind.targetSize.kind || kind.settingsHash !== saved.settingsHash ||
       saved.targetSize.width !== kind.targetSize.width || saved.targetSize.height !== kind.targetSize.height) {
     throw new Error('픽셀화 설정이 바뀌었습니다. 다시 픽셀화해 주세요.')

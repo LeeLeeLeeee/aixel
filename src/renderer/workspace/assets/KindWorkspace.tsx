@@ -9,7 +9,7 @@ import { Icon } from '../../common/IconButton'
 import { ToolGroup } from '../WorkspaceTools'
 import { placeOf, rememberPlace } from '../place'
 import { HandleTags, type HandleTag } from '../effects/HandleTags'
-import { HeldItem } from './HeldItem'
+import { HeldItem, HolderStage, useHolderView } from './HeldItem'
 import { LightRing, ringFit } from './LightRing'
 import { useFinishQueue } from './useFinishQueue'
 import { StageWorkspace, type StageWorkspaceProps } from './StageWorkspace'
@@ -108,7 +108,8 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
   const held = shown.kind === 'item' && !!view.held
   const facingChoice = facing && holder?.facings?.[facing] ? facing
     : FACINGS.find(value => holder?.base && holder.facings?.[value] === holder.base)
-  const referencePicture = (facingChoice && holder?.facings?.[facingChoice]) || holder?.base
+  const preview = useHolderView(root, holder, reference && held)
+  const referencePicture = !preview.motion && facingChoice ? holder?.facings?.[facingChoice] : preview.picture
   const sides = SIDES.filter(side => referencePicture?.hands?.[side])
   const hold = shown.kind === 'item' ? shown.hold : undefined
   const sideUnknown = referencePicture?.sideUnknown
@@ -192,7 +193,7 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
       </div>}
       {reference && holder?.base && <div className="f3-picture-tabs" role="group" aria-label="캐릭터 방향">
         {FACINGS.map(value => <button key={value} className="ws-btn" type="button" disabled={!holder.facings?.[value]}
-          aria-pressed={facingChoice === value} onClick={() => chooseFacing(value)}>{FACING_NAMES[value]}</button>)}
+          aria-pressed={!preview.motion && facingChoice === value} onClick={() => { preview.reset(); chooseFacing(value) }}>{FACING_NAMES[value]}</button>)}
         {!holder.facings?.front && !holder.facings?.back && <span>확정한 정면·뒷면 없음</span>}
       </div>}
       {shown.kind === 'prop' && view.tileSize && <button type="button" className="ws-btn" aria-pressed={grid}
@@ -217,6 +218,7 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
         {held && holder && <div><dt>들 캐릭터</dt><dd>{holder.name}</dd></div>}
       </dl>
       {reference && held && <>
+        {holder && <div className="f3-picture-tabs fd-motion">{preview.choices}</div>}
         <label>쥐는 손
           <select className="input" value={hold?.hand ?? ''} disabled={disabled || (!sideUnknown && !sides.length && !hold?.hand)}
             onChange={event => saveHold(event.target.value === 'left' || event.target.value === 'right' ? event.target.value : undefined, hold?.layer)}>
@@ -264,12 +266,11 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
         {FACINGS.map(value => <button key={value} type="button" className="ws-btn" disabled={disabled} aria-pressed={layer === value}
           onClick={() => { if (layer !== value) saveHold(hold?.hand, value) }}>{LAYER_NAMES[value]}</button>)}
       </div>}
-      {referencePicture ? <div className="f3-picture" style={{ '--f3-w': referencePicture.width, '--f3-h': referencePicture.height } as CSSProperties}>
-        <img src={referencePicture.preview} alt={holder?.name} draggable={false} style={{ position: 'relative', zIndex: 1 }} />
+      {referencePicture ? <HolderStage picture={referencePicture} scene={preview.scene} name={holder?.name}>
         {hand && grip && <HeldItem src={src} width={width} height={height} grip={grip} anchor={itemAnchor} hand={hand} side={heldSide} layer={layer}
           picture={referencePicture} disabled={disabled} onHand={takeHand} />}
         {!(hand && grip) && <p className="f3-caption">{grip ? '확정한 손 위치 없음' : '아이템의 잡는 점을 먼저 정해 주세요'}</p>}
-      </div> : <p>{holder ? `${holder.name} · 확정 그림 없음` : '들 캐릭터를 지정하지 않았습니다'}</p>}
+      </HolderStage> : <p>{preview.motion || (holder ? `${holder.name} · 확정 그림 없음` : '들 캐릭터를 지정하지 않았습니다')}</p>}
     </div> : <div className="f3-center">
       <div ref={picture} data-picture className="f3-picture" style={{ '--f3-w': width, '--f3-h': height,
         ...(tool === 'radius' && light && { width: ringFit(light, width, height) }) } as CSSProperties}>

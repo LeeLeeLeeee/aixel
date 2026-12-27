@@ -7,7 +7,10 @@ import { assetViewpoint, modelView, resolvePose, type AssetViewpoint } from '../
 import { cameraFor } from '../../../shared/mannequinModel'
 import { createMannequinReach } from '../../../shared/mannequinReach'
 import { lengthInCells } from '../../../shared/pixelSize'
-import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../../shared/stages'
+import type { StageDefaults } from '../../../shared/stages'
+import type { GameScene } from '../../../shared/gameScene'
+import { heroLabel } from '../GameScene'
+import { SceneBackdrop, sceneFrame } from './SceneBackdrop'
 import type { KindForm } from '../KindFields'
 import { CELLS, drawFigure, handSpot, paintFigure, partBounds, type Bounds } from './figure'
 import { clamp, DirectStage, Grip, near, Part, Pills, Tag, type Look, type Scene } from './stage'
@@ -32,6 +35,22 @@ export function holderAt(camera: AssetViewpoint): Holder {
   return holder
 }
 
+export function sceneHero(scene: GameScene, camera: AssetViewpoint, center: number, foot: number, px: number) {
+  const hero = scene.pictures.hero
+  const h = scene.snapshot.height * px
+  if (hero) {
+    const w = hero.width * px
+    const body = { x: center - w / 2, y: foot - h, w, h }
+    return { body, image: { href: hero.src, x: body.x, y: body.y, width: w, height: h },
+      hand: { x: center + w / 2, y: foot - h * 0.55 } }
+  }
+  const holder = holderAt(camera), { top, bottom, left, right } = holder.all
+  const k = h / (bottom - top), x = center - CELLS * k / 2, y = foot - bottom * k
+  return { body: { x: x + left * k, y: y + top * k, w: (right - left) * k, h },
+    image: { href: holder.src, x, y, width: CELLS * k, height: CELLS * k },
+    hand: { x: x + holder.hand.x * k, y: y + holder.hand.y * k } }
+}
+
 const SWORD = ['.........##', '........###', '.......###.', '......###..', '.....###...', '.#..###....', '.##.##.....', '..###......', '..###......', '.##.##.....', '##.........']
 const POTION = ['...###...', '....#....', '...###...', '..#...#..', '.#.....#.', '.#######.', '.#######.', '.#######.', '..#####..']
 function Ghost({ rows, x, y, size }: { rows: readonly string[]; x: number; y: number; size: number }): React.JSX.Element {
@@ -51,18 +70,18 @@ export function PixelGrid({ x, y, w, h, cols, rows }: { x: number; y: number; w:
 const CORNERS = [['nw', -1, -1, '왼쪽 위', 'nwse'], ['ne', 1, -1, '오른쪽 위', 'nesw'], ['sw', -1, 1, '왼쪽 아래', 'nesw'], ['se', 1, 1, '오른쪽 아래', 'nwse']] as const
 
 /** 새 아이템: 네모의 모서리로 캔버스 크기, 손이나 바닥에 놓아 손에 들기, 캐릭터를 눌러 들 캐릭터를 정합니다. */
-export function ItemStage({ value, onChange, sel, onSel, busy, game, characters, startPicture, children }: {
+export function ItemStage({ value, onChange, sel, onSel, busy, game, gameScene, characters, startPicture, children }: {
   value: KindForm
   onChange: (value: KindForm) => void
   sel: string | null
   onSel: (sel: string | null) => void
   busy: boolean
   game: StageDefaults | null
+  gameScene: GameScene
   characters: readonly { assetId: string; name: string }[]
   startPicture: string | null
   children?: ReactNode
 }): React.JSX.Element {
-  const height = game?.characterHeight ?? NO_PROFILE_DEFAULTS.characterHeight
   const pickOf = (form: KindForm) => ({ picked: form.itemView, game: assetViewpoint(game), hasGame: game !== null })
   const viewpoint = viewpointScene<KindForm>({ pickOf, put: (form, itemView) => ({ ...form, itemView }) })
   /** 긴 변이 가장 길 때의 px. 들 캐릭터를 정하면 네 자세로 돌려도 들어가게 작아집니다. */
@@ -71,34 +90,33 @@ export function ItemStage({ value, onChange, sel, onSel, busy, game, characters,
   const setHeld = (form: KindForm, held: boolean): KindForm => ({ ...form, held, ...(!held && { madeFor: '' }) })
   /** 아이템과 캐릭터를 같은 비율로 놓습니다. `px`는 게임 1px의 화면 크기입니다. */
   const place = ({ value: form, free, W, H }: Look<KindForm>) => {
-    const holder = holderAt(viewNow(pickOf(form))), { top, bottom } = holder.all, handHeight = height * (bottom - holder.hand.y) / (bottom - top)
-    // 48칸까지는 캐릭터에 맞추고, 더 크면 손에 든 아이템의 위쪽까지 들어오게 줄입니다. 끄는 동안에는 배율을 바꾸지 않습니다.
-    const tall = Math.max(48, height, form.itemSize > 48 ? handHeight + form.itemSize * 0.8 : 0), px = free?.px ?? Math.min(8, (H - 210) / tall)
-    const k = (height * px) / (bottom - top)
-    const foot = free?.foot ?? H / 2 + (tall * px) / 2 - 24, x = W / 2 - 190 - (CELLS / 2) * k, y = foot - holder.all.bottom * k
-    const hand = { x: x + holder.hand.x * k, y: y + holder.hand.y * k }, floor = { x: W / 2 + 190, y: foot }
+    const tall = Math.max(gameScene.snapshot.height, form.itemSize + (form.held ? gameScene.snapshot.height * 0.55 : 0))
+    const frame = sceneFrame(gameScene, W, H, (H - 230) / tall)
+    const foot = free?.foot ?? frame.foot, px = free?.px ?? frame.px
+    const { image, body, hand } = sceneHero(gameScene, viewNow(pickOf(form)), W / 2 - 120, foot, px)
+    const floor = { x: W / 2 + 120, y: foot }
     const at = (held: boolean, size: number) => (held ? { x: hand.x + size * px * 0.38, y: hand.y - size * px * 0.3 } : { x: floor.x, y: foot - (size * px) / 2 })
-    return { holder, px, k, x, y, foot, hand, floor, at }
+    return { image, body, px, foot, hand, floor, at }
   }
   const scene: Scene<KindForm> = {
     draw(look) {
       const { value: form, free, drag, W, H } = look, { itemSize: size, held } = form
-      const { holder, px, k, x, y, foot, hand, floor, at } = place(look)
+      const { image, body, px, foot, hand, floor, at } = place(look)
       const spot = free?.x === undefined ? at(held, size) : { x: free.x, y: free.y }
       const side = (free?.size ?? size) * px, gap = itemMargin(size, !!form.madeFor) * px, left = spot.x - side / 2, top = spot.y - side / 2
       const who = characters.find(({ assetId }) => assetId === form.madeFor), moving = drag === 'carry'
-      const body = { x: x + holder.all.left * k, y: y + holder.all.top * k, w: (holder.all.right - holder.all.left) * k, h: (holder.all.bottom - holder.all.top) * k }
       return {
         hots: [['빈 곳을 끌면 시점', W / 2 + 20, foot + 36], ['모서리를 끌면 크기', left + side - 10, top + side + 16],
           [held ? '바닥에 내려놓으면 들지 않음' : '손에 쥐여 주면 손에 듦', spot.x, spot.y], ['누르면 들 캐릭터', body.x + body.w / 2, body.y - 18]],
         svg: <>
           <rect className="new-clear" data-d="turn" x={0} y={0} width={W} height={H} />
-          <path className="new-floor" d={`M${W / 2 - 330} ${foot}h660`} />
+          <SceneBackdrop key={gameScene.snapshot.background} scene={gameScene} W={W} foot={foot} px={px} />
           <Part id="holder" label={`들 캐릭터 ${who?.name ?? '고르지 않음'}`} on={sel === 'holder'} outline={<rect x={body.x - 6} y={body.y - 6} width={body.w + 12} height={body.h + 12} rx={6} />}>
             <rect className="new-clear" {...{ x: body.x, y: body.y, width: body.w, height: body.h }} />
-            {holder.src ? <image className="new-pixels" href={holder.src} x={x} y={y} width={CELLS * k} height={CELLS * k} opacity={held ? who ? 1 : 0.5 : 0.2} /> : null}
+            <image className="new-pixels" {...image} />
           </Part>
-          <Tag x={body.x + body.w / 2} y={foot + 18} text={who ? `${who.name} · 자세 4개` : `기준 키 ${height}px`} tone={sel === 'holder' ? 'hot' : ''} />
+          <Tag x={body.x + body.w / 2} y={foot + 18} text={heroLabel(gameScene)} tone={sel === 'holder' ? 'hot' : ''} />
+          {who && <Tag x={body.x + body.w / 2} y={foot + 44} text={`들 캐릭터 ${who.name} · 자세 4개`} />}
           {moving ? <>
             <circle className="new-drop" data-on={held} cx={hand.x} cy={hand.y} r={26} /><Tag x={hand.x} y={hand.y - 42} text="손에 듦" tone={held ? 'hot' : 'dim'} />
             <path className="new-snap" data-on={!held} d={`M${floor.x - 110} ${foot}h220`} /><Tag x={floor.x} y={foot + 18} text="들지 않음" tone={held ? 'dim' : 'hot'} />

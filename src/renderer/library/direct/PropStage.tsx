@@ -1,4 +1,8 @@
 import type { ReactNode } from 'react'
+import type { GameScene } from '../../../shared/gameScene'
+import { heroLabel } from '../GameScene'
+import { sceneHero } from './ItemStage'
+import { SceneBackdrop, sceneFrame } from './SceneBackdrop'
 import { EXIT_STATES, exitSidesOf, propCanvas, type PropLightRange } from '../../../shared/kinds'
 import { assetViewpoint } from '../../../shared/mannequin'
 import type { StageDefaults } from '../../../shared/stages'
@@ -18,13 +22,14 @@ const ROOM = 120
 const drawn = (text: string, min: number, max: number): number => clamp(Math.round(Number(text)) || min, min, max)
 
 /** 새 소품: 바닥의 변과 모서리로 칸, 윗변으로 여유, 전구로 빛, 작은 방의 벽으로 출구 문틀을 정합니다. */
-export function PropStage({ value, onChange, sel, onSel, busy, game, layered, exitSetTaken, onRecommendDoor, startPicture, templatePanel, children }: {
+export function PropStage({ value, onChange, sel, onSel, busy, game, gameScene, layered, exitSetTaken, onRecommendDoor, startPicture, templatePanel, children }: {
   value: KindForm
   onChange: (value: KindForm) => void
   sel: string | null
   onSel: (sel: string | null) => void
   busy: boolean
   game: StageDefaults | null
+  gameScene: GameScene
   /** M37b: 레이어 소품은 문틀이 될 수 없습니다. */
   layered: boolean
   exitSetTaken: string | null
@@ -58,11 +63,14 @@ export function PropStage({ value, onChange, sel, onSel, busy, game, layered, ex
     const { cols, rows, up, tile } = cellsOf(look.value), { W, H, free } = look, m = groundMatrix(viewpoint.turnOf(look))
     const corners: (readonly [number, number, number])[] = [[0, 0, up], [cols, 0, up], [0, rows, 0], [cols, rows, 0], [0, 0, 0], [cols, 0, 0], [0, rows, up]]
     const size = boundsOf(corners.map((corner) => project(m, [0, 0], 1)(...corner)))
-    const fit = Math.min(120, 520 / (size.right - size.left), (H - 270) / (size.bottom - size.top))
-    const unit = free?.unit ?? (look.sel === 'light' ? Math.min(fit, ((H / 2 - 130) / REACH.large) * tile) : fit)
-    const origin: Point = free?.unit === undefined ? centered(m, unit, corners, W / 2, H / 2 - 40) : [free.ox, free.oy]
+    const fit = Math.min(340 / (size.right - size.left), (H - 290) / (size.bottom - size.top)) / tile
+    const frame = sceneFrame(gameScene, W, H, Math.min(fit, (H - 220) / gameScene.snapshot.height))
+    const unit = free?.unit ?? frame.px * tile
+    const origin: Point = free?.unit === undefined
+      ? centered(m, unit, corners, W / 2 + 86, frame.foot - (size.bottom - size.top) * unit / 2)
+      : [free.ox, free.oy]
     const at = project(m, origin, unit)
-    return { cols, rows, up, tile, m, unit, origin, at, lamp: at(cols / 2, rows / 2, up ? up * 0.6 : 0.2), perPx: unit / tile, corners }
+    return { cols, rows, up, tile, m, unit, origin, at, foot: frame.foot, lamp: at(cols / 2, rows / 2, up ? up * 0.6 : 0.2), perPx: unit / tile, corners }
   }
   const hold = (look: Look<KindForm>) => {
     const { unit, origin: [ox, oy] } = place({ ...look, free: null })
@@ -77,7 +85,9 @@ export function PropStage({ value, onChange, sel, onSel, busy, game, layered, ex
 
   const scene: Scene<KindForm> = {
     draw(look) {
-      const { value: form, free, drag, W, H } = look, { cols, rows, up, at, lamp, perPx } = place(look), turn = viewpoint.turnOf(look)
+      const { value: form, free, drag, W, H } = look, { cols, rows, up, at, lamp, perPx, foot } = place(look), turn = viewpoint.turnOf(look)
+      const heroX = W / 2 - 142
+      const { image } = sceneHero(gameScene, viewOf(form), heroX, foot, perPx)
       const flat = turn < 0.5 || turn > 1.5
       const box = boundsOf([at(0, 0, up), at(cols, 0, up), at(cols, 0), at(cols, rows), at(0, rows), flat ? at(0, 0) : at(0, rows, up)])
       const { left, right, top, bottom } = box, middle = (left + right) / 2, { canvas } = canvasOf(form)
@@ -87,11 +97,14 @@ export function PropStage({ value, onChange, sel, onSel, busy, game, layered, ex
       const sizing = drag !== null && ['cols', 'rows', 'both', 'up'].includes(drag)
       const reach: Point = free?.lightX === undefined ? [lamp[0] + (form.light === 'none' ? 34 : REACH[form.lightRange] * perPx), lamp[1]] : [free.lightX, free.lightY]
       return {
-        hots: [['누르면 칸 손잡이', middle, bottom - 12], ['전구를 끌면 빛', bulb[0] + 76, bulb[1]], ['빈 곳을 끌면 시점', W / 2 + 200, H / 2 + 120],
+        hots: [['누르면 칸 손잡이', middle, bottom - 12], ['전구를 끌면 내는 빛', bulb[0] + 76, bulb[1]], ['빈 곳을 끌면 시점', W / 2 + 200, H / 2 + 120],
           ...(why ? [] : [['문을 벽에 붙이면 출구 문틀', door[0] + 40, door[1] - 34] as const])],
         svg: <>
           <defs><radialGradient id="new-light"><stop offset="0" stopColor={color} stopOpacity=".45" /><stop offset="1" stopColor={color} stopOpacity="0" /></radialGradient></defs>
           <rect className="new-clear" data-d="turn" x={0} y={0} width={W} height={H} />
+          <SceneBackdrop key={gameScene.snapshot.background} scene={gameScene} W={W} foot={foot} px={perPx} />
+          <image className="new-pixels new-through" {...image} />
+          <Tag x={heroX} y={foot + 18} text={heroLabel(gameScene)} />
           {form.light !== 'none' ? <circle className="new-through" cx={lamp[0]} cy={lamp[1]} r={REACH[form.lightRange] * perPx} fill="url(#new-light)" /> : null}
           <Part id="prop" drag="turn" label={`소품 바닥 ${cols}×${rows}칸, 위로 ${up}칸`} on={sel === 'prop'} cursor="ew-resize"
             outline={<rect x={left} y={top} width={right - left} height={bottom - top} />}>
@@ -113,15 +126,16 @@ export function PropStage({ value, onChange, sel, onSel, busy, game, layered, ex
           ] as const).map(([id, [x, y], label, text, cursor]) => <Grip key={id} drag={id} x={x} y={y} label={label} text={text} cursor={cursor} />) : null}
           {sel === 'light' ? RANGES.map((range) => {
             const on = lit && form.lightRange === range, r = REACH[range] * perPx
-            return <g key={range}><circle className="new-snap" data-on={on} cx={lamp[0]} cy={lamp[1]} r={r} /><Tag x={lamp[0]} y={lamp[1] + r} text={RANGE_NAMES[range]} tone={on ? 'hot' : 'dim'} /></g>
+            return <g key={range}><circle className="new-snap" data-on={on} cx={lamp[0]} cy={lamp[1]} r={r} /><Tag x={lamp[0] - r * 0.8} y={lamp[1] - r * 0.6} text={RANGE_NAMES[range]} tone={on ? 'hot' : 'dim'} /></g>
           }) : null}
-          <Part id="light" drag="light" label={lit ? `빛 ${RANGE_NAMES[form.lightRange]}` : '빛 내지 않음'} on={sel === 'light'} cursor="grab" outline={<circle cx={bulb[0]} cy={bulb[1]} r={19} />}>
+          <Tag x={bulb[0]} y={bulb[1] - 64} text="내는 빛" />
+          <Part id="light" drag="light" label={lit ? `내는 빛 ${RANGE_NAMES[form.lightRange]}` : '빛 내지 않음'} on={sel === 'light'} cursor="grab" outline={<circle cx={bulb[0]} cy={bulb[1]} r={19} />}>
             <circle cx={bulb[0]} cy={bulb[1]} r={15} fill={color} stroke="#8a8a8a" />
             <path d={`M${bulb[0] - 4} ${bulb[1] + 5}h8M${bulb[0]} ${bulb[1] + 1}v-7`} stroke={lit ? '#14121a' : '#a3a3a3'} strokeWidth={2} fill="none" />
           </Part>
           {sel === 'light' ? <>
             <Grip drag="light" x={reach[0]} y={reach[1]} label="빛 범위 끌기" text={lit ? RANGE_NAMES[form.lightRange] : '내지 않음'} cursor="ew-resize" round />
-            {drag ? null : <Choices x={W / 2} y={H - 116} label="빛 고르기" options={LIGHTS} now={form.light} onPick={(light) => onChange({ ...form, light })} />}
+            {drag ? null : <Choices x={W / 2} y={H - 116} label="내는 빛 고르기" options={LIGHTS} now={form.light} onPick={(light) => onChange({ ...form, light })} />}
           </> : null}
           <g opacity={why ? 0.4 : 1}>
             <rect className="new-room" data-on={form.exitFrame} x={corner.x} y={corner.y} width={ROOM} height={ROOM} />
@@ -139,7 +153,7 @@ export function PropStage({ value, onChange, sel, onSel, busy, game, layered, ex
             text={why ?? (form.exitFrame ? `출구 문틀 · ${sideName(form)}` : '출구 문틀 아님')} />
           {sel === 'exit' && form.exitFrame && !drag ? <Choices x={corner.x + ROOM / 2} y={corner.y + ROOM + 70} label="문의 상태 고르기" options={STATES} now={form.exitState || null}
             onPick={(exitState) => { if (!busy) onChange({ ...form, exitState }) }} /> : null}
-          {sel === 'light' ? null : viewpoint.tag(look, W / 2, Math.min(H - 116, bottom + (sel === 'prop' ? 66 : 34)), onChange)}
+          {sel === 'light' ? null : viewpoint.tag(look, sel === 'view' ? W / 2 : 150, 96, onChange)}
         </>
       }
     },
@@ -225,8 +239,8 @@ export function PropStage({ value, onChange, sel, onSel, busy, game, layered, ex
       if (sel === 'view') return viewpoint.panel(form, onChange)
       if (sel === 'template') return { title: '템플릿', body: templatePanel }
       if (sel === 'light') return {
-        title: '빛', body: <>
-          <Pills label="빛" options={LIGHTS} now={form.light} disabled={busy} onPick={(light) => set({ light })} />
+        title: '내는 빛', body: <>
+          <Pills label="내는 빛" options={LIGHTS} now={form.light} disabled={busy} onPick={(light) => set({ light })} />
           <label className="field-label" htmlFor="new-light-range">빛 범위</label>
           <select id="new-light-range" className="input" value={form.lightRange} disabled={busy || form.light === 'none'} onChange={(event) => set({ lightRange: event.target.value as PropLightRange })}>
             {RANGES.map((range) => <option key={range} value={range}>{RANGE_NAMES[range]}</option>)}

@@ -32,9 +32,11 @@ export function sizeJumps(sizes: readonly CutSize[], loop: boolean): Map<number,
   return found
 }
 
+type MeasuredCut = (NonNullable<CutSize> & { bottom: number }) | null
+
 /** The drawn box of every cut in canvas cells, or null until all are read. */
-export function useCutSizes(cuts: readonly { preview: string }[], canvasWidth: number | undefined): CutSize[] | null {
-  const [read, setRead] = useState<{ key: string; sizes: CutSize[] } | null>(null)
+export function useCutSizes(cuts: readonly { preview: string }[], canvasWidth: number | undefined): MeasuredCut[] | null {
+  const [read, setRead] = useState<{ key: string; sizes: MeasuredCut[] } | null>(null)
   const key = canvasWidth ? cuts.map(({ preview }) => preview).join('\n') : ''
   useEffect(() => {
     if (!key || !canvasWidth) return
@@ -44,7 +46,7 @@ export function useCutSizes(cuts: readonly { preview: string }[], canvasWidth: n
       const image = pixels(await loadImage(src))
       const box = opaqueBox(image)
       const scale = image.width / canvasWidth
-      return box && { width: Math.round((box.right - box.left + 1) / scale), height: Math.round((box.bottom - box.top + 1) / scale) }
+      return box && { bottom: Math.round((box.bottom + 1) / scale), width: Math.round((box.right - box.left + 1) / scale), height: Math.round((box.bottom - box.top + 1) / scale) }
     })).then((sizes) => { if (live) setRead({ key, sizes }) }, () => undefined)
     return () => { live = false }
   }, [key, canvasWidth])

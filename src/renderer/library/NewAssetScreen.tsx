@@ -55,6 +55,7 @@ import { CharacterStage } from './direct/CharacterStage'
 import { KindIcon } from './direct/icons'
 import { EffectSetStage, EffectStage, ValueEffectStage } from './direct/EffectStage'
 import { ItemStage } from './direct/ItemStage'
+import { SceneMenu, useGameScene } from './GameScene'
 import { PropStage } from './direct/PropStage'
 import { MaterialStage } from './direct/MaterialStage'
 import { TilesetStage } from './direct/TilesetStage'
@@ -371,7 +372,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const design = background ? null : selectedDesign?.propPicture && !acceptsPropPicture ? null : selectedDesign
   const hasStartingPicture = !!(design || pasted)
   const designOutputs = acceptsPropPicture ? outputs : outputs.filter((row) => row.kind !== 'prop' || row.version?.stageId !== PROP_FINISH_STAGE)
-  const pick = useRunChoice(painting ? 'none' : 'pair')
+  const pick = useRunChoice(painting || tileKind(kind) ? 'none' : 'pair')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [setupRetry, setSetupRetry] = useState(0)
@@ -663,6 +664,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }, [root, hidden, focus, profileRefresh, paletteRev, setupRetry])
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
+  const sceneState = useGameScene(root, hidden ? null : chosen?.gameId ?? null, `${profileRefresh}:${setupRetry}:${chosen?.profileVersion}`)
+  const scene = sceneState.snapshot
   const gameScreen = pixelScreen(chosen?.screenHeight)
   const dots = background && (pickedDots ?? !!gameScreen)
   const screen = gameScreen ?? { width: 640, height: 360 }
@@ -986,7 +989,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const mannequinReferenceProblem = kind === 'character' && pixel && !portrait && mannequinReference && !modelable
     ? '마네킹 자세 참고 · 몸 틀 필요' : null
   const requestWhy = nativeTileset && !joined && !materialFirst ? '재질 그림을 고르거나 만들 재질을 설명해 주세요.' : background ? pasted && !referenceSize ? '그림 크기를 읽는 중' : dots && !request.trim() && !pasted ? '요청 글 필요' : null : !madeRequest && !characterStart && !pasted && !materialFirst && !boxWall && tile?.settings.kind !== 'door' ? '요청 글 필요' : null
-  const why = effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
+  const why = !modeling && !importing && !effectSet && sceneState.loading ? sceneState.why : effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
     [...madeName].length > 40 ? '이름 · 40자까지'
       : [...request.trim()].length > 300 ? '요청 글 · 300자까지'
       : effectPick.why ?? other?.why ?? null
@@ -1008,9 +1011,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     )
 
   // W65 (종합 2): the button says when it calls an AI, and which.
+  const workerLabel = pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]
   const makeLabel = layersEffect ? '레이어 이펙트 만들기 · 편집기 열기' : valueEffect ? (request.trim() ? '만들고 Codex 후보 3개 요청' : '값 이펙트 만들기')
     : uiSet ? 'UI 만들기' : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기'
-    : directStart ? '에셋 만들기' : materialFirst ? `재질부터 만들기 · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}` : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
+    : directStart ? '에셋 만들기' : materialFirst ? `재질부터 만들기 · ${workerLabel}` : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${workerLabel}`
 
   // 아이템과 이펙트는 만들 때의 시점을 에셋에 적습니다. 다른 종류의 시점은 종류별 설정 안에 있습니다.
   const assetView = kind === 'item' || kind === 'effect' ? { viewpoint: kindForm[`${kind}View`] || assetViewpoint(chosen) } : {}
@@ -1021,7 +1025,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     try {
       if (layersEffect && other && effectPick.layered) {
         const made = await window.aixelStageSetup.createAsset({
-          root, plannedAs, ...assetView, assetInputs: [], name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          root, plannedAs, scene, ...assetView, assetInputs: [], name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
           settings: other.settings, ...(palette.ref === undefined ? {} : { palette: palette.ref }), layered: effectPick.layered
         })
         if (!made.ok) {
@@ -1036,7 +1040,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       if (valueEffect && other) {
         const description = request.trim()
         const made = await window.aixelStageSetup.createAsset({
-          root, plannedAs, ...assetView, name: madeName, request: description, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          root, plannedAs, scene, ...assetView, name: madeName, request: description, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
           settings: other.settings, method: EFFECT_VALUES_METHOD, palette: palette.ref, startShapeId: chosenShape?.id
         })
         if (!made.ok) {
@@ -1051,7 +1055,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       }
       if (uiSet) {
         const made = await window.aixelStageSetup.createAsset({
-          root, plannedAs, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          root, plannedAs, scene, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
           settings: uiSettings, method: UI_METHOD, palette: palette.ref
         })
         if (!made.ok) {
@@ -1086,7 +1090,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           create: (entry) => createOne(entry, coverMaterialSettings(materialFirst), {
             tileSize: materialFirst.tileSize, view: materialFirst.view, layout: materialFirst.layout, ...(materialFirst.motion && { motion: materialFirst.motion }),
             ...(join ? { journey: 'join-materials' as const, join } : aiTileset ? { journey: 'ai-tile' as const } : {}),
-            name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
+            scene, name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
             ...(chosen?.profileVersion === undefined ? {} : { profileVersion: chosen.profileVersion }),
             ...(palette.ref === undefined ? {} : { palette: palette.ref })
           }),
@@ -1130,7 +1134,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     if (styleEnabled && entry.style === undefined && styleProblem) return { ok: false, error: styleProblem }
     const pickedStyle = styleEnabled ? entry.style === undefined ? commonStyleRef : entry.style : null
     const assetInputs = settings ? [] : [...(tile?.inputs ?? []), ...(design ? [design.choice] : [])]
-    const asked = { root, plannedAs, assetInputs, name: entry.name, request: entry.request, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+    const asked = { root, plannedAs, scene, assetInputs, name: entry.name, request: entry.request, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
       ...(styleEnabled ? { styleRef: pickedStyle ? styleRef(pickedStyle) : null } : {}),
       ...(pasted && !nativeTileset ? pasted.from ? { startingDesign: pasted.from.pick } : { startingPng: pasted.png } : {}),
       ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
@@ -1254,7 +1258,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : styleEnabled && selectedStyle
         ? `시안 ${count}장 · ${selectedStyle.name} ${selectedStyle.version}판 ${pixel ? ` · 대표 그림 ${selectedStyle.representativeImages.length}장` : ''}`
         : `시안 ${count}장${requests === null ? '' : ` · AI 요청 ${requests}회`}`)
+  const usedColors = new Set(scene?.colors.map((color) => color.toLowerCase()))
+  const inScene = (color: string) => usedColors.has(color.toLowerCase())
+  const firstColors = palette.colors?.filter(inScene) ?? []
+  const displayColors = [...firstColors, ...(palette.colors?.filter((color) => !inScene(color)) ?? [])]
   const paletteStatus = paletteWhy ?? [
+    firstColors.length ? `장면 색 ${firstColors.length}개 먼저` : null,
     palette.colors ? `${palette.colors.length}색` : valueEffect || layersEffect ? '레이어 색' : usesAi ? '시안에서 제안' : '팔레트 없음',
     palette.note,
     pickedGone ? '팔레트 삭제됨 · 선택 해제' : null
@@ -1280,7 +1289,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         : paletteChoices.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
     {!paletteWhy && palette.colors ? <div className="palette-strip" aria-hidden="true">
-      {palette.colors.map((color, i) => <span key={`${i}-${color}`} style={{ background: color }} />)}
+      {displayColors.map((color, i) => <span key={`${i}-${color}`} style={{ background: color }} />)}
     </div> : null}
     <span className="hint" id="new-palette-hint" role="status" title={paletteStatus}>{paletteStatus}</span>
     {paletteWhy && paletteList ? <button type="button" className="btn btn-sm" onClick={retrySetup}>다시 시도</button> : null}
@@ -1366,6 +1375,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const namePlaceholder = modeling ? glbName || '예: 여우' : importing ? '비우면 파일 이름' : effectSet ? '템플릿 이름'
     : defaultName ? `비우면 「${defaultName}」${wordRo(defaultName)} 지음` : '예: 고블린 정찰병'
   const goalHint = pixelCharacter && !portrait && goal === 'move' && !modelable ? '모형 단계에는 몸 틀이 필요합니다. 아래 그림에서 몸 틀을 고르세요.' : null
+  const sceneMenu = chosen?.gameId ? <SceneMenu state={sceneState} busy={busy} /> : null
   const corner = <div className="new-corner">
     {kind === 'effect' ? <>
       <button type="button" className="new-chip" popoverTarget="new-effect-modes" aria-label="만드는 법" disabled={busy}>{EFFECT_MODES.find(([id]) => id === effectMode)?.[1]} ▾</button>
@@ -1426,14 +1436,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         : backgroundReference ? <p className="hint">판보다 큰 그림입니다. 참고 그림으로 열고 「도트로 그리기」로 이어집니다.</p>
           : dots && referenceSize ? <p className="hint">가져온 그림은 1:1 크기로 판 가운데 놓입니다.</p> : null}
     </div>
-    : kind === 'prop' && normal ? <PropStage {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} layered={layeredProp && propChoice.layered}
+    : kind === 'prop' && normal ? <PropStage {...stage} gameScene={sceneState.scene} value={kindForm} onChange={edit(setKindForm)} game={chosen} layered={layeredProp && propChoice.layered}
       exitSetTaken={exitSetTaken} onRecommendDoor={recommendDoor && edit(recommendDoor)} startPicture={startPicture} templatePanel={<PropTemplatePanel root={root} templates={propTemplates} />}>
-      {corner}
+      {corner}{sceneMenu}
       {layeredProp ? <PropTemplateStrip choice={propChoice} templates={propTemplates} disabled={busy} open={sel === 'template'} onPick={edit(choosePropLayered)}
         onOpen={() => setSel(sel === 'template' ? null : 'template')} /> : null}
     </PropStage>
     : kind === 'item' && normal
-      ? <ItemStage {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} characters={characters} startPicture={startPicture}>{corner}</ItemStage>
+      ? <ItemStage {...stage} gameScene={sceneState.scene} value={kindForm} onChange={edit(setKindForm)} game={chosen} characters={characters} startPicture={startPicture}>{corner}{sceneMenu}</ItemStage>
       : valueEffect ? <ValueEffectStage {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} picture={assetPreview} shape={chosenShape?.name ?? null}>
         {corner}
         <div className="new-strip">
@@ -1589,11 +1599,11 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 field?.scrollIntoView({ block: 'nearest' })
                 field?.focus()
               })
-            }}>{barWords}</a> : barWords}</p>
+            }}>{barWords}</a> : (!busy && sceneState.warning) || barWords}</p>
           <span className="run-split" id="new-ai" tabIndex={-1}>
             <button type="button" ref={go} className="btn-primary new-bar-go" title="⌘Enter" aria-describedby="new-asset-why" disabled={why !== null}
               onClick={() => void (effectSet ? makeSet() : batchMode ? makeMany() : make())}>
-              {pixelCharacter ? busy ? '만드는 중…' : !usesAi ? '에셋 만들기' : batchMode ? `${batchPlan.entries.length}개 만들기 · AI` : '시안 요청 · AI' : barLabel}
+              {pixelCharacter ? busy ? '만드는 중…' : !usesAi ? '에셋 만들기' : batchMode ? `${batchPlan.entries.length}개 만들기 · ${workerLabel}` : `시안 요청 · ${workerLabel}` : barLabel}
             </button>
             {usesAi ? <RunPopover label="AI와 모델 고르기" className="ws-next" arrow>
               <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" />

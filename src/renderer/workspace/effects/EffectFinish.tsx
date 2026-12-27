@@ -4,6 +4,10 @@ import type { KindFinish } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
 import { loadImage, pixels } from '../../common/images'
 import { clamp, DragHandle } from '../../scene/DragHandle'
+import type { GameScene } from '../../../shared/gameScene'
+import { heroLabel, SceneMenu, type useGameScene } from '../../library/GameScene'
+import { SceneBackdrop } from '../../library/direct/SceneBackdrop'
+import { EffectFloor } from './EffectFloor'
 import { EffectPreviewCanvas } from './EffectWorkspaceCanvas'
 import { HandleTags } from './HandleTags'
 import '../assets/stageWorkspace.css'
@@ -17,8 +21,14 @@ const HIT_HEIGHT = 0.45
 const HIT_BOX = 240
 
 /** 마무리 of a drawn effect: the cut with its 기준점 to drag, and the effect laid on a character's hit spot by that point. */
-export function EffectFinishCanvas({ preview, finish, locked, character, characterName, onAnchor }: {
+export function EffectFinishCanvas({ preview, floor, scene, inScene, hit, showHero, onBoard, finish, locked, character, characterName, onAnchor }: {
   preview: Omit<ComponentProps<typeof EffectPreviewCanvas>, 'mark' | 'beside'>
+  floor: Pick<ComponentProps<typeof EffectFloor>, 'floor' | 'tileset' | 'onArea'>
+  scene: ReturnType<typeof useGameScene>
+  inScene: boolean
+  hit: boolean
+  showHero: boolean
+  onBoard: (board: boolean) => void
   finish: EffectFinishValue
   locked: boolean
   character: StageMotion | null
@@ -52,19 +62,32 @@ export function EffectFinishCanvas({ preview, finish, locked, character, charact
         else setDrag({ base: finish, at: next })
       }} cancel={() => setDrag(null)}>+</DragHandle>
   </>
-  return <EffectPreviewCanvas {...preview} mark={mark} beside={<>
-    {character ? <HitPreview character={character} name={characterName} src={current.preview} width={width} height={height} anchor={at} flip={flip} /> : null}
-    <HandleTags of="anchor" first={['anchor']} held={drag ? 'anchor' : null} disabled={locked} tags={[{ key: 'anchor', label: '기준점', numbers: [
-      { name: 'X', value: at.x, min: 0, max: width, save: (x) => place({ ...at, x: Math.round(x) }) },
-      { name: 'Y', value: at.y, min: 0, max: height, save: (y) => place({ ...at, y: Math.round(y) }) }
-    ] }]} />
-  </>} />
+  const groundY = at.y + (hit ? Math.round(scene.scene.snapshot.height * (1 - HIT_HEIGHT)) : 0)
+  const anchor = inScene ? { x: hit ? at.x : width / 2 - 54, y: groundY } : at
+  const hero = scene.scene.pictures.hero
+  const target = character ? { ...character, body: character.frames[0]?.image } : hero && {
+    ...hero, body: hero.src, foot: { x: hero.width / 2, y: hero.height }
+  }
+  return <EffectFloor {...floor} zoom={zoom} groundY={groundY} heroX={hit ? flip ? width - at.x : at.x : undefined} scene={inScene ? scene.scene : undefined} hero={showHero}>
+    <EffectPreviewCanvas {...preview} frames={{ ...preview.frames, anchor }} mark={mark} beside={<>
+      {!inScene && target ? <HitPreview character={target} name={characterName ?? heroLabel(scene.scene)} src={current.preview} width={width} height={height} anchor={at} flip={flip} /> : null}
+      <HandleTags of="anchor" first={['anchor']} held={drag ? 'anchor' : null} disabled={locked} tags={[{ key: 'anchor', label: '기준점', numbers: [
+        { name: 'X', value: at.x, min: 0, max: width, save: (x) => place({ ...at, x: Math.round(x) }) },
+        { name: 'Y', value: at.y, min: 0, max: height, save: (y) => place({ ...at, y: Math.round(y) }) }
+      ] }]} />
+    </>} />
+    {scene.snapshot && <div className="fx-choice fxf-modes">
+      <button type="button" aria-pressed={inScene} onClick={() => onBoard(false)}>장면에서 보기</button>
+      <button type="button" aria-pressed={!inScene} onClick={() => onBoard(true)}>그림판</button>
+    </div>}
+    {inScene && <SceneMenu state={scene} busy={locked} sun={false} />}
+  </EffectFloor>
 }
 
 function HitPreview({ character, name, src, width, height, anchor, flip }: {
-  character: StageMotion; name: string | null; src: string; width: number; height: number; anchor: CellPoint; flip: boolean
+  character: Pick<StageMotion, 'width' | 'height' | 'foot'> & { body: string }; name: string | null; src: string; width: number; height: number; anchor: CellPoint; flip: boolean
 }): React.JSX.Element {
-  const body = character.frames[0]?.image
+  const { body } = character
   const [top, setTop] = useState<{ body: string; y: number } | null>(null)
   useEffect(() => {
     if (!body) return
@@ -102,13 +125,42 @@ function HitPreview({ character, name, src, width, height, anchor, flip }: {
   </figure>
 }
 
-export function EffectFinishFields({ width, height, loop }: { width: number; height: number; loop: boolean }): React.JSX.Element {
+export function EffectFinishFields({ width, height, finish, bottom, preview, scene, hit, onHit, locked, onFit }: {
+  hit: boolean; onHit: (hit: boolean) => void
+  width: number; height: number; finish: EffectFinishValue; bottom: number; preview?: string; scene?: GameScene; locked: boolean; onFit: () => void
+}): React.JSX.Element {
+  const { anchor: { y }, loop } = finish
+  const gap = bottom - y
+  const span = Math.max(48, width + 8, height + 12)
+  const ground = span - Math.max(12, height - y)
+  const sample = (anchor: number) => <svg viewBox={`0 0 ${span} ${span}`} aria-hidden="true">
+    {scene ? <SceneBackdrop scene={scene} W={span} foot={ground} px={1} />
+      : <rect y={ground} width={span} height={span - ground} fill="#595959" />}
+    <image href={preview} x={Math.floor((span - width) / 2)} y={ground - anchor} width={width} height={height} />
+    {bottom > anchor && <rect y={ground} width={span} height={bottom - anchor} fill="#fa524750" />}
+  </svg>
   return <section className="f3-kind-properties" aria-label="이펙트 속성">
     <h2>이펙트 속성</h2>
     <dl className="f3-properties-values">
       <div><dt>그림판 크기</dt><dd>{width}×{height}px</dd></div>
       <div><dt>반복</dt><dd>{loop ? '반복' : '한 번'}</dd></div>
     </dl>
+    {scene && <div className="fx-choice" role="group" aria-label="이펙트 위치">
+      <button type="button" aria-pressed={!hit} onClick={() => onHit(false)}>바닥</button>
+      <button type="button" aria-pressed={hit} onClick={() => onHit(true)}>맞은 자리</button>
+    </div>}
+    {!hit && bottom > 0 && <>
+      <div className="fxf-sample" data-warn={gap > 0}>
+        {sample(y)}
+        <b>지금 · Y {y}</b>
+        <span>{gap > 0 ? `${gap}칸 묻힘` : gap < 0 ? `${-gap}칸 뜸` : '땅에 닿음'}</span>
+      </div>
+      <button className="fxf-sample" type="button" aria-label="땅에 맞춤" disabled={locked || !gap} onClick={onFit}>
+        {sample(bottom)}
+        <b>땅에 맞춤</b>
+        <span>{gap ? `Y ${y} → ${bottom}` : `Y ${bottom}`}</span>
+      </button>
+    </>}
   </section>
 }
 

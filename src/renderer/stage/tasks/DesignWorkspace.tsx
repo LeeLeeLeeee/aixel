@@ -1,3 +1,4 @@
+import { ItemComparison, ItemSizeSelect } from './ItemComparison'
 import type { RunTask } from '../../../shared/runs'
 import { SelectionInspector } from '../../common/SelectionInspector'
 import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
@@ -454,6 +455,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     if (improve.state.kind === 'failed') detail = improve.state.error
     if (flow.record?.last?.state === 'improved') generationNotice = flow.record.last.generationNotice
   } else {
+    const sizeControl = pixel.item ? <ItemSizeSelect item={pixel.item} change={pixel.selectItem} disabled={locked} />
+      : pixel.target ? <button type="button" className="ws-btn" disabled={locked} onClick={() => setSizeOpen(true)}>{pixel.words}</button> : <span>{pixel.words}</span>
     const working = pixel.state.kind === 'draft' || pixel.state.kind === 'ai'
     const waitingResult = pixel.state.kind === 'ready'
     const ready = waitingResult && !pixel.staleWhy
@@ -471,7 +474,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           : action('픽셀화 요청', () => void pixel.start(), sizeOpen ? '목표 크기 고치는 중' : pixel.why)
     bar = (
       <>
-        {pixel.target ? <button type="button" className="ws-btn" disabled={locked} onClick={() => setSizeOpen(true)}>{pixel.words}</button> : <span>{pixel.words}</span>}
+        {sizeControl}
         <select className="ws-btn dw-pixel-source" aria-label="픽셀화 원본" title={sourceWord} value={pixel.source} disabled={locked || sizeOpen}
           onChange={(event) => pixel.selectSource(event.currentTarget.value === 'improved' ? 'improved' : 'design')}>
           <option value="design">{picked?.tool === 'asset' ? provenance(picked) : `시안 ${picked?.number}`}</option>
@@ -521,7 +524,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         : waitingResult ? (secondary ? [secondary, discard] : [discard])
           : secondary ? [secondary] : undefined
       canvasControls = <>
-        {pixel.target ? <button type="button" className="ws-btn" disabled={locked} onClick={() => setSizeOpen(true)}>{pixel.words}</button> : <span>{pixel.words}</span>}
+        {sizeControl}
         <span>원본 · {shownSource}</span>
         <select className="ws-btn dw-pixel-source" aria-label="픽셀화 원본" value={pixel.source} disabled={locked || sizeOpen}
           onChange={(event) => pixel.selectSource(event.currentTarget.value === 'improved' ? 'improved' : 'design')}>
@@ -546,6 +549,13 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         facts.bottomRow === null ? null : `바닥선 · ${facts.bottomRow}줄`
       ].filter(Boolean)
       if (labels.length) canvas = <>{canvas}<p className="dw-result-facts">{labels.join(' · ')}</p></>
+    }
+    if (pixel.item) {
+      canvas = <ItemComparison root={p.root} assetId={p.assetId} item={pixel.item} change={pixel.selectItem}
+        source={pixel.sourcePicture} versions={pixel.versions} selectedVersion={pixel.selectedVersion}
+        picture={pixel.shown?.result ?? null} current={pixel.shown?.targetSize.width} apply={pixel.applyItem} disabled={locked || working}>
+        {canvas}
+      </ItemComparison>
     }
     if (pixel.state.kind === 'failed') detail = pixel.state.error
     else if (!working) detail = pixel.staleWhy ?? pixel.heightWhy ?? (shown?.warnings?.join(' · ') || detail)

@@ -1,0 +1,93 @@
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { createPalette, savePalette } from '../../src/core/palette'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { gameScene } from '../../src/core/scene'
+import { scenePrompt } from '../../src/shared/gameScene'
+import { DARK, RED, tempLibrary } from './helpers'
+
+it('uses the visible hero height and scene colors without editing the profile or earlier requests', async () => {
+  const { root } = await tempLibrary()
+  const file = join(root, 'profiles', 'game.json')
+  await writeJsonAtomic(file, {
+    schemaVersion: 1, gameId: 'game', version: 1, view: 'side', screenHeight: 270, tileSize: null,
+    palette: [DARK, RED], referenceHeight: 64, characters: [{ name: '톨', file: 'tol.png' }], items: []
+  })
+  const before = await readFile(file)
+  const hero = blankImage(16, 64)
+  for (let y = 8; y < 56; y++) setPixel(hero, 8, y, RED)
+  await writeFile(join(root, 'profiles', 'tol.png'), encodePng(hero))
+  const first = await gameScene(root, 'game')
+  expect(first.screen).toEqual({ width: 480, height: 270 })
+  expect(first.snapshot).toMatchObject({ height: 48, colors: [RED], light: 'upperLeft' })
+  await gameScene(root, 'game', { light: 'right' })
+  const { snapshot } = await gameScene(root, 'game')
+  const defaults = { scene: snapshot, palette: [DARK, RED] }
+  expect(scenePrompt('prop', defaults)).toContain('오른쪽에서')
+  expect(scenePrompt('character', defaults)).toContain('위에서')
+  expect(scenePrompt('item', { ...defaults, scene: first.snapshot })).toContain('왼쪽 위에서')
+  expect(scenePrompt('item', { palette: [DARK] })).toBe('')
+  expect(await readFile(file)).toEqual(before)
+})
+
+it('uses the 64px model when the game has no character', async () => {
+  const { root } = await tempLibrary('game')
+  const scene = await gameScene(root, 'game')
+  expect(scene.snapshot).toMatchObject({ hero: null, height: 64 })
+  expect(scene.pictures.hero).toBeNull()
+})
+
+it('opens defaults on corrupt scene data and backs it up only on a user change', async () => {
+  const { root } = await tempLibrary('game')
+  const dir = join(root, 'scenes')
+  const file = join(dir, 'game.json')
+  await mkdir(dir, { recursive: true })
+  await writeFile(file, '{bad')
+  const scene = await gameScene(root, 'game')
+  expect(scene.warning).toContain('기본 장면')
+  expect(scene.snapshot.light).toBe('upperLeft')
+  expect(await readdir(dir)).toEqual(['game.json'])
+  await gameScene(root, 'game', { light: 'left' })
+  const backup = (await readdir(dir)).find(name => name.startsWith('game.json.broken-'))
+  expect(await readFile(join(dir, backup!), 'utf8')).toBe('{bad')
+  expect((await gameScene(root, 'game')).snapshot.light).toBe('left')
+})
+
+it('keeps a legacy hero across profile versions but asks again after removal', async () => {
+  const { root } = await tempLibrary()
+  const dir = join(root, 'profiles')
+  const hero = blankImage(2, 2)
+  setPixel(hero, 0, 0, RED)
+  await mkdir(join(dir, 'game/v3/characters'), { recursive: true })
+  const characters = ['tol', 'other'].map(name => ({ name, file: 'game/v3/characters/' + name + '.png' }))
+  for (const entry of characters) await writeFile(join(dir, entry.file), encodePng(hero))
+  const profile = { schemaVersion: 1, gameId: 'game', version: 3, view: 'side', tileSize: null,
+    palette: null, referenceHeight: null, characters, items: [] }
+  await writeJsonAtomic(join(dir, 'game.json'), profile)
+  await writeJsonAtomic(join(root, 'scenes/game.json'), { hero: 'profile:game/v2/characters/tol.png', floor: null, background: null, light: 'left' })
+  expect((await gameScene(root, 'game')).snapshot.hero).toBe('profile:game/characters/tol.png')
+  await writeJsonAtomic(join(dir, 'game.json'), { ...profile, characters: characters.slice(1) })
+  expect((await gameScene(root, 'game')).snapshot.hero).toBeNull()
+  await gameScene(root, 'game', { light: 'right' })
+  expect((await gameScene(root, 'game')).snapshot.hero).toBeNull()
+})
+
+it('uses the palette version in the profile and reports a missing version', async () => {
+  const lib = await tempLibrary()
+  const { paletteId } = await createPalette(lib, '색', [DARK, RED])
+  await savePalette(lib, paletteId, { name: '색', colors: [DARK, '#ffffff'] })
+  const dir = join(lib.root, 'profiles')
+  const hero = blankImage(2, 2)
+  setPixel(hero, 0, 0, RED)
+  await writeFile(join(dir, 'tol.png'), encodePng(hero))
+  const save = (version: number) => writeJsonAtomic(join(dir, 'game.json'), {
+    schemaVersion: 1, gameId: 'game', version: 1, view: 'side', tileSize: null, palette: null, paletteRef: { paletteId, version },
+    referenceHeight: null, characters: [{ name: '톨', file: 'tol.png' }], items: []
+  })
+  await save(1)
+  expect((await gameScene(lib.root, 'game')).snapshot.colors).toEqual([RED])
+  await save(9)
+  expect((await gameScene(lib.root, 'game')).warning).toContain('9판')
+})

@@ -90,5 +90,5 @@ export interface TimelinePlayback {
   canPlay: boolean
   toggle(): void
   setSpeed(speed: TimelineSpeed): void
-  setRepeat(repeat: boolean): void
+  setRepeat?(repeat: boolean): void
 }

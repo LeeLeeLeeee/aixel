@@ -37,7 +37,7 @@ export interface KindForm {
 export const EMPTY_KIND_FORM: KindForm = {
   itemSize: 32, held: true, madeFor: '', itemView: '', effectView: '',
   cols: '1', rows: '1', heightAllowance: '1', tileSize: '', view: '', light: 'none', lightRange: 'medium', exitFrame: false, exitSide: '', exitState: '', exitSet: '', exitFloor: false,
-  frameWidth: '32', frameHeight: '32', frameCount: '6', durationMs: '100', loop: true
+  frameWidth: '32', frameHeight: '32', frameCount: '6', durationMs: '100', loop: false
 }
 
 export const VIEW_NAMES: Record<PropView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }

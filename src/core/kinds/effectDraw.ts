@@ -50,7 +50,7 @@ async function effectCuts({ asset, task }: PreparedStageRun, document: PixelDocu
     top: Math.min(...boxes.map(({ top }) => top)), bottom: Math.max(...boxes.map(({ bottom }) => bottom))
   }
   const limit = insideCanvas(base, Math.max(base.height - 2, box.bottom), box)
-  const first = now[0]
+  const kept = now.flatMap((image, index) => image && !drawn.includes(index) ? [painted(image)] : [])
   const startOf = (index: number): number => frames.slice(0, index).reduce((ms, { durationMs }) => ms + durationMs, 0)
   return {
     from, drawn, now, guided: !!guides, loop,
@@ -59,7 +59,10 @@ async function effectCuts({ asset, task }: PreparedStageRun, document: PixelDocu
       stills: drawn.map((index) => ({
         id: frames[index].id, name: `${index + 1}번 컷(${startOf(index)}ms부터 ${frames[index].durationMs}ms 동안)`,
         limit, floats: true, guide: guides?.[index] ?? resize(base, base.width * zoom, base.height * zoom, true),
-        ...(!loop && first && index === frames.length - 1 && { check: (image: Rgba) => fadedLess(image, first) })
+        ...(!loop && index === frames.length - 1 && { check: (image, results) => {
+          const previous = results.slice(0, -1).flatMap(({ png }) => png ? [painted(decodePng(png))] : [])
+          return fadedLess(image, Math.max(...kept, ...previous))
+        } })
       }))
     }
   }
@@ -67,10 +70,9 @@ async function effectCuts({ asset, task }: PreparedStageRun, document: PixelDocu
 
 const painted = ({ data }: Rgba): number => data.filter((value, i) => i % 4 === 3 && value > 0).length
 
-/** An effect that plays once has to leave less on its last cut than it had on its first. */
-function fadedLess(last: Rgba, first: Rgba): string[] {
-  const [left, had] = [painted(last), painted(first)]
-  return left < had ? [] : [`마지막 컷인데 칠한 칸 ${left}개로 1번 컷(${had}개)보다 줄지 않음`]
+function fadedLess(last: Rgba, had: number): string[] {
+  const left = painted(last)
+  return left < had ? [] : [`마지막 컷인데 칠한 칸 ${left}개로 가장 큰 앞 컷(${had}개)보다 줄지 않음`]
 }
 
 /** The drawn cuts next to the ones the run draws; in a loop the first cut comes after the last. */

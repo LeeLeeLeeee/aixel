@@ -7,12 +7,13 @@ import { saveAssetMeta } from '../../src/core/asset'
 import { framePng } from '../../src/core/kinds/run'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
-import { drawnOutlineRule } from '../../src/core/stages/kindPixelization'
+import { prepareItemCanvas, readDesignRedraw, runDesignPixelization } from '../../src/core/stages/designRedraw'
+import { drawnOutlineRule, readKindPixelization } from '../../src/core/stages/kindPixelization'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { inspectPixelization } from '../../src/core/stages/pixelization'
 import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
-import { versionRef } from '../../src/core/stages/state'
+import { appendDesignCandidates, pickCandidate, versionRef } from '../../src/core/stages/state'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
 
@@ -76,6 +77,15 @@ it('상자(32칸)는 맨 아랫줄에 놓고, 팔레트가 없으면 그린 색�
   expect(warnings).toEqual([expect.stringContaining('떠 있음')])
 })
 
+it('한 번 재생하는 이펙트의 작은 첫 순간은 시작 위치에 그대로 둔다', async () => {
+  const picture: FirstPicture = { size: { kind: 'effect', width: 24, height: 24 }, opening: true, design, palette: [RED, DARK], maxColors: 32, request: '왼쪽 아래 작은 불꽃' }
+  const { folder, run, answer } = await started(picture)
+  await answer(block(24, 24, [2, 18, 5, 21]))
+  expect(await run.followUp()).toBeNull()
+  const { png, palette } = await readFirstPicture(folder, picture, tools)
+  expect(inspectPixelization(decodePng(png), palette, 'effect')).toMatchObject({ left: 2, right: 5, first: 18, last: 21 })
+})
+
 it('이펙트(24칸)는 가운데로 옮기고, 떨어진 불꽃을 지우지 않는다', async () => {
   const picture: FirstPicture = { size: { kind: 'effect', width: 24, height: 24 }, design, palette: [RED, DARK], maxColors: 32, request: '그릴 것 · 불꽃' }
   const { folder, run, answer } = await started(picture)
@@ -131,4 +141,49 @@ it('바로 그린 그림은 정리가 검사만 하고, 줄여 만든 그림은 
   expect(await cleaned(false)).toEqual({ rule: 'darkest', same: false })
   // 「검은 외곽선 두르기」를 직접 켜면 바로 그린 그림에도 두른다.
   expect(await cleaned(true, true)).toEqual({ rule: 'darkest', same: false })
+})
+
+it('열쇠를 돌릴 여백만 더하면 원래 픽셀과 확정 전의 크기 설정을 보존한다', async () => {
+  const { root } = await tempLibrary()
+  const item = { size: 32, held: true, madeFor: null } as const
+  const { asset } = await createKindAsset({ root, name: '열쇠', request: '열쇠', gameId: null, settings: { kind: 'item', item } })
+  const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+  const bytes = block(32, 32, [1, 12, 30, 19])
+  const [{ id: candidateId }] = await appendDesignCandidates(target, [{ bytes }])
+  const design = { ...await asset.blobs.put(bytes, 'png'), ext: 'png' as const, width: 32, height: 32, name: '시안' }
+  const { targetSize, settingsHash } = (await readKindPixelization(asset))!
+  await runDesignPixelization(asset, { ...target, candidateId, runId: 'r', source: 'design', features: [] }, design, targetSize,
+    new AbortController().signal, async () => ({ result: design, palette: [RED], settingsHash }))
+  await expect(prepareItemCanvas(target, candidateId, 'r', { ...item, size: 16 })).rejects.toThrow('픽셀화')
+  await prepareItemCanvas(target, candidateId, 'r', { ...item, size: 48 })
+  const last = (await readDesignRedraw(target)).candidates[candidateId].pixelization.last
+  if (last?.state !== 'ready') throw new Error('결과 없음')
+  expect(decodePng(Buffer.from(last.result.split(',')[1], 'base64'))).toEqual(decodePng(block(48, 48, [9, 20, 38, 27])))
+  expect((await readKindPixelization(asset))!.targetSize.width).toBe(32)
+})
+
+it('현재 16칸인 병에서 손 설정을 저장하지 않던 32칸 확정판을 다시 불러온다', async () => {
+  const { root } = await tempLibrary()
+  const item = { size: 16, held: false, madeFor: null } as const
+  const { asset } = await createKindAsset({ root, name: '병', request: '병', gameId: null, settings: { kind: 'item', item } })
+  const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+  const bytes = block(32, 32, [6, 2, 25, 29])
+  const [{ id: candidateId }] = await appendDesignCandidates(target, [{ bytes }])
+  await pickCandidate(target, candidateId)
+  const source = { ...await asset.blobs.put(bytes, 'png'), ext: 'png' as const, width: 32, height: 32, name: '시안' }
+  const large = { ...item, size: 32 } as const
+  const old = (await readKindPixelization(asset, large))!
+  await new StageStore(asset, '01-design').commitVersion('human', undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    runId: 'old', settingsHash: old.settingsHash, targetSize: { kind: 'item', width: 32, height: 32 },
+    sourceKind: 'design', source, result: source, palette: [RED]
+  })
+  const result = { ...source, ...await asset.blobs.put(block(16, 16, [3, 1, 12, 14]), 'png'), ext: 'png' as const, width: 16, height: 16 }
+  const { targetSize, settingsHash } = (await readKindPixelization(asset))!
+  await runDesignPixelization(asset, { ...target, candidateId, runId: 'small', source: 'design', features: [] }, source, targetSize,
+    new AbortController().signal, async () => ({ result, palette: [RED], settingsHash }))
+  await prepareItemCanvas(target, candidateId, 'small', large, 1)
+  expect((await readDesignRedraw(target)).candidates[candidateId].pixelization.last).toMatchObject({
+    state: 'ready', result: 'data:image/png;base64,' + bytes.toString('base64'), targetSize: { width: 32, item: large }
+  })
+  expect((await readKindPixelization(asset))!.targetSize.width).toBe(16)
 })

@@ -17,7 +17,8 @@ import { importBaseDeco, readBaseMap, saveBaseMap } from '../core/kinds/tileBase
 import type { BaseMapFile } from '../shared/tileBaseMap'
 import type { PendingTileEdits, TileWorkspaceEdit } from '../shared/tileWorkspace'
 import { confirmDesignTask } from '../core/stages/designConfirm'
-import { actDesignRedraw, readDesignRedraw, readDesignReference } from '../core/stages/designRedraw'
+import { holderMotion } from '../core/kinds/run'
+import { prepareItemCanvas, actDesignRedraw, readDesignRedraw, readDesignReference } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
 import { hasSavedBlocks } from '../core/stages/blocks'
 import { codexCleanupJudge, runDirect } from './runner/pictureRun'
@@ -41,6 +42,7 @@ import { LookOnlyBlobs } from '../core/blobs'
 import { assetOutput, readAssetInputs, readAssetOutput, wallMaterialPattern } from '../core/stages/assetInputs'
 import { pngUrl } from '../core/stages/pictures'
 import { importPictureSet } from '../core/methods/pictureSet/import'
+import { gameScene } from '../core/scene'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
 import { previewTilePalette } from '../core/stages/runs'
 import { readLibraryCheckDefaults, writeLibraryCheckDefaults } from '../core/checkSettings'
@@ -915,6 +917,13 @@ export function registerStageIpc(): void {
       console.warn('게임 프로필 폴더를 감시하지 못했습니다', error)
     }
   })
+  ipcMain.handle(STAGE_SETUP_IPC.holderMotion, (_event, root: string, assetId: string, name: string) =>
+    reply(async () => ({ cuts: await holderMotion(await stageAsset({ root, assetId }), name) })))
+  ipcMain.handle(STAGE_SETUP_IPC.prepareItemCanvas, (_event, ...args: Parameters<typeof prepareItemCanvas>) => reply(async () => {
+    await prepareItemCanvas(...args)
+    return {}
+  }))
+  ipcMain.handle(STAGE_SETUP_IPC.gameScene, (_event, ...args: Parameters<typeof gameScene>) => reply(async () => ({ scene: await gameScene(...args) })))
   ipcMain.handle(STAGE_SETUP_IPC.listProfiles, (_event, root: string) => reply(async () => {
     return { profiles: (await listProfiles(await openLibrary(root))).map((profile) => ({
       ...defaultsFor(profile), name: profile.name, folderName: profile.folderName, profileVersion: profile.version,

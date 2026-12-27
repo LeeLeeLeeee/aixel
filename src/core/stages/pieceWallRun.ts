@@ -34,7 +34,7 @@ export async function preparePieceWall(prepared: PreparedStageRun, folder: strin
 Read wall-pieces.json and mask.png. Draw directly on the ${width}×${height} grid in draw.py with Pillow pixel, line and polygon operations, using ${palette?.length ? 'only the listed palette colors' : `at most ${maxColors} colors`}. Use no image generation, resizing, antialiasing or semitransparency. Save out/candidate-1.png through out/candidate-${design.count}.png, each a full ${width}×${height} sheet with every piece at its place in wall-pieces.json.
 Every pixel that is opaque in mask.png must be opaque and every other pixel fully transparent. The grays of the mask only name the faces: do not copy them.
 ${faces}
-Light comes from the upper left. Use one color family, at least three shades on each face, thin dark joints and a slightly brighter rim where the top meets a face. Draw one shared texture for each kind of face and copy it into the pieces so that edges match, then vary a few interior stones. Keep accents small, rare and away from the edges.
+${prepared.spec.defaults.scene ? 'Follow the requested light direction.' : 'Light comes from the upper left.'} Use one color family, at least three shades on each face, thin dark joints and a slightly brighter rim where the top meets a face. Draw one shared texture for each kind of face and copy it into the pieces so that edges match, then vary a few interior stones. Keep accents small, rare and away from the edges.
 Run ${commandText(command)}. Read view/problems.txt, inspect view/parts-1.png and view/room-1.png, fix every listed problem and any visible join, and run the same command again.
 ${context.join('\n')}`
   await writeFile(join(folder, 'prompt.txt'), prompt)

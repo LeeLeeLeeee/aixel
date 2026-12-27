@@ -1,7 +1,8 @@
 import type { KindPixelizationSize, PixelizationRequest, StyleImageRef } from '../../shared/styles'
 import { isPortrait } from '../../shared/initialPose'
 import { readCharacterSpec } from './character'
-import { outlineRule, type AssetHandle } from '../asset'
+import { itemSettingsProblem, type ItemSettings } from '../../shared/kinds'
+import { openAsset, outlineRule, type AssetHandle } from '../asset'
 import { hashJson } from '../hash'
 import type { PixelDocument } from '../methods/pixel/document'
 import { StageStore } from '../stage'
@@ -28,7 +29,8 @@ export async function drawnOutlineRule(asset: AssetHandle): Promise<'darkest' | 
   return design?.kindPixelization?.drawn ? null : outlineRule(asset.meta)
 }
 
-export async function readKindPixelization(asset: AssetHandle) {
+export async function readKindPixelization(asset: AssetHandle, item?: ItemSettings) {
+  if (item && asset.meta.kind !== 'item') throw new Error('아이템 설정은 아이템에서만 바꿀 수 있습니다.')
   if (asset.meta.method !== 'pixel') return null
   if (asset.meta.kind === 'character') {
     const { composition } = asset.meta
@@ -44,11 +46,25 @@ export async function readKindPixelization(asset: AssetHandle) {
   const request = await readKindRequest(asset)
   if (!request || request.settings.kind !== asset.meta.kind ||
       (request.settings.kind === 'effect' && request.layered)) return null
+  if (item && request.settings.kind === 'item') {
+    const problem = itemSettingsProblem(item)
+    if (problem || typeof item.held !== 'boolean') throw new Error(problem ?? '손에 들지 선택해 주세요.')
+    if (item.madeFor !== null) {
+      const holder = typeof item.madeFor === 'string' && /^[\w-]+$/.test(item.madeFor)
+        ? await openAsset(asset.lib, item.madeFor).catch(() => null) : null
+      if (holder?.meta.kind !== 'character') throw new Error('이 보관함의 들 캐릭터를 골라 주세요.')
+    }
+    request.settings.item = item
+    request.defaults.canvas = { width: item.size, height: item.size }
+    request.defaults.characterHeight = item.size - 2
+  }
   const { defaults, fit, settings, palette } = request
   const targetSize: KindPixelizationSize = { ...defaults.canvas, kind: settings.kind }
   const outline = outlineRule(asset.meta)
   const { footprint, tileSize, heightAllowance, view } = settings.kind === 'prop' ? settings.prop : {}
   const settingsHash = hashJson({ targetSize, fit, outline, palette: defaults.palette, maxColors: defaults.maxColors,
     footprint, tileSize, heightAllowance, view })
+  // Keep the old picture hash. Hand and holder affect the finish stages, not the pixels we already have.
+  if (targetSize.kind === 'item' && settings.kind === 'item') targetSize.item = settings.item
   return { targetSize, settingsHash, defaults, fit, palette }
 }

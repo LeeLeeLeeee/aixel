@@ -24,3 +24,14 @@
 .fxf-loop[data-last]::before { right: 28px; }
 .fxf-loop:not([data-loop]) { color: #a3a3a3; }
 .fxf-loop[data-loop][data-last]::after { content: ''; position: absolute; right: 28px; top: 0; height: 50%; border-right: 2px solid #8ab2e9; }
+
+.fxf-modes { position: absolute; top: 12px; left: 12px; background: #161616; }
+.fx-stage[data-scene] .fx-preview { overflow: hidden; pointer-events: none; }
+.fx-stage[data-scene] .fx-preview > figure { position: relative; top: 19%; pointer-events: auto; }
+.fx-stage[data-scene] .scene-sources { top: 10px; bottom: auto; }
+.fx-stage[data-scene] image, .fxf-sample image { image-rendering: pixelated; }
+.fxf-sample { display: grid; justify-items: center; gap: 3px; padding: 0 0 6px; font: inherit; font-size: 12px; color: white; background: #1d2024; border: 1px solid #454545; border-radius: 8px; overflow: hidden; }
+.fxf-sample svg { width: 100%; height: 112px; pointer-events: none; }
+.fxf-sample[data-warn=true] span { color: #ff9886; }
+button.fxf-sample:enabled { border-color: #ff986e; cursor: pointer; }
+button.fxf-sample:hover:enabled { background: #48332e; }

@@ -239,8 +239,8 @@ function PlaybackControls({ playback, step, stepNote }: {
       }}>
         <option value={0.25}>0.25배</option><option value={0.5}>0.5배</option><option value={1}>1배</option><option value={2}>2배</option>
       </select>
-      <IconButton className="wt-repeat" icon="loop" label="반복" tip="above" disabledWhy={still} toggle={playback.repeat}
-        onClick={() => playback.setRepeat(!playback.repeat)} />
+      {playback.setRepeat && <IconButton className="wt-repeat" icon="loop" label="반복" tip="above" disabledWhy={still} toggle={playback.repeat}
+        onClick={() => playback.setRepeat?.(!playback.repeat)} />}
     </div>
   )
 }

@@ -30,7 +30,7 @@ export interface Still {
   /** About how many columns it takes, by the 시안's proportions. */
   wide?: number
   /** What else is off in the picture, in words the AI can mend it by. */
-  check?(image: Rgba): string[]
+  check?(image: Rgba, cuts: readonly DirectCut[]): string[]
   /** Shown beside the drawing, `zoom` times the game's size; a first picture is shown beside its 시안. */
   guide?: Rgba
 }
@@ -78,7 +78,7 @@ export async function measureStills(folder: string, job: StillJob, tools: Tools)
         ? [`맨 위가 정한 줄(${top})보다 ${Math.abs(lower)}줄 ${lower > 0 ? '낮음' : `높음${job.design ? '(머리 위로 솟은 무기 때문이면 그대로 둡니다)' : ''}`}`] : []),
       ...(long < least ? [`긴 변 ${long}칸(${least}칸 이상이어야 함)`] : []),
       ...(job.maxColors && cut.used > job.maxColors ? [`쓴 색 ${cut.used}개(${job.maxColors}개까지)`] : []),
-      ...(check?.(decodePng(cut.png)) ?? [])
+      ...(check?.(decodePng(cut.png), cuts) ?? [])
     ] }
   })
 }

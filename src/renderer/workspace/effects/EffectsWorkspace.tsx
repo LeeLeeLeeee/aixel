@@ -23,6 +23,7 @@ import { EffectFinishCanvas, EffectFinishFields, LoopSwitch, loopCells, type Eff
 import { CutCountHandle } from './CutCountHandle'
 import { EffectFloor, FloorPicker } from './EffectFloor'
 import { useFinishQueue } from '../assets/useFinishQueue'
+import { heroLabel, useGameScene } from '../../library/GameScene'
 import { sizeJumps, useCutSizes } from './cutSizes'
 import { EffectPreviewCanvas, EffectWorkspaceCanvas, type PriorComparison } from './EffectWorkspaceCanvas'
 import { fitZoom, useArea } from '../../common/pictureZoom'
@@ -70,7 +71,9 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [cutId, setCutId] = useState('')
   const [showReferenceRow, setShowReferenceRow] = useState(false)
   const [paintLayerId, setPaintLayerId] = useState<string | null>(null)
-  const [showCharacter, setShowCharacter] = useState(false)
+  const [characterVisible, setShowCharacter] = useState<boolean>()
+  const [board, setBoard] = useState(false)
+  const [hit, setHit] = useState(false)
   const [characters, setCharacters] = useState<StageCharacter[]>([])
   const [tilesets, setTilesets] = useState<StageTileset[]>([])
   const [loadedCharacter, setLoadedCharacter] = useState<{ assetId: string; stageId: string; name: string; motion: StageMotion } | null>(null)
@@ -83,7 +86,6 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [tool, setTool] = useState<'pen' | 'erase'>('pen')
   const [color, setColor] = useState<string | null>(null)
   const [playing, setPlaying] = useState(false)
-  const [repeat, setRepeat] = useState<boolean | null>(null)
   const [seam, setSeam] = useState(false)
   const [seamGhost, setSeamGhost] = useState(true)
   const [priorVersion, setPriorVersion] = useState<number | null>(null)
@@ -135,8 +137,12 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   // One picture fills the empty canvas. A blank cut stands between its two key cuts, and 마무리 shows the hit beside it.
   const across = current?.blank ? 3 : stageId === EFFECT_FINISH_STAGE ? 2 : 1
   const fit = frames ? Math.max(1, Math.min(12, Math.floor(area ? fitZoom(frames, { width: area.width / across - 48, height: area.height - 48 }) : 240 / Math.max(frames.width, frames.height)))) : 1
-  const scale = zoom ?? fit
-  const zoomBy = (delta: number) => setZoom((previous) => Math.min(32, Math.max(1, (previous ?? fit) + Math.sign(delta))))
+  const finishStep = stageId === EFFECT_FINISH_STAGE
+  const scene = useGameScene(root, finishStep ? frames?.gameId ?? null : null, assetId)
+  const inScene = finishStep && !board && !!scene.snapshot
+  const showCharacter = characterVisible ?? inScene
+  const scale = zoom ?? (inScene ? Math.min(3, fit) : fit)
+  const zoomBy = (delta: number) => setZoom((previous) => Math.min(32, Math.max(1, (previous ?? scale) + Math.sign(delta))))
   useEffect(() => {
     if (preserveEmpty) return
     let live = true
@@ -191,7 +197,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   // W85: 「캐릭터 참고」의 공격자는 preview.json의 것, 없거나 사라졌으면 동작이 있는 첫 캐릭터의 첫 동작.
   const attacker = preview?.attacker
   const source = characters.find((item) => item.assetId === attacker?.assetId && item.motions.some(({ stageId }) => stageId === attacker.motion))
-  const fallback = characters.find((item) => item.motions.length)
+  const fallback = inScene ? undefined : characters.find((item) => item.motions.length)
   // Waits for preview.json, so the saved attacker is the first one read.
   const sourceId = preview ? source?.assetId ?? fallback?.assetId : undefined
   const sourceStage = preview ? source ? attacker?.motion : fallback?.motions[0]?.stageId : undefined
@@ -235,7 +241,6 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   }
 
   // 마무리: 기준점과 반복. They are dragged or pressed here once the finish has run on these frames.
-  const finishStep = stageId === EFFECT_FINISH_STAGE
   const finishTarget = { ...target, stageId: EFFECT_FINISH_STAGE }
   const finishDraft = finishStage.draft
   const finishValue = finishStep && finishDraft && finishStage.kindPanel?.finish?.kind === 'effect' && !finishStage.upstream.length
@@ -268,7 +273,6 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     settled: () => { if (finishUnchecked && finishDraft) void checkFinish(finishDraft.documentHash) }
   })
   const toggleLoop = () => {
-    setRepeat(null)
     finishQueue.change({ ...finishQueue.value, loop: !finishQueue.value.loop })
   }
 
@@ -288,6 +292,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     && !(selected && reviewIds?.[selected])
   const readOnly = blocked || playing || seam || comparing || cutActive || cutWaiting
   const cutSizes = useCutSizes(cuts, finishValue ? frames?.width : undefined)
+  const bottom = Math.max(0, ...(cutSizes ?? []).map((size) => size?.bottom ?? 0))
   const jumps = finishValue && cutSizes ? sizeJumps(cutSizes, finishQueue.value.loop) : null
   const columns: TimelineColumn[] = cuts.map((cut, index) => ({
     id: cut.id, label: `컷 ${index + 1}${removed(index) ? ' · 삭제 예정' : ''}`, durationMs: cut.durationMs, keyCut: cut.key,
@@ -302,7 +307,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const play = useTimelinePlayback({
     startMs: 0, endMs: cuts.length > 1 ? playSpans.at(-1)?.endMs ?? 0 : 0,
     selectedMs: seam ? 0 : spans[selectedIndex]?.startMs,
-    playing, setPlaying, repeat: repeat ?? (finishValue ? finishQueue.value : frames)?.loop ?? false, setRepeat,
+    playing, setPlaying, repeat: (finishValue ? finishQueue.value : frames)?.loop ?? false,
     speedControl: {
       speed: preview?.timelineSpeed ?? preview?.speed ?? 1,
       setSpeed: (speed) => saveScene({ speed: speed === 2 ? 1 : speed, timelineSpeed: speed === 2 ? 2 : undefined })
@@ -369,7 +374,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const flip = !!motion && facing === 'left'
   const characterMs = motion ? cutStartMs(motion.frames.map(({ durationMs }) => durationMs), startCut) + sceneMs : sceneMs
   const characterChoices = characters.flatMap((item) => item.motions.map((stage) => ({ assetId: item.assetId, stageId: stage.stageId, label: `${item.name} · ${stage.name}` })))
-  const characterNote = character ? [character.name, `시작 컷 ${startCut}`, facing === 'left' ? '왼쪽' : '오른쪽'].join(' · ') : '동작 없음'
+  const characterNote = inScene && !source ? heroLabel(scene.scene) : character ? [character.name, `시작 컷 ${startCut}`, facing === 'left' ? '왼쪽' : '오른쪽'].join(' · ') : '동작 없음'
   const editable = current && view && view.frameId === current.id && view.docHash === hash && !current.locked && !readOnly
   const floor = preview?.floor ?? DEFAULT_PREVIEW.floor
   const floorTiles = floor.kind === 'tileset' ? tilesets.find(({ assetId: id }) => id === floor.assetId) : undefined
@@ -430,7 +435,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const drawWhy = prior ? '비교 중 · 읽기만' : showFinish ? '프레임에서 그립니다' : null
   const crumbs = [{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]
   return <WorkspaceFrame showCanvasBackground root={root} crumbs={crumbs} editMenu={[undo, redoEdit]} task={finishStep ? '마무리' : '프레임'}
-    viewMenu={[{ id: 'zoomActual', label: '1배로 보기', on: scale === 1, run: () => setZoom(1) }, { id: 'zoomFit', label: '화면에 맞추기', on: zoom === null, run: () => setZoom(null) },
+    viewMenu={[{ id: 'zoomActual', label: '게임과 같은 도트 비율', on: scale === 1, run: () => setZoom(1) }, { id: 'zoomFit', label: '화면에 맞추기', on: zoom === null, run: () => setZoom(null) },
       ...(onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', run: () => onClassic(stageId) }] : [])]}
     tasks={[{ tasks: [
       { id: 'first', label: '픽셀 (첫 컷)', status: opened ? '끝' : '남음', open: () => onStage('02-pixel') },
@@ -441,12 +446,12 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     bar={<>
       {/* 한 자리, 세 가지: 「캐릭터 참고」 줄을 고르면 그 줄의 장면(공격자 · 시작 컷 · 보는 쪽), 비교 중이면 비교 방식, 아니면 고른 컷의 조작. */}
       <div className="fx-slot">{showReferenceRow ? <>
-        <select className="input input-sm fx-ref-select" aria-label="공격자" disabled={!sourceId || !sourceStage}
+        <select className="input input-sm fx-ref-select" aria-label="공격자" disabled={!preview || !characterChoices.length}
           value={sourceId && sourceStage ? `${sourceId}/${sourceStage}` : ''} onChange={(event) => {
             const choice = characterChoices.find(({ assetId: id, stageId }) => `${id}/${stageId}` === event.currentTarget.value)
             if (preview && choice) saveScene({ attacker: { assetId: choice.assetId, motion: choice.stageId }, startCut: 1 })
           }}>
-          {sourceId && sourceStage ? null : <option value="">동작 없음</option>}
+          {sourceId && sourceStage ? null : <option value="">{inScene ? heroLabel(scene.scene) : '동작 없음'}</option>}
           {characterChoices.map(({ assetId: id, stageId, label }) => <option key={`${id}/${stageId}`} value={`${id}/${stageId}`}>{label}</option>)}
         </select>
         <select className="input input-sm" aria-label="시작 컷" disabled={!preview || !character} value={startCut}
@@ -518,11 +523,14 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       {partial.frameIds.map((id, index) => <figure key={id}>
         <img src={reviewIds[id]} alt="" /><figcaption>컷 {cuts.length + index + 1} 후보</figcaption>
       </figure>)}
-    </div> : frames && shown ? <EffectFloor onArea={canvasArea} floor={floor} tileset={floorTiles} zoom={scale} groundY={frames.anchor.y}>{showFinish && finishValue ?
+    </div> : frames && shown && showFinish && finishValue ?
       <EffectFinishCanvas preview={{ frames, current: shown, zoom: scale, seam: false, character: motion, time: characterMs, flip, ghosts }} finish={finishQueue.value}
+        floor={{ onArea: canvasArea, floor, tileset: floorTiles }} scene={scene} inScene={inScene} hit={inScene && hit} showHero={showCharacter && !motion}
+        onBoard={(next) => { setBoard(next); setZoom(null) }}
         locked={finishQueue.locked || play.playing} character={character?.motion ?? null} characterName={character?.name ?? null}
         onAnchor={(anchor, byKey) => finishQueue.change({ ...finishQueue.value, anchor }, byKey)} />
-      : play.playing || seam || candidate || prior || !view || view.frameId !== shown.id || view.docHash !== hash ?
+      : frames && shown ? <EffectFloor onArea={canvasArea} floor={floor} tileset={floorTiles} zoom={scale} groundY={frames.anchor.y}>
+      {play.playing || seam || candidate || prior || !view || view.frameId !== shown.id || view.docHash !== hash ?
       <EffectPreviewCanvas frames={frames} current={shown} zoom={scale} candidate={candidate} prior={prior} keys={keys} seam={seam && seamGhost && !play.playing} character={motion} time={characterMs} flip={flip} ghosts={ghosts} />
       : <EffectWorkspaceCanvas reference={reference} key={`${shown.id}:${paintLayer?.id ?? ''}`} view={view} layer={paintLayer} zoom={scale} zoomBy={zoomBy} tool={tool} color={ink}
         paint={editable ? (layerId, cells) => void edit(() => window.aixelEditor.editorAct(target, {
@@ -530,7 +538,9 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         })) : null} ghosts={ghosts} character={motion ? { motion, time: characterMs } : undefined} flip={flip} light={floor.kind === 'light'} anchor={frames.anchor} />}</EffectFloor>
       : <p className="fx-empty">{preserveEmpty ? '전체 컷 요청 중' : loading ? '작업본을 읽는 중입니다.' : '첫 컷을 받은 뒤 여기에서 프레임을 손질합니다.'}</p>}
     right={showFinish ? 'list' : 'palette'}
-    palette={showFinish && finishValue && frames ? <EffectFinishFields width={frames.width} height={frames.height} loop={finishQueue.value.loop} />
+    palette={showFinish && finishValue && frames ? <EffectFinishFields width={frames.width} height={frames.height} finish={finishQueue.value}
+        hit={inScene && hit} onHit={setHit} preview={shown?.preview} scene={inScene ? scene.scene : undefined} bottom={bottom} locked={finishQueue.locked || play.playing}
+        onFit={() => finishQueue.change({ ...finishQueue.value, anchor: { ...finishQueue.value.anchor, y: bottom } }, false)} />
       : view ? <div className="fx-palette">{view.palette.map((swatch) => (
       <button type="button" key={swatch} className="ws-swatch" aria-label={swatch} aria-pressed={swatch === ink}
         style={{ backgroundColor: swatch }} onClick={() => setColor(swatch)} />
@@ -570,7 +580,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         ...finishValue ? [{ id: 'loop', name: '반복', control: <LoopSwitch loop={finishQueue.value.loop} disabled={finishQueue.locked} onLoop={toggleLoop} />,
           cells: loopCells(cuts.map(({ id }) => id), finishQueue.value.loop) }] : [],
         { id: 'character', name: '캐릭터 참고', visible: showCharacter, note: characterNote },
-        { id: 'floor', name: '바닥', control: <FloorPicker floor={floor} tilesets={tilesets} disabled={!preview} onFloor={(next) => saveScene({ floor: next })} /> }
+        { id: 'floor', name: '바닥', control: <FloorPicker floor={floor} tilesets={tilesets} disabled={!preview} onFloor={(next) => { if (inScene) setBoard(true); saveScene({ floor: next }) }} /> }
       ]} />}
     checks={checks} onCheck={(check) => { if (check.spot?.frameId) select(check.spot.frameId) }} undo={undo} redo={redoEdit}
     note={staleFinish ? '마무리를 실행한 뒤 확정한 프레임 판이 바뀌었습니다.' : (finishValue && finishRefused) || failures || candidateBlocked || previewProblem || message} info={frames && shown ? `${frames.width} × ${frames.height} · ${scale}배 · 컷 ${shownIndex + 1} · ${shown.durationMs}ms` : ''}>

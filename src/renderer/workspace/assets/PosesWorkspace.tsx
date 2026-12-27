@@ -5,8 +5,9 @@ import { loadImage, pixels } from '../../common/images'
 import { HandleTags, type HandleTag } from '../effects/HandleTags'
 import { clamp, DragHandle } from '../../scene/DragHandle'
 import type { FinishEditing } from '../../stage/kinds/KindCard'
-import { measurePose, tipZone, toPainted, type Painted } from './poseMeasure'
+import { defaultPoseCut, measurePose, poseDepth, tipZone, toPainted, type Painted } from './poseMeasure'
 import { StageWorkspace, type StageWorkspaceProps } from './StageWorkspace'
+import { HeldItem, HolderStage, useHolderView } from './HeldItem'
 import { useFinishQueue } from './useFinishQueue'
 import './finishDirect.css'
 
@@ -22,6 +23,11 @@ export function PosesWorkspace({ finish: saved, view, size, edit, ...frame }: Om
   size: { width: number; height: number }
   edit: FinishEditing | null
 }): React.JSX.Element {
+  const [show, setShow] = useState(false)
+  const { holder } = view
+  const { choices, scene, cuts, loading } = useHolderView(frame.root ?? '', holder, show, true)
+  const hold = view.poseHold
+  const [indices, setIndices] = useState<Partial<Record<WeaponPose, number>>>({})
   const [selected, setSelected] = useState<{ pose: WeaponPose; which: Which } | null>(null)
   const { value: finish, locked, undoWhy, change, undo } = useFinishQueue(saved, edit?.writes ?? null)
   const move = (pose: WeaponPose, which: Which, at: CellPoint | null, byKey = false): void =>
@@ -42,7 +48,8 @@ export function PosesWorkspace({ finish: saved, view, size, edit, ...frame }: Om
     info={`${size.width} × ${size.height}px · 점 ${placed}/${WEAPON_POSES.length * 2}`}
     properties={<section className="f3-kind-properties" aria-label="자세 속성">
       <h2>자세 속성</h2>
-      {selected ? <fieldset key={`${selected.pose}.${selected.which}`} className="fd-fields" disabled={locked}
+      {holder && <button type="button" className="ws-btn" aria-pressed={show} onClick={() => setShow(!show)}>{show ? '잡는 점과 끝점' : '손에 쥔 참고'}</button>}
+      {show ? <div className="f3-picture-tabs fd-motion">{choices}</div> : selected ? <fieldset key={`${selected.pose}.${selected.which}`} className="fd-fields" disabled={locked}
         aria-label={`${WEAPON_POSE_LABELS[selected.pose]} ${selected.which === 'grip' ? '잡는 점' : '끝점'}`}>
         <p>{WEAPON_POSE_LABELS[selected.pose]}<br /><strong>{selected.which === 'grip' ? '잡는 점' : '끝점'}</strong></p>
         {point ? <button type="button" className="ws-btn" onClick={() => move(selected.pose, selected.which, null)}>점 빼기</button> : <p>점을 그림 위로 끌어 놓으세요.</p>}
@@ -52,7 +59,33 @@ export function PosesWorkspace({ finish: saved, view, size, edit, ...frame }: Om
         {view.iconLength ? <div><dt>아이콘 길이</dt><dd>{view.iconLength.toFixed(1)}px</dd></div> : null}
       </dl>}
     </section>}
-    canvas={<div className="fd-poses" onPointerDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}>
+    canvas={show ? <div className="fd-held-poses">
+      {WEAPON_POSES.map(pose => {
+        const { frameId, grip } = finish.poses[pose]
+        const cut = view.poseCuts?.find(cut => cut.id === frameId)
+        const src = cut?.preview
+        const matches = cuts.flatMap(picture => {
+          const hand = hold?.hand ? picture.hands?.[hold.hand] ?? (picture.sideUnknown ? picture.hand : undefined) : picture.hand
+          if (hand?.pose !== pose) return []
+          const depth = grip && cut?.bottom ? poseDepth(hand.at.y, grip.y, cut.bottom, picture.foot) : 0
+          return [{ picture, hand, depth, motion: picture.motion }]
+        })
+        const index = indices[pose] ?? defaultPoseCut(matches)
+        const { picture, hand, depth } = matches[index] ?? matches[0] ?? {}
+        return <div key={pose} className="f3-center">
+          {!!matches.length && <select className="ws-btn" aria-label={`${WEAPON_POSE_LABELS[pose]} 동작 컷`} value={index}
+            onChange={event => setIndices({ ...indices, [pose]: Number(event.target.value) })}>
+            {matches.map(({ picture: cut }, i) => <option key={i} value={i}>{cut.motion} {cut.cut}컷</option>)}
+          </select>}
+          {picture && hand && src && grip ? <HolderStage picture={picture} scene={scene} name={holder?.name}>
+            <HeldItem src={src} {...size} grip={grip} hand={hand.at} layer={hold?.layer ?? hand.layer}
+              picture={picture} disabled side={null} onHand={() => {}} />
+          </HolderStage> : <span>{loading ? '동작을 읽는 중' : grip ? '이 자세의 동작 없음' : '잡는 점 없음'}</span>}
+          <strong>{WEAPON_POSE_LABELS[pose]}</strong>
+          {!!depth && <span className="fd-depth-note">땅에 {depth}칸 묻힘</span>}
+        </div>
+      })}
+    </div> : <div className="fd-poses" onPointerDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}>
       {WEAPON_POSES.map((pose) => {
         const cell = finish.poses[pose]
         return <PoseCut key={pose} pose={pose} cell={cell} size={size} src={view.poseCuts?.find(({ id }) => id === cell.frameId)?.preview ?? null}

@@ -78,6 +78,13 @@ describe('W70b 리뷰 4: 다시 검사 in the editor has work on the same terms 
     expect(checksStale(stage({ kindPanel: { finish: { kind: 'tileset' }, review: [{ label: '이어 붙인 섬' }] } }))).toBe(false)
   })
 
+  it('checks the first accepted pose drawings without another draw request', () => {
+    const kindPanel = { finish: { kind: 'poses' } }
+    const poses = (ok: boolean) => stage({ kindPanel, checks: { checks: [{ id: 'finish-run', ok }] } })
+    expect(checksStale(poses(false))).toBe(true)
+    expect(checksStale(poses(true))).toBe(false)
+  })
+
   it('is stale when a row says 다시 검사 필요', () => {
     expect(checksStale(stage({}))).toBe(false)
     expect(checksStale(stage({ checks: { checks: [{ amount: '다시 검사 필요' }] } }))).toBe(true)

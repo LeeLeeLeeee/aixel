@@ -40,6 +40,8 @@ import { pixelTaskBase } from './taskCleanup'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
 import { directionGroundChecks, directionInputChange, initialDirectionSet, modelBehind } from './directionParts'
 import { withoutPropShadow, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, PROP_STATES_STAGE, topExitFrameProblem, type KindFinish, type PropSettings } from '../../shared/kinds'
+import { itemTip, shiftedGrip } from '../kinds/rotateItem'
+import { WEAPON_POSES, WEAPON_POSE_ANGLES } from '../../shared/kinds'
 import { framePng } from '../kinds/run'
 import { effectLayersDocument, finishFromLayers, layerBlobs, layerFinishPicture, startingLayers } from '../kinds/layeredStages'
 import type { LayeredDoc } from '../../shared/layered/types'
@@ -1407,7 +1409,19 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     }
     const result = await kindPixelizationTake(ctx.asset, take)
     const latest = await store(ctx).latestVersion()
-    await confirmPixelStageInLock(ctx, seenHash, note, latest?.kindPixelization?.runId !== result.runId, result)
+    const commit = () => confirmPixelStageInLock(ctx, seenHash, note, latest?.kindPixelization?.runId !== result.runId, result)
+    const item = result.targetSize.kind === 'item' && result.targetSize.item
+    const request = item && await readKindRequest(ctx.asset)
+    if (!item || !request || request.settings.kind !== 'item' || hashJson(item) === hashJson(request.settings.item)) return commit()
+    const path = join(ctx.asset.dir, 'kind-request.json')
+    const defaults = { ...request.defaults, canvas: { width: item.size, height: item.size }, characterHeight: item.size - 2 }
+    await writeJsonAtomic(path, { ...request, defaults, settings: { kind: 'item', item } })
+    try {
+      await commit()
+    } catch (error) {
+      await writeJsonAtomic(path, request)
+      throw error
+    }
   })
   return viewStage(ctx)
 }
@@ -1427,6 +1441,7 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
   const version = await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
     if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
   }, view.design?.candidates.at(-1)?.number, checked, undefined, off, kindPixelization)
+  if (ctx.id === ITEM_FINISH_STAGE) await alignPoseGrips(ctx.asset, version)
   // M10f: each drawn direction of a character with a 모형 gets its 08 부위 stage (kept once made: its versions stay).
   if (ctx.id === DIRECTIONS_STAGE && ctx.asset.meta.mannequin && ctx.asset.meta.partRig && draft.document.directions) {
     const drawn = Object.keys(draft.document.directions.drawn) as Direction[]
@@ -1440,6 +1455,36 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
     ...origin, startedFrom: versionRef(ctx.asset, version), pose: { ...origin.pose!, initialModel: null }
   }))
   await saveConfirmedModelSettings(ctx.asset, draft.document)
+}
+
+/** Only the editable pose draft follows a newly confirmed grip. Keep the four changes and their input pin in one undo step. */
+async function alignPoseGrips(asset: AssetHandle, icon: PixelVersion): Promise<void> {
+  const { finish } = icon.document
+  if (finish?.kind !== 'item' || !finish.grip) return
+  const stage = new StageStore<PixelDocument>(asset, ITEM_POSES_STAGE)
+  if (!await stage.hasDraft()) return
+  const draft = await stage.readDraft()
+  const { document, origin } = draft
+  const input = origin?.inputs.find(ref => ref.stageId === ITEM_FINISH_STAGE)
+  if (!origin || origin.pending || !input || document.finish?.kind !== 'poses') return
+  const old = (await readPinned(asset, input)).document
+  if (old.finish?.kind !== 'item' || !old.finish.grip || hashJson(old.finish.grip) === hashJson(finish.grip)) return
+  if (documentHash({ ...old, finish }) !== icon.documentHash) return
+  const tip = itemTip(decodePng(await framePng(asset, icon.document)), finish.grip)
+  const length = Math.hypot(tip.x - finish.grip.x, tip.y - finish.grip.y)
+  const poses = { ...document.finish.poses }
+  for (const pose of WEAPON_POSES) {
+    const cell = poses[pose]
+    const image = decodePng(await framePng(asset, document, cell.frameId))
+    poses[pose] = { ...cell, grip: shiftedGrip(image, cell, WEAPON_POSE_ANGLES[pose], length) }
+  }
+  const ref = versionRef(asset, icon)
+  const next = { ...origin, inputs: [ref], startedFrom: ref }
+  if (hashJson(poses) === hashJson(document.finish.poses)) {
+    return stage.withLock(() => stage.alignOriginInLock(draft, next))
+  }
+  await stage.saveEdit({ author: 'human', reason: '마무리 값 옮김', baseHash: documentHash(document),
+    changes: [finishEdit(document, { kind: 'poses', poses })], origin: next })
 }
 
 export async function saveConfirmedModelSettings(asset: AssetHandle, document: PixelDocument): Promise<void> {

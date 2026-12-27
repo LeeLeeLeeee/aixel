@@ -250,6 +250,9 @@ const stageSetupApi: AixelStageSetupApi = {
     ipcRenderer.on(STAGE_SETUP_IPC.profilesChanged, listener)
     return () => ipcRenderer.removeListener(STAGE_SETUP_IPC.profilesChanged, listener)
   },
+  holderMotion: (...args) => ipcRenderer.invoke(STAGE_SETUP_IPC.holderMotion, ...args),
+  prepareItemCanvas: (...args) => ipcRenderer.invoke(STAGE_SETUP_IPC.prepareItemCanvas, ...args),
+  gameScene: (root, gameId, change) => ipcRenderer.invoke(STAGE_SETUP_IPC.gameScene, root, gameId, change),
   listProfiles: (root) => ipcRenderer.invoke(STAGE_SETUP_IPC.listProfiles, root),
   getSettings: () => ipcRenderer.invoke(STAGE_SETUP_IPC.settings),
   setSettings: (settings) => ipcRenderer.invoke(STAGE_SETUP_IPC.saveSettings, settings),
