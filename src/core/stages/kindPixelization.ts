@@ -1,4 +1,6 @@
 import type { KindPixelizationSize, PixelizationRequest, StyleImageRef } from '../../shared/styles'
+import { itemSnapshot, type SceneSnapshot } from '../../shared/gameScene'
+import type { StageDefaults } from '../../shared/stages'
 import { isPortrait } from '../../shared/initialPose'
 import { readCharacterSpec } from './character'
 import { itemSettingsProblem, type ItemSettings } from '../../shared/kinds'
@@ -29,6 +31,12 @@ export async function drawnOutlineRule(asset: AssetHandle): Promise<'darkest' | 
   return design?.kindPixelization?.drawn ? null : outlineRule(asset.meta)
 }
 
+export function itemDefaults(defaults: StageDefaults & { scene?: SceneSnapshot }, item: ItemSettings) {
+  const { scene } = defaults
+  return { ...defaults, canvas: { width: item.size, height: item.size }, characterHeight: item.size - 2,
+    ...(scene && { scene: itemSnapshot(scene, item.held) }) }
+}
+
 export async function readKindPixelization(asset: AssetHandle, item?: ItemSettings) {
   if (item && asset.meta.kind !== 'item') throw new Error('아이템 설정은 아이템에서만 바꿀 수 있습니다.')
   if (asset.meta.method !== 'pixel') return null
@@ -55,8 +63,7 @@ export async function readKindPixelization(asset: AssetHandle, item?: ItemSettin
       if (holder?.meta.kind !== 'character') throw new Error('이 보관함의 들 캐릭터를 골라 주세요.')
     }
     request.settings.item = item
-    request.defaults.canvas = { width: item.size, height: item.size }
-    request.defaults.characterHeight = item.size - 2
+    request.defaults = itemDefaults(request.defaults, item)
   }
   const { defaults, fit, settings, palette } = request
   const targetSize: KindPixelizationSize = { ...defaults.canvas, kind: settings.kind }

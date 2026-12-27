@@ -7,10 +7,11 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { gameScene } from '../../src/core/scene'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages/character'
-import { pictureStageOf } from '../../src/core/stages/kinds'
+import { readKindPixelization } from '../../src/core/stages/kindPixelization'
+import { createKindAsset, pictureStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { hitOffset } from '../../src/shared/effectStage'
-import { scenePrompt } from '../../src/shared/gameScene'
+import { itemScene, scenePrompt } from '../../src/shared/gameScene'
 import { DARK, RED, tempLibrary } from './helpers'
 
 it('uses the visible hero height and scene colors without editing the profile or earlier requests', async () => {
@@ -59,6 +60,31 @@ it('starts with the only player at game scale and keeps a manual choice', async 
   expect((await gameScene(root, 'game')).snapshot).toMatchObject({ hero: 'profile:other.png', height: 32 })
   await writeJsonAtomic(join(dir, 'game.json'), { ...profile, characters: [{ ...other, player: true }, player] })
   expect((await gameScene(root, 'game', { hero: null })).snapshot.hero).toBeNull()
+})
+
+it.each([[1.5, 32, 48], [0.5, 31, 16], [1, 32, 32]])('compares held items before applying game scale %s', async (gameScale, height, gameHeight) => {
+  const { root } = await tempLibrary()
+  const dir = join(root, 'profiles')
+  const image = blankImage(16, 48)
+  for (let y = 8; y < 8 + height; y++) for (let x = 2; x < 13; x++) setPixel(image, x, y, RED)
+  await writeFile(join(dir, 'hero.png'), encodePng(image))
+  await writeJsonAtomic(join(dir, 'game.json'), {
+    schemaVersion: 1, gameId: 'game', version: 1, view: 'side', tileSize: null, palette: null,
+    referenceHeight: 64, characters: [{ name: '나래', file: 'hero.png', player: true, gameScale }], items: []
+  })
+  const scene = await gameScene(root, 'game')
+  for (const held of [true, false]) {
+    const preview = itemScene(scene, held)
+    const expected = held ? height : gameHeight
+    expect(preview.pictures.hero).toMatchObject({ width: held ? 11 : Math.round(11 * gameScale), height: expected })
+    const item = { size: 16, held, madeFor: null } as const
+    const { asset, defaults } = await createKindAsset({ root, gameId: 'game', name: held ? '횃불' : '물약', request: '작은 불꽃',
+      scene: preview.snapshot, settings: { kind: 'item', item } })
+    expect(scenePrompt('item', defaults)).toContain(`${expected}px`)
+    const changed = await readKindPixelization(asset, { ...item, held: !held })
+    expect(scenePrompt('item', changed!.defaults)).toContain(`${held ? gameHeight : height}px`)
+  }
+  expect(scenePrompt('prop', { scene: scene.snapshot, palette: null })).toContain(`${gameHeight}px`)
 })
 
 it('keeps following new confirmations after a light change until a hero is chosen', async () => {

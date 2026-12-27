@@ -41,6 +41,7 @@ import type { CharacterGoal } from '../../shared/characterTasks'
 import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tilesetMaterials, wallGameView, wallView, type TilesetRemake } from './TileFields'
 import { goalWords, nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
+import { HELD_SIZE_HINT, itemScene } from '../../shared/gameScene'
 import type { SceneView } from '../../shared/scene'
 import type { PaletteListReply } from '../../shared/palettes'
 import { lastPaletteKey, paletteOptions, pickedPalette, profilePaletteProblem, propPaletteKey, type PaletteOption } from './paletteField'
@@ -690,7 +691,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
   const sceneState = useGameScene(root, hidden ? null : chosen?.gameId ?? null, `${profileRefresh}:${setupRetry}:${chosen?.profileVersion}`)
-  const scene = sceneState.snapshot
+  const previewScene = kind === 'item' ? itemScene(sceneState.scene, kindForm.held) : sceneState.scene
+  const scene = sceneState.snapshot && previewScene.snapshot
   const gameScreen = pixelScreen(chosen?.screenHeight)
   const dots = background && (pickedDots ?? !!gameScreen)
   const screen = gameScreen ?? { width: 640, height: 360 }
@@ -1474,7 +1476,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         onOpen={() => setSel(sel === 'template' ? null : 'template')} /> : null}
     </PropStage>
     : kind === 'item' && normal
-      ? <ItemStage {...stage} gameScene={sceneState.scene} value={kindForm} onChange={edit(setKindForm)} game={chosen} characters={characters} startPicture={startPicture}>{corner}{sceneMenu}</ItemStage>
+      ? <ItemStage {...stage} gameScene={previewScene} value={kindForm} onChange={edit(setKindForm)} game={chosen} characters={characters} startPicture={startPicture}>{corner}{sceneMenu}</ItemStage>
       : valueEffect ? <ValueEffectStage {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} picture={assetPreview} shape={chosenShape?.name ?? null}>
         {corner}
         <div className="new-strip">
@@ -1564,6 +1566,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           {!specialEffect && !modeling && !importing && roomWarning ? <p className="hint hint-warn">{roomWarning}</p> : null}
           {planned?.room && !batchMode && <p className="hint new-planned">{planned.room.game} · {planned.room.name} 방에서 온 요청</p>}
           {plannedAs && !batchMode ? <p className="hint new-planned">기획에서 온 요청 · 만들면 기획에 이어짐 <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setPlanned(undefined)}>잇지 않기</button></p> : null}
+          {normal && kind === 'item' && kindForm.held && <p className="hint">{HELD_SIZE_HINT}</p>}
           {goalHint ? <p className="hint">{goalHint}</p> : null}
           {!batchMode && sameName ? <p className="hint hint-warn" role="status">{sameName}</p> : null}
           {normal && !batchMode && libraryDesignName && defaultName && !name.trim() ? <p className="hint">자동 이름 · {defaultName}</p> : null}

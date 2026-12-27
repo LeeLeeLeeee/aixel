@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AssetRow } from '../../../shared/api'
-import { sceneGround } from '../../../shared/gameScene'
+import { HELD_SIZE_HINT, itemScene, sceneGround } from '../../../shared/gameScene'
 import { ITEM_SIZES, type ItemSettings } from '../../../shared/kinds'
 import { opaqueBox } from '../../../shared/mannequinHandles'
 import { gameLabel, type StageDefaults } from '../../../shared/stages'
@@ -81,7 +81,8 @@ export function ItemComparison({ root, assetId, item, change, picture, current, 
   source: string | null; versions: Map<number, { version: number; src: string }>; selectedVersion?: number
   root: string; assetId: string; picture: string | null; current?: number; apply: (() => Promise<void>) | null; children: ReactNode
 }) {
-  const { picker, scene, why } = useItemScene(root, assetId)
+  const { picker, scene: gameScene, why } = useItemScene(root, assetId)
+  const scene = itemScene(gameScene, item.held)
   const [place, setPlace] = useState('바닥')
   const [characters, setCharacters] = useState<AssetRow[]>([])
   const image = usePicture(picture)
@@ -147,6 +148,7 @@ export function ItemComparison({ root, assetId, item, change, picture, current, 
     <div className="item-options">
       <span>{why ?? (slot ? '가방 칸 예시 · 32×32px' : heroLabel(scene))}</span>
       {tall > 0 && <strong>현재 그림 높이 {tall}px · 키의 {ratio(tall)}</strong>}
+      {place === '바닥' && item.held && <span>{HELD_SIZE_HINT}</span>}
       {place === '바닥' && gap > 0 && <span>{current}px · 바닥에서 {gap}칸 뜸</span>}
       {place === '바닥' && nextGap > 0 && <span>{item.size}px{!selectedVersion && ' 예상'} · 바닥에서 {nextGap}칸 뜸</span>}
       {current && item.madeFor && suggested && suggested > item.size && <button type="button" className="ws-btn" disabled={disabled}

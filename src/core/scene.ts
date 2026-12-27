@@ -134,7 +134,8 @@ export async function gameScene(root: string, gameId: string, change?: Partial<S
       if (palette.delete(rgb)) used.add(rgb)
     }
     const scale = row.gameScale ?? 1
-    return { src: pngUrl(encodePng(image)), width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
+    return { src: pngUrl(encodePng(image)), ...(scale !== 1 && { original: { width, height } }),
+      width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
   }
   const background = await picture('background'), floor = await picture('floor'), hero = await picture('hero')
   const colors = profileColors.filter((color) => used.has(parseInt(color.slice(1), 16)))

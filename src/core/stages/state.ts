@@ -52,7 +52,7 @@ import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck,
 import { wallFloorJudged } from './wallRoom'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameChanges, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { kindPixelizationTake, redrawRunning } from './designRedraw'
-import { drawnOutlineRule, type KindPixelizationPin } from './kindPixelization'
+import { drawnOutlineRule, itemDefaults, type KindPixelizationPin } from './kindPixelization'
 import { regionReference } from './regionReference'
 import { jointSnapshot, rigPartPicture } from '../methods/pixel/rigOverlay'
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
@@ -1440,7 +1440,7 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     const request = item && await readKindRequest(ctx.asset)
     if (!item || !request || request.settings.kind !== 'item' || hashJson(item) === hashJson(request.settings.item)) return commit()
     const path = join(ctx.asset.dir, 'kind-request.json')
-    const defaults = { ...request.defaults, canvas: { width: item.size, height: item.size }, characterHeight: item.size - 2 }
+    const defaults = itemDefaults(request.defaults, item)
     await writeJsonAtomic(path, { ...request, defaults, settings: { kind: 'item', item } })
     try {
       await commit()
