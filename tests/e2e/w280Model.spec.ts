@@ -29,6 +29,7 @@ test('방향 단계에서 필요한 기본 모형을 확정하고 그리기로 �
     await fixture.run(async page => {
       await button(page, '모루').click()
       const step = (id: string) => page.locator(`.ws-map .ws-tab[data-tab="${id}"]`)
+      await expect(step('blocks')).toHaveAttribute('data-status', '필요')
       await step('directions').click()
       await expect(step('blocks')).toHaveAttribute('data-status', '필요')
       await expect(page.locator('.ws-todo')).toContainText('몸의 비율')

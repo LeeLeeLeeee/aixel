@@ -303,12 +303,14 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(rows([{ ...right, name: '대기-e', direction: { dir: 'e', of: '대기' } }])).toContain('왼쪽 · 부위 확정 필요')
   })
 
-  it('방향 그림에 모형이 필요할 때만 추천을 필요로 바꾼다', () => {
-    const status = (redoWhy: string | null) => characterSteps({
-      ...character([...drawing, stage('mannequin'), { ...stage('07-directions'), redoWhy }]), goal: 'move'
+  it('방향이 있으면 손질 확정부터 모형이 필요하다', () => {
+    const status = (stages: StageView[]) => characterSteps({
+      ...character([...stages, stage('mannequin')]), goal: 'move'
     }, []).find(s => s.kind === 'blocks')?.status
-    expect(status(null)).toBe('추천')
-    expect(status(DIRECTIONS_MODEL_WHY)).toBe('필요')
+    const directions = stage('07-directions')
+    expect(status([...drawing.slice(0, -1), stage('04-touch'), { ...directions, redoWhy: DIRECTIONS_MODEL_WHY }])).toBe('추천')
+    expect(status([...drawing, directions])).toBe('필요')
+    expect(status(drawing)).toBe('추천')
   })
 
   it('서 있기가 필요하면 모형만 필요하고 관절과 부위는 선택이다', () => {

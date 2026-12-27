@@ -1,4 +1,4 @@
-import { DIRECTIONS_MODEL_WHY, type CharacterGoal, type CharacterTasksView } from './characterTasks'
+import type { CharacterGoal, CharacterTasksView } from './characterTasks'
 import { LAYERS_STAGE } from './characterLayers'
 import { MANNEQUIN_STAGE } from './mannequin'
 import type { MotionSummary } from './motions'
@@ -165,8 +165,9 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
   }
   // W233: a choice after 손질; nothing waits for it.
   if (stages.has(LAYERS_STAGE)) stage('drawing', 'layers', LAYERS_STAGE, '선택')
-  const body = characterGoal(view, motions) === 'move' ? '추천' : '선택'
-  stage('body', 'blocks', MANNEQUIN_STAGE, body)
+  const directionModel = stages.has(DIRECTIONS_STAGE) && stages.has(MANNEQUIN_STAGE)
+  const recommend = directionModel || characterGoal(view, motions) === 'move'
+  stage('body', 'blocks', MANNEQUIN_STAGE, recommend ? '추천' : '선택')
   stage('body', 'joints', joints, '선택')
   stage('body', 'pose', parts, '선택')
   const standing = standingMotion(motions)
@@ -187,7 +188,8 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
       ...(m.whole && { whole: true as const }), needsChoice, stale: staleConfirmed.has(m.stageId) })
   }
   // B9·W132: 서 있기 is drawn from the 모형's pose, so a needed one needs the 모형. 관절 and 부위 stay optional.
-  if (stages.get(DIRECTIONS_STAGE)?.redoWhy === DIRECTIONS_MODEL_WHY || steps.some(({ kind, status }) => kind === 'stand' && status === '필요')) {
+  const needsModel = directionModel ? !!last(touch) : steps.some(({ kind, status }) => kind === 'stand' && status === '필요')
+  if (needsModel) {
     const model = steps.find(({ kind }) => kind === 'blocks')!
     if (model.status === '추천' || model.status === '선택') model.status = '필요'
   }
