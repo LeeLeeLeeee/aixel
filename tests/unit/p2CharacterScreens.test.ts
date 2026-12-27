@@ -114,8 +114,8 @@ describe('2-6: library motions can be told apart', () => {
     const lib = await tempLibrary()
     const template = templateById('humanoid-walk')!
     const walk = { ...templateMotion(template, defaultValues(template), basisOf(BASIS_FIT)), name: '걷기' }
-    const first = await addLibraryMotion(lib, 'humanoid-walk', walk, true, '고블린')
-    const second = await addLibraryMotion(lib, 'humanoid-walk', walk, true, '여우')
+    const first = await addLibraryMotion(lib, 'humanoid-walk', walk, true, [], '고블린')
+    const second = await addLibraryMotion(lib, 'humanoid-walk', walk, true, [], '여우')
     expect((await readLibraryVersion(lib, 'motion', first.id, 1)).name).toBe('걷기')
     expect((await readLibraryVersion(lib, 'motion', second.id, 1)).name).toBe('걷기 2')
     expect(await libraryVersionInfo(lib, 'motion', second.id, 1)).toMatchObject({ madeFor: '여우' })

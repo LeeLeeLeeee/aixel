@@ -28,7 +28,7 @@ it('기존 사본은 맞춘 자세를 그대로 읽고 새 사본에만 팔 내�
   await seedTouch(asset, guideImage(fit, fit.rest, 64, 64, { joints: false }))
   await confirmTestFit(asset, fit)
   const doc = sample.doc as MotionDoc
-  const { id } = await addLibraryMotion(lib, 'motion-pose', doc, false)
+  const { id } = await addLibraryMotion(lib, 'motion-pose', doc, false, [])
   await writeJsonAtomic(join(asset.dir, 'motion-look.json'), { copies: [{ id, name: '기존 걷기', request: '' }] })
   const fresh = await poseSession({ root: lib.root, assetId: asset.meta.assetId },
     { type: 'create', name: '새 걷기', request: '', template: 'humanoid-walk' }, { resourceRoot: process.cwd() })

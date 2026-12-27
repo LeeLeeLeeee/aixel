@@ -58,7 +58,7 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
     }] }, 'human')
     await joints.commitVersion('human', [touchRef, modelRef])
     await run(parts)
-    const { id: motionId } = await addLibraryMotion(lib, 'spider-walk', motion, true)
+    const { id: motionId } = await addLibraryMotion(lib, 'spider-walk', motion, true, [])
     const { stageId } = await createModelMotion(target, { motionId, name: '옛 걷기', picture: 'parts' }, options)
     const motionStage = new StageStore<PixelDocument>(asset, stageId)
     const oldSettings = await readMotion(motionStage)

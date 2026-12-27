@@ -103,7 +103,7 @@ const timed = (doc: MotionDoc): MotionDoc => ({ ...doc, cuts: doc.cuts.map((c, i
 async function drawnWalk({ dirs, lib, fit, target, stageOf }: Walker, id = 'humanoid-walk', change = (doc: MotionDoc) => doc) {
   const t = templateById(id)!
   const doc = change(templateMotion(t, { ...defaultValues(t), ...(id === 'humanoid-walk' && { cuts: 8 }) }, basisOf(fit)))
-  const saved = await addLibraryMotion(lib, id, { ...doc, name: '걷기' }, true)
+  const saved = await addLibraryMotion(lib, id, { ...doc, name: '걷기' }, true, [])
   await createModelMotion(target, { name: '걷기', motionId: saved.id, version: saved.version! }, options)
   for (const name of ['걷기', ...dirs.map(d => `걷기-${d}`)]) {
     const stage = await stageOf(name)

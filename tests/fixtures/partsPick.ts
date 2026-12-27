@@ -27,7 +27,7 @@ export async function seedPartsPick(
   else {
     const doc = motion.kind === 'template' ? motion.doc : bodyDefaultsFor(motion.fit).find(({ id }) => id === motion.id)!.doc
     const prefix = motion.kind === 'template' ? doc.from!.template : motion.id
-    const { id, version } = await sameLibraryMotion(lib, prefix, { ...doc, name }) ?? await addLibraryMotion(lib, prefix, { ...doc, name }, true, owner)
+    const { id, version } = await sameLibraryMotion(lib, prefix, { ...doc, name }) ?? await addLibraryMotion(lib, prefix, { ...doc, name }, true, [], owner)
     from = { id, version: version!, template: doc.from?.template ?? null, values: doc.from?.values ?? null, ...(motion.kind === 'default' && { bodyDefault: true }) }
   }
   await createModelMotion(target, { motionId: from.id, name, version: from.version, picture: 'parts' }, options)

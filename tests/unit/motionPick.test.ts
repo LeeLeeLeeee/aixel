@@ -4,10 +4,11 @@ import { openAsset } from '../../src/core/asset'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { type Library } from '../../src/core/library'
-import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc, readLibraryVersion, startMotion } from '../../src/core/mannequinLibrary'
+import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc, readLibraryVersion, setMotionViewpoints, startMotion } from '../../src/core/mannequinLibrary'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter, PARTS } from '../../src/core/stages/character'
+import { modelUpdate } from '../../src/core/stages/modelOffer'
 import { templateMade } from '../../src/core/stages/modelMotion'
 import { pickInfo, readPick, replanPick, resumePick } from '../../src/core/stages/motionPick'
 import { discardMotionDraft, findMotions, readMotion, settingsPath } from '../../src/core/stages/motions'
@@ -39,9 +40,9 @@ it('몸 틀마다 같은 이름의 확정 동작을 따로 센다', async () => 
   const { lib } = await copyMotionNames()
   const human = defaultMotions('humanoid').find(({ id }) => id === 'humanoid-walk')!.doc
   const animal = defaultMotions('quadruped').find(({ id }) => id === 'quadruped-walk')!.doc
-  const saved = await addLibraryMotion(lib, 'humanoid-walk', { ...human, name: '걷기' }, true)
-  const other = await addLibraryMotion(lib, 'quadruped-walk', { ...animal, name: '걷기' }, true)
-  const repeat = await addLibraryMotion(lib, 'quadruped-walk', { ...animal, name: '걷기' }, true)
+  const saved = await addLibraryMotion(lib, 'humanoid-walk', { ...human, name: '걷기' }, true, [])
+  const other = await addLibraryMotion(lib, 'quadruped-walk', { ...animal, name: '걷기' }, true, [])
+  const repeat = await addLibraryMotion(lib, 'quadruped-walk', { ...animal, name: '걷기' }, true, [])
 
   expect((await openLibraryDoc(lib, 'motion', saved.id)).document.name).toBe('걷기')
   expect((await openLibraryDoc(lib, 'motion', other.id)).document.name).toBe('걷기')
@@ -93,7 +94,7 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
       ...original, cuts: [first, middle, strike, last], keys: { ...original.keys, [strike.id]: original.keys[middle.id] },
       hit: { cutId: strike.id, chain: 'arm_r' }
     }
-    const { id } = await addLibraryMotion(lib, 'humanoid-walk', doc, true)
+    const { id } = await addLibraryMotion(lib, 'humanoid-walk', doc, true, [])
     const job = await seedPartsPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
     const asset = await openAsset(lib, assetId)
     const stage = new StageStore<PixelDocument>(asset, job.stages[0].stageId)
@@ -127,6 +128,9 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
     expect(await readPick(target(), name)).toMatchObject({ name, stages: job.stages })
     const shortened = (await readMotion(stage)).model!
     expect(shortened.cutIds).toEqual(change.keep)
+    expect((await listMannequinLibrary(lib)).find(item => item.id === shortened.motionId)?.viewpoints).toEqual(['quarter'])
+    await setMotionViewpoints(lib, shortened.motionId, ['side'])
+    expect(await modelUpdate(asset, shortened)).toBeNull()
     const saved = await readLibraryVersion(lib, 'motion', shortened.motionId, shortened.version) as MotionDoc
     expect(saved.hit).toBeNull()
     expect(saved.keys).toEqual({ [middle.id]: doc.keys[middle.id], [last.id]: doc.keys[last.id] })
@@ -140,7 +144,7 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
     const [first, , last] = doc.cuts
     const { id } = await addLibraryMotion(lib, 'humanoid-walk', {
       ...doc, cuts: [first, last], keys: { [first.id]: doc.keys[first.id], [last.id]: doc.keys[last.id] }
-    }, true)
+    }, true, [])
     await seedPartsPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
     const [step] = (await readPick(target(), name))!.steps
     expect(step).toMatchObject({ state: 'stopped', planBlocked: true })
@@ -158,7 +162,7 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
     const doc: MotionDoc = { ...original, ground: 'none', keys: {
       [first.id]: rest, [middle.id]: { ...rest, pose: { 'root.z': 0.12 } }, [last.id]: rest
     } }
-    const { id } = await addLibraryMotion(lib, 'humanoid-walk', doc, true)
+    const { id } = await addLibraryMotion(lib, 'humanoid-walk', doc, true, [])
     const job = await seedPartsPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
     expect(job.stages.map(({ dir }) => dir)).toEqual([null])
     const asset = await openAsset(lib, assetId)
@@ -241,7 +245,7 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
 
   it('라이브러리 동작은 화면이 보인 판으로 짓는다(그 뒤 새 판이 확정돼도)', async () => {
     await prepareCharacter(true)
-    const { id } = await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '내 걷기' }, true)
+    const { id } = await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '내 걷기' }, true, [])
     const v2: MotionDoc = { ...walk, name: '내 걷기', cuts: walk.cuts.map((cut) => ({ ...cut, ms: cut.ms + 20 })) }
     const opened = await openLibraryDoc(lib, 'motion', id)
     const edited = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: opened.hash, reason: '느리게', document: v2 })
@@ -307,8 +311,9 @@ describe.skipIf(!pythonPath)('W75 몸에 맞는 기본 동작', () => {
     const slower = { ...document, cuts: document.cuts.map((cut) => ({ ...cut, ms: cut.ms + 20 })) }
     const edited = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash, reason: '느리게', document: slower })
     await actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash: edited.hash })
+    await setMotionViewpoints(lib, id, ['top-down'])
     const changed = (await pickInfo(asset))!
-    expect(changed.options).toMatchObject([{ id, name: roll.doc.name, version: 2, totalMs: 720 }])
+    expect(changed.options).toMatchObject([{ id, name: roll.doc.name, version: 2, totalMs: 720, viewpoints: ['top-down'] }])
   }, 600_000)
 
   it('옛 기어가기가 확정되어 있어도 번호가 붙은 새 기본 기어가기 카드는 숨긴다', async () => {
@@ -334,8 +339,8 @@ describe.skipIf(!pythonPath)('W75 몸에 맞는 기본 동작', () => {
     const current = await openAsset(lib, asset.meta.assetId)
     const crawl = bodyDefaultsFor((await pickInfo(current))!.fit!).find(({ doc }) => doc.name === '기어가기')!
     const old = bodyDefaultsFor(ref, { legacyCrawl: true }).find(({ id }) => id === crawl.id)!
-    const legacy = await addLibraryMotion(lib, old.id, old.doc, true)
-    const fresh = await addLibraryMotion(lib, crawl.id, crawl.doc, true)
+    const legacy = await addLibraryMotion(lib, old.id, old.doc, true, [])
+    const fresh = await addLibraryMotion(lib, crawl.id, crawl.doc, true, [])
     expect((await openLibraryDoc(lib, 'motion', fresh.id)).document.name).toBe('기어가기 2')
     const info = (await pickInfo(current))!
     expect(info.options.map(({ id }) => id)).toEqual([legacy.id])

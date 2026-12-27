@@ -1,5 +1,5 @@
 import type { PictureSetDirection, PictureSetPick } from './assetInputs'
-import type { MannequinFit, MannequinTemplateId } from './mannequin'
+import type { AssetViewpoint, MannequinFit, MannequinTemplateId } from './mannequin'
 import type { MotionDoc } from './mannequinMotion'
 import type { Direction, RigMotionPlan, RigPose, RigStageId } from './rig'
 import type { RunWorker } from './runs'
@@ -223,6 +223,7 @@ export interface ModelMotionConflict {
 /** A confirmed library motion the request screen offers (same template as the character's 모형). */
 export interface ModelMotionOption {
   id: string
+  viewpoints: AssetViewpoint[]
   name: string
   template: MannequinTemplateId
   version: number

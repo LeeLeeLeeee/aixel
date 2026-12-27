@@ -78,7 +78,7 @@ export async function modelOptions(asset: AssetHandle): Promise<{ options: Model
     const doc = await readLibraryVersion(asset.lib, 'motion', item.id, item.version!)
     if (doc.kind !== 'motion') return []
     const match = motionMatch(doc, fit)
-    const option: ModelMotionOption = { id: item.id, name: doc.name, template: doc.template, version: item.version!, cuts: doc.cuts.length,
+    const option: ModelMotionOption = { id: item.id, viewpoints: item.viewpoints, name: doc.name, template: doc.template, version: item.version!, cuts: doc.cuts.length,
       ...(match.problem ? { problem: match.problem } : {}),
       ...(!match.same && match.total ? { match: `맞음 ${match.matched}/${match.total} 부위` } : {}) }
     const score = match.problem ? -1 : match.same ? 2 : match.matched / Math.max(1, match.total)

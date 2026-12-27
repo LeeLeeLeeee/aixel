@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
-import { libraryVersions, readLibraryVersion } from '../../src/core/mannequinLibrary'
+import { libraryVersions, listMannequinLibrary, readLibraryVersion, setMotionViewpoints } from '../../src/core/mannequinLibrary'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
@@ -24,7 +24,7 @@ const reply = (top: number): string => JSON.stringify({
 
 async function character() {
   const lib = await tempLibrary()
-  const { asset } = await createCharacter(lib.root, { name: '기사', request: '검을 든 기사', gameId: null, partRig: 'biped', mannequin: true })
+  const { asset } = await createCharacter(lib.root, { name: '기사', request: '검을 든 기사', gameId: null, viewpoint: 'side', partRig: 'biped', mannequin: true })
   const image = blankImage(64, 64)
   for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, x === 26 ? DARK : RED)
   const touch = new StageStore<PixelDocument>(asset, PIXEL_CHARACTER_BASE[3])
@@ -44,6 +44,9 @@ describe('W55b AI 초안 저장', () => {
 
     const first = await saveMotionDraft(live, ask, reply(150), 'run-1')
     expect(first.record).toMatchObject({ runId: 'run-1', version: 1, name: '공격' })
+    const views = async () => (await listMannequinLibrary(lib)).find(item => item.id === first.record.libraryId)?.viewpoints
+    expect(await views()).toEqual(['side'])
+    await setMotionViewpoints(lib, first.record.libraryId, ['quarter', 'top-down'])
     const saved = await readLibraryVersion(lib, 'motion', first.record.libraryId, 1)
     expect(saved).toMatchObject({ name: '공격', hit: { cutId: 'c3', chain: 'arm_r' } })
 
@@ -52,6 +55,7 @@ describe('W55b AI 초안 저장', () => {
     expect(await readMotionDrafts(live)).toHaveLength(1)
 
     const again = await saveMotionDraft(live, { ...ask, libraryId: first.record.libraryId }, reply(170), 'run-3')
+    expect(await views()).toEqual(['quarter', 'top-down'])
     expect(again.record).toMatchObject({ libraryId: first.record.libraryId, version: 2, name: '공격' })
     expect(await libraryVersions(lib, 'motion', first.record.libraryId)).toEqual([1, 2])
     expect((await readLibraryVersion(lib, 'motion', first.record.libraryId, 2)).name).toBe('공격')

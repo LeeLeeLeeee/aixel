@@ -1,6 +1,6 @@
 import type { BodyPlanRef } from '../shared/bodyPlan'
 import { dialog, ipcMain } from 'electron'
-import { DIRECTION_AZIMUTH, ELEVATION_RANGE, MANNEQUIN_STAGE, type MannequinTemplateId } from '../shared/mannequin'
+import { DIRECTION_AZIMUTH, ELEVATION_RANGE, MANNEQUIN_STAGE, type AssetViewpoint, type MannequinTemplateId } from '../shared/mannequin'
 import {
   MANNEQUIN_LIBRARY_IPC, type BodyPlanAction, type BodyPlanSource, type MannequinDocAction, type MannequinDocKind, type PreviewModel, type SheetClash, type SheetRequest, type SheetSaved
 } from '../shared/mannequinLibrary'
@@ -9,7 +9,7 @@ import { previewFit, type MotionDoc } from '../shared/mannequinMotion'
 import { characterRows, rowCuts } from '../shared/motionSheetRows'
 import { openAsset } from '../core/asset'
 import { listAssetIds, openLibrary, type Library } from '../core/library'
-import { actLibraryDoc, copyMotion, listMannequinLibrary, openLibraryDoc, removeLibraryDoc, startBasicMotion, startMotion, startPoseSet } from '../core/mannequinLibrary'
+import { actLibraryDoc, copyMotion, listMannequinLibrary, openLibraryDoc, removeLibraryDoc, setMotionViewpoints, startBasicMotion, startMotion, startPoseSet } from '../core/mannequinLibrary'
 import { motionSheet, sheetClashes, writeMotionSheet } from '../core/mannequinSheet'
 import { actBodyPlan, listBodyPlans, openBodyPlan, readBodyPlanSketchSource, startBodyPlan } from '../core/bodyPlanLibrary'
 import { usePlanForCharacter } from '../core/bodyPlanCharacter'
@@ -102,7 +102,8 @@ async function reply<T>(operation: () => Promise<T>) {
 
 export function registerMannequinLibraryIpc(): void {
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.list, (_e, root: string, withRemoval?: boolean) => reply(async () => listMannequinLibrary(await openLibrary(root), withRemoval)))
-  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startMotion, (_e, root: string, defaultId: string | BodyPlanRef) => reply(async () => startMotion(await openLibrary(root), defaultId)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startMotion, (_e, root: string, defaultId: string | BodyPlanRef, viewpoint?: AssetViewpoint) => reply(async () => startMotion(await openLibrary(root), defaultId, viewpoint)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.setViewpoints, (_e, root: string, id: string, viewpoints: AssetViewpoint[]) => reply(async () => setMotionViewpoints(await openLibrary(root), id, viewpoints)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startPoseSet, (_e, root: string, plan: MannequinTemplateId | BodyPlanRef) => reply(async () => startPoseSet(await openLibrary(root), plan)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startBasic, (_e, root: string, plan: BodyPlanRef, id: string) => reply(async () => startBasicMotion(await openLibrary(root), plan, id)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.copyMotion, (_e, root: string, id: string, name?: string) => reply(async () => copyMotion(await openLibrary(root), id, name)))

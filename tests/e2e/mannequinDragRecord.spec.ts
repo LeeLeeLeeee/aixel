@@ -149,14 +149,14 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       keys: { c1: { pose: { 'root.y': 1.5, 'leg_l_lo.bend': 30 }, ease: 'linear' } },
       loop: false, rootYCells: true, travel: 0, hit: null
     }
-    const { id: motionId } = await addLibraryMotion(lib, 'pin', motion, false)
+    const { id: motionId } = await addLibraryMotion(lib, 'pin', motion, false, [])
     // The same key without rootYCells (root.y in 키 units), and a rootYCells key with no root height.
     const { id: plainId } = await addLibraryMotion(lib, 'pin-plain', {
       ...motion, name: '칸 없는 동작', rootYCells: undefined, keys: { c1: { pose: { 'root.y': 0.2, 'leg_l_lo.bend': 30 }, ease: 'linear' } }
-    }, false)
+    }, false, [])
     const { id: floorId } = await addLibraryMotion(lib, 'pin-floor', {
       ...motion, name: '바닥 동작', keys: { c1: { pose: { 'leg_l_lo.bend': 30 }, ease: 'linear' } }
-    }, false)
+    }, false, [])
 
     await writeTestSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })

@@ -113,7 +113,7 @@ test('W90 동작: 반복 계획이 멈춘 동작을 내 차례에서 열고 같�
       hit: { cutId: strike.id, chain: 'arm_r' },
       cuts: [first, middle, strike, last],
       keys: { [first.id]: walk.keys[first.id], [middle.id]: walk.keys[middle.id], [strike.id]: walk.keys[middle.id], [last.id]: walk.keys[first.id] }
-    }, true)
+    }, true, [])
 
     await open(async (page, app) => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
