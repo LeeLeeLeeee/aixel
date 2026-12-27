@@ -76,7 +76,7 @@ async function layersPath(stage: StageStore<PixelDocument>, picture: Rgba): Prom
   return null
 }
 
-async function cutLayersOf(asset: AssetHandle, stage: StageStore<PixelDocument>, picture: Rgba): Promise<KeptLayer[] | null> {
+export async function cutLayersOf(asset: AssetHandle, stage: StageStore<PixelDocument>, picture: Rgba): Promise<KeptLayer[] | null> {
   const path = await layersPath(stage, picture)
   if (!path) return null
   const { layers } = await readJson(path) as unknown as { layers: StoredLayer[] }

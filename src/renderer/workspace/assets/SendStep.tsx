@@ -16,6 +16,7 @@ import { TaskCompareBar, TaskPicture, taskCompareLine, useTaskCompare, useTaskDi
 import type { CharacterNavigation, WorkspaceCommand } from '../contract'
 import { SendPaletteIssues } from './CharacterPaletteFix'
 import { TrailSend } from './trail/TrailSend'
+import { WeaponFilling } from './WeaponFilling'
 import './sendStep.css'
 
 const messageOf = (reason: unknown): string => reason instanceof Error ? reason.message : String(reason)
@@ -239,6 +240,12 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
           setDelivered(false)
           select(null)
         })}
+        {preview?.weaponless && <WeaponFilling key={preview.expectedVersions.settingsHash} motions={preview.weaponless}
+          disabled={busy || !!ask} save={async changes => {
+            await window.aixelExport.saveWeaponFills({ root, assetId, gameId }, preview.expectedVersions.settingsHash, changes)
+            await reload()
+            onSaved()
+          }} />}
         {preview?.viewpointNote && <p className="hint">{preview.viewpointNote}</p>}
         {preview?.scaleNote && <p className="hint">{preview.scaleNote}</p>}
         {preview?.standNote && <p className="hint hint-warn">{preview.standNote}</p>}
