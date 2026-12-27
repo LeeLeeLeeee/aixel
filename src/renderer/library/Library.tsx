@@ -47,6 +47,13 @@ const ASSET_SORT_KEY = 'aixel:library-asset-sort'
 const SET_KIND = 'effect-set'
 const SET_LABEL = '스킬 그림 묶음'
 
+export interface LibraryList {
+  key: string
+  search: string
+  kind: string
+  picked: Map<string, number>
+}
+
 export interface TaskOrder {
   root: string
   ids: string[]
@@ -168,7 +175,7 @@ export function useStageViews(library: LibraryView | null, active: boolean, chan
 
 export type { LibTab } from './LibraryEditorFrame'
 
-export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, initialTileset, initialPlanned, onMaking, sketchId, sketchVisit, initialTab, showList, onSketch }: {
+export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved, onOpenDesign, onOpenDoc, onMotionBoard, bodies, onOpenBody, onBodiesChanged, onOpenPalette, onOpenCleanupPath, list, setList, taskOrder, setTaskOrder, initialDesign, initialBody, initialDoorWall, initialTileset, initialPlanned, onMaking, sketchId, sketchVisit, initialTab, showList, onSketch }: {
   stageViews: ReturnType<typeof useStageViews>
   onMotionBoard: () => void
   hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; /** W144: another tab, the new-asset form or a style was shown. */ onMoved: () => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
@@ -178,6 +185,8 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
   /** M26: opens 「라이브러리 › 팔레트 › 이름」. */
   onOpenPalette: (paletteId: string) => void
   onOpenCleanupPath: (request: PathOpenRequest) => void
+  list: LibraryList | null
+  setList: (list: LibraryList) => void
   taskOrder: TaskOrder | null
   setTaskOrder: (order: TaskOrder | null) => void
   initialDesign?: DesignSelection
@@ -221,8 +230,7 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
   /** The new-asset screen's 「시안 다시 보내기」 for a line whose design request did not go. */
   const [resend, setResend] = useState<((assetId: string) => Promise<DesignStart>) | null>(null)
   const [resending, setResending] = useState<string | null>(null)
-  const [search, setSearch] = useState('')
-  const [kind, setKind] = useState('all')
+  const [openPicked, setOpenPicked] = useState(false)
   const [sort, setSort] = useState(rememberedSort)
   /** What the new-asset screen is asked to show, e.g. the table for 「남은 줄 고치기」. */
   const [ask, setAsk] = useState<AskPick | null>(null)
@@ -272,6 +280,18 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
   const runNav = useContext(RunNavContext)
   const motionActions = runNav?.actions
   const { views, failed, exportStages, read } = stageViews
+  const key = JSON.stringify([library?.root, library?.libraryId])
+  const current = list?.key === key ? list : { key, search: '', kind: 'all', picked: new Map<string, number>() }
+  const { search, kind, picked } = current
+  const unsent = library && read ? unsentVersions(library, views, exportStages) : []
+  const available = new Map(unsent.map(item => [item.assetId, item.version]))
+  const selected = unsent.filter(({ assetId, version }) => picked.get(assetId) === version)
+  const toggleSend = (id: string, version: number): void => {
+    const next = new Map(picked)
+    if (next.get(id) === version) next.delete(id)
+    else next.set(id, version)
+    setList({ ...current, picked: next })
+  }
   const paletteSources = read && tab === 'palettes' ? library?.assets.filter((row) => {
     if (row.problem || row.method !== 'pixel') return false
     const stages = views.get(row.assetId) ?? []
@@ -351,7 +371,7 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
     setResend(null)
     setResending(null)
     setJustMade([])
-    setKind('all')
+    setOpenPicked(false)
     setSavedStyle(null)
     setStyleEditor(null)
   }, [root])
@@ -361,8 +381,7 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
     if (ids.length) {
       setJustMade((old) => [...ids, ...old.filter((id) => !ids.includes(id))])
       setResend(() => again)
-      setSearch('')
-      setKind('all')
+      setList({ ...current, search: '', kind: 'all' })
       // 리뷰 4: the new rows and the notice are on the 에셋 tab, whichever tab the screen was opened from.
       setTab('assets')
       void window.aixel.currentLibrary().then(onResult)
@@ -429,6 +448,10 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
             <p className="sub" title={library?.root}>{library ? `${library.root.split(/[\/\\]/).filter(Boolean).at(-1) ?? library.root} 폴더 · 에셋 ${rows.length}개` : ' '}</p>
           </div>
           {library ? <div className="page-head-actions">
+            {tab === 'assets' && selected.length > 0 && <>
+              <button type="button" className="btn" onClick={() => setList({ ...current, picked: new Map() })}>선택 해제</button>
+              <button type="button" className="btn-primary" onClick={() => { setOpenPicked(true); setTab('export') }}>선택한 {selected.length}개 보내기</button>
+            </>}
             <button type="button" className="btn" onClick={() => void open()} disabled={opening || screenBusy}>다른 라이브러리 열기</button>
             {tab !== 'assets' || rows.length > 0 ? <button type="button" className="btn-primary lib-new" onClick={newAsset}>새 에셋 만들기</button> : null}
           </div> : null}
@@ -440,12 +463,12 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
           <button type="button" className="btn-primary lib-new" onClick={() => void open()} disabled={opening}>라이브러리 열기</button>
         </div> : null}
         {library ? <LibraryTabs tab={tab} count={rows.length} panel="lib-tab-panel"
-          onTab={(id) => { if (id !== tab) setSketchBackTab(null); setTab(id) }} /> : null}
+          onTab={(id) => { if (id !== tab) setSketchBackTab(null); setOpenPicked(false); setTab(id) }} /> : null}
         {library ? <div hidden={tab === 'assets'} id={tab === 'assets' ? undefined : 'lib-tab-panel'} role="tabpanel" aria-labelledby={`lib-tab-${tab}`} className={tab === 'ai-record' ? 'lib-tab-panel ai-record-tab' : 'lib-tab-panel'}>
-          {tab === 'export' ? <ExportCard key={JSON.stringify([library.root, library.libraryId])} library={library} views={views} exportStages={exportStages}
+          {tab === 'export' ? <ExportCard key={key} library={library} unsent={unsent} selected={selected} openPicked={openPicked}
+            onCancel={() => setTab('assets')}
             read={read} onSets={() => {
-              setSearch('')
-              setKind(SET_KIND)
+              setList({ ...current, search: '', kind: SET_KIND })
               setFilter('all')
               setTab('assets')
             }} onSent={() => window.aixel.currentLibrary().then(onResult)} /> : null}
@@ -475,7 +498,7 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
                 ))}
               </div>
               <div className="lib-list-options">
-                <select className="input" aria-label="에셋 종류" value={pickedKind} onChange={(e) => setKind(e.target.value)}>
+                <select className="input" aria-label="에셋 종류" value={pickedKind} onChange={(e) => setList({ ...current, kind: e.target.value })}>
                   <option value="all">모든 종류</option>
                   {[...kinds].sort(([, a], [, b]) => a.localeCompare(b, 'ko')).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 </select>
@@ -488,15 +511,15 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
                 }}>
                   {ASSET_SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 </select>
-                <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setSearch(e.target.value)} />
+                <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setList({ ...current, search: e.target.value })} />
               </div>
             </div> : null}
             {notice ? <MadeNoticeBar notice={notice} root={library.root} now={now} limit={queue?.limit} onOpenDesign={onOpenDesign ?? onOpen} resending={resending} canResend={resend !== null}
               onResend={(o) => void resendDesign(o)} onFixLeft={() => { askFor(fixLeftPick(notice)); dispatch({ type: 'fixLeft' }) }} onClose={() => dispatch({ type: 'closeNotice' })} /> : null}
             {rows.length === 0 ? <EmptyLibraryNote root={library.root} onNew={newAsset} /> : null}
             {rows.length > 0 && sort === 'todo' && !order && <p className="hint" role="status">할 일 읽는 중</p>}
-            {rows.length > 0 && (sort !== 'todo' || order) && shown.length === 0 ? <div className="note lib-empty"><p>맞는 에셋 없음</p><button type="button" className="btn" onClick={() => { setSearch(''); setKind('all'); setFilter('all') }}>모든 에셋 보기</button></div> : null}
-            {shown.length > 0 && (sort !== 'todo' || order) ? <AssetTable rows={shown} onOpen={onOpen} onColorVariant={setVariantAsset} justMade={justMade} remake={remake} onRemake={(assetId) => void remakeAsset(library.root, assetId)} /> : null}
+            {rows.length > 0 && (sort !== 'todo' || order) && shown.length === 0 ? <div className="note lib-empty"><p>맞는 에셋 없음</p><button type="button" className="btn" onClick={() => { setList({ ...current, search: '', kind: 'all' }); setFilter('all') }}>모든 에셋 보기</button></div> : null}
+            {shown.length > 0 && (sort !== 'todo' || order) ? <AssetTable rows={shown} available={available} picked={picked} toggleSend={toggleSend} onOpen={onOpen} onColorVariant={setVariantAsset} justMade={justMade} remake={remake} onRemake={(assetId) => void remakeAsset(library.root, assetId)} /> : null}
           </div>
         ) : null}
       </main>
@@ -710,7 +733,10 @@ function designSummary(stage: StageView | undefined, failedAt: string | undefine
   return newest ? { label: '시안 선택 전', at: newest.createdAt } : null
 }
 
-function AssetTable({ rows, onOpen, justMade, remake, onRemake, onColorVariant }: {
+function AssetTable({ rows, available, picked, toggleSend, onOpen, justMade, remake, onRemake, onColorVariant }: {
+  available: Map<string, number>
+  picked: Map<string, number>
+  toggleSend: (assetId: string, version: number) => void
   rows: ListRow[]; onOpen: (t: OpenTarget) => void; justMade: readonly string[]
   remake: RemakeState | null; onRemake: (assetId: string) => void; onColorVariant: (assetId: string) => void
 }): React.JSX.Element {
@@ -749,6 +775,7 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake, onColorVariant }
             </tr>
           )
           const { row, actions, design, designUnread } = entry
+          const version = available.get(row.assetId)
           const target: OpenTarget = { assetId: row.assetId, stageId: status?.openStageId ?? null }
           return (
             <tr key={id} className="asset-row" onDoubleClick={() => row.problem === null && onOpen(target)}>
@@ -815,6 +842,10 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake, onColorVariant }
                 {row.problem ? <div className="dim">{row.problem}</div> : null}
               </td>
               <td>
+                {version !== undefined && <label className="lib-pick" onDoubleClick={event => event.stopPropagation()}>
+                  <input type="checkbox" aria-label={`${row.name} ${version}판 보내기`} checked={picked.get(row.assetId) === version}
+                    onChange={() => toggleSend(row.assetId, version)} />{version}판 선택
+                </label>}
                 <div title={row.exportText}>{row.exportText === '아직 안 보냄' ? '안 보냄'
                   : row.exportVersion != null && row.exportText === sendCount(row.exportVersion) ? `보냄 ${row.exportVersion}판` : row.exportText}</div>
                 {!row.migrationState && row.exportDate ? <div className="dim">{sentWhen(row.exportDate)}</div> : null}
@@ -849,23 +880,31 @@ function sentWhen(iso: string): string {
 
 // ── 내보내기 ─────────────────────────────────────────────
 
-function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
-  library: LibraryView; views: Map<string, StageView[]>; exportStages: Map<string, string>; read: boolean
+type SendItems = ReturnType<typeof unsentVersions>
+
+function ExportCard({ library, unsent, selected, openPicked, onCancel, read, onSent, onSets }: {
+  library: LibraryView; unsent: SendItems; selected: SendItems; openPicked: boolean; onCancel: () => void; read: boolean
   onSent: () => Promise<void>; onSets: () => void
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
-  const [confirming, setConfirming] = useState<{ key: string; plans: Map<string, ExportPreviewResult> } | null>(null)
-  const [checking, setChecking] = useState(false)
+  const [request, setRequest] = useState<SendItems | null>(openPicked ? selected : null)
+  const [plans, setPlans] = useState<Map<string, ExportPreviewResult> | null>(null)
+  const checking = !!request && !plans
+  const inspect = (items: SendItems | null): void => {
+    setPlans(null)
+    setRequest(items)
+    setSaid(null)
+  }
   const runNav = useContext(RunNavContext)
   const [said, setSaid] = useState<{ text: string; failed: boolean; done: number; backgrounds: number } | null>(null)
   const ready = read && !busy
   // W65 리뷰 4: an asset sent on its own stays in the sent list, even once a tileset or set holds it.
   const sent = ready ? library.assets.filter((row) => row.exportVersion != null) : []
-  const unsent = ready ? unsentVersions(library, views, exportStages) : []
-  const sendKey = JSON.stringify(unsent.map(({ assetId, version }) => [assetId, version]))
-  const confirm = ready && unsent.length > 0 && confirming?.key === sendKey ? confirming : null
-  const olderMotions = confirm ? unsent.flatMap((item) => {
-    const plan = confirm.plans.get(item.assetId)
+  const items = request ?? []
+  const confirm = ready && plans && items.length > 0 && items.every(item =>
+    unsent.some(current => current.assetId === item.assetId && current.version === item.version))
+  const olderMotions = confirm ? items.flatMap((item) => {
+    const plan = plans.get(item.assetId)
     if (!plan?.ok || plan.preview.baseVersion !== item.version) return []
     const motions = plan.preview.rows.filter(({ kind, olderSource, exclusion }) => kind === 'motion' && olderSource && !exclusion)
     return motions.length ? [{ ...item, motions }] : []
@@ -875,32 +914,27 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
   const sentSets = sets.filter((set) => set.sent)
   const unsentSets = sets.filter((set) => !set.sent || set.sent.current === false)
 
-  const inspect = async (): Promise<void> => {
-    setChecking(true)
-    setSaid(null)
-    try {
-      const plans = await Promise.all(unsent.filter(({ kind }) => kind === 'character').map(async ({ assetId }) => {
-        const plan = await window.aixelExport.inspectCharacterSend({ root: library.root, assetId })
-          .catch((error: unknown) => ({ ok: false as const, error: error instanceof Error ? error.message : String(error) }))
-        return [assetId, plan] as const
-      }))
-      setConfirming({ key: sendKey, plans: new Map(plans) })
-    } finally {
-      setChecking(false)
-    }
-  }
+  useEffect(() => {
+    if (!request) return
+    let live = true
+    void Promise.all(request.filter(({ kind }) => kind === 'character').map(async ({ assetId }) => {
+      const plan = await window.aixelExport.inspectCharacterSend({ root: library.root, assetId })
+        .catch((error: unknown) => ({ ok: false as const, error: error instanceof Error ? error.message : String(error) }))
+      return [assetId, plan] as const
+    })).then(results => { if (live) setPlans(new Map(results)) })
+    return () => { live = false }
+  }, [request, library.root])
 
   const sendAll = async (): Promise<void> => {
-    if (!confirm) return
+    if (!confirm || !plans) return
     setBusy(true)
-    setConfirming(null)
-    setSaid(null)
+    inspect(null)
     const failed: string[] = []
     const older: string[] = []
     let backgrounds = 0
     try {
-      for (const item of unsent) {
-        const plan = confirm.plans.get(item.assetId)
+      for (const item of items) {
+        const plan = plans.get(item.assetId)
         if (plan && !plan.ok) {
           failed.push(`${item.name}: ${plan.error}`)
           continue
@@ -914,7 +948,7 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
         else if (item.kind === 'background') backgrounds++
         else if (r.olderSourceMotions?.length) older.push(`${item.name} (${r.olderSourceMotions.join(', ')})`)
       }
-      const done = unsent.length - failed.length
+      const done = items.length - failed.length
       // 리뷰 10: a send that partly failed never reads as all sent.
       const guide = sentSuccess(backgrounds, done - backgrounds)
       const status = !failed.length ? guide
@@ -960,25 +994,30 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
           {ready && sent.length + unsent.length + sets.length === 0 ? <li className="dim">보낸 에셋 없음</li> : null}
         </ul>
       </details>
-      {unsent.map(({ assetId, name, roomWarning }) => roomWarning
+      {(confirm ? items : unsent).map(({ assetId, name, roomWarning }) => roomWarning
         ? <p key={assetId} className="hint hint-warn">「{name}」 {roomWarning}</p> : null)}
       {confirm ? <>
-        <p className="hint" role="status">확정 판 {unsent.length}개를 게임에 보냅니다. {unsent.map(({ name }) => name).join(', ')}</p>
+        <p className="hint" role="status">확정 판 {items.length}개를 게임에 보냅니다.</p>
+        <ul className="lib-send-items">{items.map(({ assetId, name, preview, version }) => <li key={assetId}>
+          {preview && <img src={preview} alt="" />}<span>{name} · {version}판</span>
+        </li>)}</ul>
         {olderMotions.length ? <div role="group" aria-label="옛 기준 동작과 함께 보내기">
           <p className="hint hint-warn">옛 기준 동작과 함께 보냅니다.</p>
           <ul>{olderMotions.map(({ assetId, name, motions }) => <li key={assetId}>
             {name} · {motions.map(({ label }) => label).join(', ')}{' '}
             {runNav && <button type="button" className="btn" onClick={() => {
-              setConfirming(null)
+              inspect(null)
               runNav.open({ target: { root: library.root, assetId, stageId: motions[0].stageId } })
             }}>동작 먼저 고치기</button>}
           </li>)}</ul>
         </div> : null}
-        <button type="button" className="btn-primary" onClick={() => void sendAll()}>{olderMotions.length ? '그대로 보내기' : `${unsent.length}개 보내기 확인`}</button>
-        <button type="button" className="btn" onClick={() => setConfirming(null)}>취소</button>
-      </> : <button type="button" className="btn" disabled={!ready || checking || unsent.length === 0} onClick={() => void inspect()}>
+        <button type="button" className="btn-primary" onClick={() => void sendAll()}>{olderMotions.length ? '그대로 보내기' : `${items.length}개 보내기 확인`}</button>
+        <button type="button" className="btn" onClick={() => { inspect(null); if (openPicked) onCancel() }}>취소</button>
+      </> : <>
+      {ready && !checking && selected.length > 0 && <button type="button" className="btn-primary" onClick={() => inspect(selected)}>선택한 {selected.length}개 보내기</button>}
+      <button type="button" className={selected.length ? 'btn' : 'btn-primary'} disabled={!ready || checking || unsent.length === 0} onClick={() => inspect(unsent)}>
         {busy ? '보내는 중…' : !read || checking ? '안 보낸 판 읽는 중…' : unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
-      </button>}
+      </button></>}
       <p className={said?.failed ? 'hint hint-warn' : 'hint'}>
         {ready ? said?.text ?? (unsent.length ? '확정한 기준 그림·방향 그림·동작을 에셋별로 보냄 · 타일셋에 재질, 스킬 그림 묶음에 이펙트 포함'
           : sent.length + sentSets.length === 0 ? '에셋 확정 필요' : '확정 판 모두 보냄') : null}

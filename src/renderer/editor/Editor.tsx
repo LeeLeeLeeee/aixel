@@ -78,7 +78,7 @@ import { PoseParts } from '../stage/tasks/PoseParts'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../workspace/WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../workspace/WorkspaceTools'
 import { IconButton, type IconName } from '../common/IconButton'
-import { GROUP_ROW, PixelTimeline } from '../workspace/timeline/PixelTimeline'
+import { GROUP_ROW, motionVersion, MotionVersionTimeline, PixelTimeline, type MotionVersion } from '../workspace/timeline/PixelTimeline'
 import { STRIDE_ROOM, StrideGround } from '../workspace/stride/StrideGround'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask, WorkspaceView } from '../workspace/contract'
 import { assetViewOf, placeOf, rememberAssetView, rememberPlace } from '../workspace/place'
@@ -367,14 +367,24 @@ export function Editor({
   const [previewChoice, setPreviewChoice] = useState<'game' | 'design' | 'base' | 'rig' | 'none'>(
     character?.poseView && character.map ? 'none' : character?.poseView ? 'rig' : 'game')
   const [canvasTarget, setCanvasTarget] = useState<string | null>(null)
-  const [canvasVersion, setCanvasVersion] = useState<number | null>(null)
+  const versionRequest = useRef(0)
+  const [archive, setArchive] = useState<number | MotionVersion | null>(null)
+  const saved = archive && typeof archive !== 'number' ? archive : null
+  const canvasVersion = typeof archive === 'number' ? archive : saved?.source.version ?? null
+  const selectSavedCut = (index: number): void => {
+    if (!saved) return
+    stopPlayback()
+    setArchive({ ...saved, selected: index, ms: saved.spans[index].startMs })
+  }
   const [reviewMarks, setReviewMarks] = useState(true)
   const base = sources?.baseVersions.at(-1)
   const versions = view?.motionVersions ?? sources?.versions ?? []
   const oldVersion = versions.find(({ version }) => version === canvasVersion)
-  const oldPicture = oldVersion?.preview
+  const savedFrame = (wsPlaying && saved?.preview.frames.find(frame => frame.id === wsPlayFrame)) || saved?.preview.frames[saved.selected]
+  const oldPicture = savedFrame?.picture ?? oldVersion?.preview
   const [restoringVersion, setRestoringVersion] = useState(false)
-  const oldPictureSize = usePictureSize(oldPicture)
+  const stillSize = usePictureSize(saved ? undefined : oldPicture)
+  const oldPictureSize = saved?.preview ?? stillSize
   const showDesignReference = !mapped || previewChoice === 'design'
   const [wsCompareTarget, setWsCompareTarget] = useState<string | null>(null)
   const [wsPoseReadOnly, setWsPoseReadOnly] = useState(false)
@@ -802,7 +812,7 @@ export function Editor({
     })
   }
   const rigLayers = rig?.stage === 'parts' || rig?.stage === 'motion'
-  const multipleCuts = !!view && view.frames.length > 1
+  const multipleCuts = (saved?.columns.length ?? view?.frames.length ?? 0) > 1
   const partToolWhy = rig?.parts.length === 0 ? '부위 단계 먼저' : null
   // A ticked cut that was deleted (or undone away) is no longer ticked.
   useEffect(() => {
@@ -1483,6 +1493,7 @@ export function Editor({
           return setNote({ text: '영역 끌기 취소함', refused: false })
         case 'deselect': return deselect()
         case 'stepCut': {
+          if (saved) return selectSavedCut((saved.selected + action.step + saved.columns.length) % saved.columns.length)
           if (!view) return
           const at = cutIndexOf(view)
           const next = view.frames[(at + action.step + view.frames.length) % view.frames.length]
@@ -2364,9 +2375,13 @@ export function Editor({
     setCanvasTarget(id)
     if (previewComparison || pictureTarget) selectComparison(id)
   }
+  const clearVersion = (): void => {
+    versionRequest.current++
+    setArchive(null)
+  }
   const setCanvasMode = (mode: CompareMode | null): void => {
     if (mode === null || !selectedTarget) return selectComparison(null)
-    setCanvasVersion(null)
+    clearVersion()
     selectComparison(selectedTarget)
     setCompareMode(mode)
   }
@@ -2388,9 +2403,21 @@ export function Editor({
     ...strideShow,
     ...(character?.sequence ? [character.sequence] : [])
   ]
-  const viewVersion = (version: number | null): void => {
+  const viewVersion = async (version: number | null): Promise<void> => {
+    const request = ++versionRequest.current
+    const row = view.motionVersions?.find(item => item.version === version)
+    if (!row) {
+      selectComparison(null)
+      setArchive(version)
+      return
+    }
+    const source = { target, version: row.version, hash: row.documentHash }
+    const ms = wsPlaying ? playClock.current : saved?.ms ?? playClock.current
+    const result = await window.aixelExport.previewMotionGif(source)
+    if (!mounted.current || request !== versionRequest.current) return
+    if (!result.ok) return setNote({ text: result.error, refused: true })
     selectComparison(null)
-    setCanvasVersion(version)
+    setArchive(motionVersion(source, result.preview, ms))
   }
   const restoreVersion = view.versionRestore
   const restoreOldVersion = (): void => {
@@ -2399,7 +2426,7 @@ export function Editor({
     setRestoringVersion(true)
     send(async () => {
       const result = await window.aixelEditor.editorRestoreVersion(target, oldVersion.version, restoreVersion.draftHash)
-      if (mounted.current && result.ok) setCanvasVersion(null)
+      if (mounted.current && result.ok) clearVersion()
       return result
     }, () => { if (mounted.current) setRestoringVersion(false) }, 'history')
   }
@@ -2829,7 +2856,8 @@ export function Editor({
         </>
       })()}
       canvas={<div className="ed-canvas-area ws-canvas-area" ref={stageRef}>
-        {oldPicture ? <img className="ed-ws-archived px" src={oldPicture} alt={`${canvasVersion}판`} />
+        {oldPicture ? <img className="ed-ws-archived px" src={oldPicture} alt={`${canvasVersion}판`}
+          style={saved ? { position: 'absolute', inset: 0, width: saved.preview.width * zoom, height: saved.preview.height * zoom } : undefined} />
           : previewComparison && comparison.images ? <EditorComparison view={view} {...comparison.images} target={previewComparison} mode={compareMode} opacity={compareOpacity} />
           : zoom > 0 ? canvasOf() : null}
         {strideOn && stride && zoom > 0 ? <StrideGround work={stride} anchor={pictureCorner} clock={playClock} playing={wsPlaying}
@@ -2837,7 +2865,8 @@ export function Editor({
         {!mapped && wsPreview ? <FloatingPreview view={view} cells={composite} /> : null}
         {/* The ground's handles need the room of the small preview. */}
         {mapped && previewChoice === 'game' && !strideOn && !coversPreview ? (oldPicture
-          ? oldPictureSize && <PictureAtGameSize src={oldPicture} {...oldPictureSize} />
+          ? oldPictureSize && <PictureAtGameSize src={oldPicture} width={oldPictureSize.width} height={oldPictureSize.height}
+            playing={wsPlaying} onPlay={saved && multipleCuts ? () => setWsPlaying(!wsPlaying) : undefined} />
           : <GamePreview view={view} cells={played?.cells ?? composite}
             playing={wsPlaying} onPlay={view.frames.length > 1 && !comparing ? () => setWsPlaying(!wsPlaying) : undefined} />) : null}
         {mapped && !coversPreview && (previewChoice === 'base' || previewChoice === 'rig' || previewChoice === 'design' && (previewComparison || oldPicture)) ? <aside className="ed-ws-preview ed-ws-preview-picture"
@@ -2876,7 +2905,9 @@ export function Editor({
       </div>}
       right={partList ? 'wide' : undefined}
       palette={partList ? partRows : fxPanel || partStage || poseView === 'joints' || (layerWork && tool === 'layer') ? null : layerWork ? <div className="ed-layer-palette">{palettePanel}</div> : palettePanel}
-      timeline={rail ? rail
+      timeline={saved ? <MotionVersionTimeline key={canvasVersion} version={saved} onSelect={selectSavedCut}
+        playing={wsPlaying} onPlaying={setWsPlaying} onPlayFrame={setWsPlayFrame} clock={playClock} />
+        : rail ? rail
         : character?.timeline !== undefined ? character.timeline : (poseView || partList ? null
         // A still picture with one shown layer has nothing for the timeline; a hidden one keeps its row to show it again.
         : !layerPaint && !view.timeline && view.layers.length < 2 && view.layers.every((l) => l.visible && !l.locked) ? null
@@ -2940,7 +2971,7 @@ export function Editor({
         : character?.note ? <span title={character.note}>{character.note}</span> : fence.kind ? '울타리 ' + GUIDE_SHAPES[fence.kind] + ' · 끌어서 그리고 손잡이로 조절' : hint}
       // W81 F2b: the part line (지금 부위 …) is said here, not over the picture.
       info={[partRange?.line && !played ? onPicture ? partRange.line.split(' · ')[0] : partRange.line : null, `${view.width} × ${view.height}`, `${zoom}배`, wsCell ? `픽셀 ${wsCell.x}, ${wsCell.y}` : null,
-        view.timeline && frame ? `컷 ${cutAt + 1} · ${frame.durationMs}ms` : null].filter(Boolean).join(' · ')}
+        savedFrame ? `컷 ${savedFrame.number} · ${savedFrame.ms}ms` : view.timeline && frame ? `컷 ${cutAt + 1} · ${frame.durationMs}ms` : null].filter(Boolean).join(' · ')}
     >
       {layerExitDialog}
       {partPopup === 'range' && partStage ? <div className="ws-dialog ed-part-popup" role="dialog" aria-label="부위 범위">

@@ -368,7 +368,7 @@ option {
 .lib-main[hidden] { display: none; }
 .page-head-actions { display: flex; gap: 8px; align-items: center; }
 /* W66 (U6b): the list's one main button sits beside 「다른 라이브러리 열기」 at the height of a button. */
-.page-head-actions .lib-new { width: auto; padding: 0 18px; }
+.page-head-actions .btn-primary { width: auto; padding: 0 18px; white-space: nowrap; }
 /* W66 (U6b): what 「N개 만들기」 did, above the list. */
 .lib-notice { margin-bottom: 12px; padding: 12px 14px; border-radius: 10px; background: #171717; }
 .lib-notice-head { display: flex; align-items: flex-start; gap: 12px; }
@@ -628,6 +628,11 @@ input.step-chips-type {
 .batch-results { margin: 0; padding-left: 0; list-style: none; font-size: 12px; display: grid; gap: 4px; }
 
 /* 내보내기 (M3) */
+.lib-pick { display: flex; align-items: center; gap: 6px; min-height: 36px; width: fit-content; cursor: pointer; }
+.lib-pick input { width: 18px; height: 18px; margin: 0; }
+.lib-send-items { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; }
+.lib-send-items li { display: flex; align-items: center; gap: 8px; max-width: 100%; overflow-wrap: anywhere; }
+.lib-send-items img { width: 72px; height: 48px; object-fit: contain; background: #171717; image-rendering: pixelated; }
 .export-card {
   margin-top: 16px;
 }

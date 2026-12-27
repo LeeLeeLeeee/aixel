@@ -10,6 +10,12 @@ import { compositePaint } from '../../src/core/methods/paint/composite'
 import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { BACKGROUND_PAINT_STAGE, type PaintDocument } from '../../src/shared/paint'
+import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
+import { sendToGame } from '../../src/core/sendToGame'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { prepareTaskFixture } from './taskFixture'
+import { launchTaskApp, openPage } from './w74Tasks'
+import { backToLibrary, button } from './w74LnFixture'
 import { openNewAsset, openStart } from './newAsset'
 
 function skyline(width: number, height: number): Buffer {
@@ -326,5 +332,66 @@ console.log(JSON.stringify({ type: 'turn.completed' }))
     }
   } finally {
     await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('보관함에서 고른 배경만 보내고 같은 검색과 종류로 돌아온다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('그림 골라 보내기')
+  const { library } = fixture
+  try {
+    const make = async (name: string, color: number) => {
+      const { asset } = await createKindAsset({ root: library.root, name, request: '', gameId: null, method: 'paint', startingPng: skyline(640, 360),
+        settings: { kind: 'background', background: { size: { width: 640, height: 360 }, pixel: true } } })
+      const paint = new StageStore<PaintDocument>(asset, BACKGROUND_PAINT_STAGE)
+      await paint.commitVersion('human')
+      await sendToGame(library, asset.meta.assetId, 1)
+      const image = decodePng(skyline(640, 360))
+      for (let i = 0; i < image.data.length; i += 4) image.data[i] = color
+      const doc = await paintDocumentFromPng(encodePng(image), asset.blobs)
+      await paint.replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, await paint.readDraft())
+      await paint.commitVersion('human')
+      return asset.meta.assetId
+    }
+    const ids = [await make('새벽 강가', 72), await make('저녁 강가', 180), await make('구름 너머', 105)]
+    const app = await launchTaskApp(fixture.userData, library.root)
+    try {
+      const page = await openPage(app, 1280, 800)
+      const search = page.getByPlaceholder('이름으로 찾기')
+      const kind = page.getByRole('combobox', { name: '에셋 종류' })
+      await kind.selectOption('background')
+      await search.fill('강가')
+      await expect(page.locator('tr.asset-row')).toHaveCount(2)
+      const check = (name: string) => page.getByRole('checkbox', { name: name + ' 2판 보내기' })
+      await check('새벽 강가').check()
+      await button(page, '새벽 강가').click()
+      await backToLibrary(page)
+      await expect(search).toHaveValue('강가')
+      await expect(kind).toHaveValue('background')
+      await expect(check('새벽 강가')).toBeChecked()
+      await check('저녁 강가').check()
+      const send = button(page, '선택한 2개 보내기')
+      await send.click()
+      const list = page.locator('.lib-send-items')
+      await expect(list.locator('img')).toHaveCount(2)
+      await expect(list).toContainText('새벽 강가 · 2판')
+      await expect(list).not.toContainText('구름 너머')
+      await button(page, '취소').click()
+      await expect(search).toHaveValue('강가')
+      await send.click()
+      await button(page, '2개 보내기 확인').click()
+      await expect(button(page, '안 보낸 판 1개 보내기')).toBeEnabled({ timeout: 20000 })
+      const versions = () => Promise.all(ids.map(async id => (await readPublishedBundle(await openAsset(library, id)))?.exportJson.exportVersion))
+      expect(await versions()).toEqual([2, 2, 1])
+      await button(page, '안 보낸 판 1개 보내기').click()
+      await expect(list).toContainText('구름 너머 · 2판')
+      await button(page, '1개 보내기 확인').click()
+      await expect(button(page, '안 보낸 판 없음')).toBeDisabled({ timeout: 20000 })
+      expect(await versions()).toEqual([2, 2, 2])
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
   }
 })
