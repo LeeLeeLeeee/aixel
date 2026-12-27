@@ -57,6 +57,7 @@ function modelBodies(items: BodyPlanItem[]): ModelBody[] {
 export function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; name?: string; onCopy?: (id: string) => void; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
   const [adding, setAdding] = useState(false)
   const [bodies, setBodies] = useState<ModelBody[] | null>(null)
+  const [items, setItems] = useState<BodyPlanItem[]>([])
   const [chosen, setChosen] = useState('')
   const [readWhy, setReadWhy] = useState<string | null>(null)
   useEffect(() => {
@@ -67,13 +68,19 @@ export function AddMannequin(p: { root: string; assetId: string; needsBody: bool
       if (!r.ok) return setReadWhy(`몸 틀을 읽지 못했습니다: ${r.error}`)
       const list = modelBodies(r.value.items)
       setBodies(list)
+      setItems(r.value.items)
       setChosen((now) => now || (list.find(({ plan }) => plan.id === 'humanoid') ?? list[0])?.value || '')
     })
     return () => { active = false }
   }, [p.root, p.needsBody])
-  const copy = async (item: ModelBody): Promise<void> => {
+  const copy = async ({ plan }: ModelBody): Promise<void> => {
+    const label = `${p.name} 몸`
+    // A copy left without 확정 is opened again: the library has no way to remove one.
+    const left = items.find((item) => !item.builtIn && item.version === null && !item.problem && item.label === label &&
+      item.from?.id === plan.id && item.from.version === plan.version)
+    if (left) return p.onCopy?.(left.id)
     setAdding(true)
-    const r = await window.aixelMannequinLibrary.startBody(p.root, { plan: item.plan }, `${p.name} 몸`)
+    const r = await window.aixelMannequinLibrary.startBody(p.root, { plan }, label)
     setAdding(false)
     if (!r.ok) return p.setMessage(r.error)
     p.onCopy?.(r.value)

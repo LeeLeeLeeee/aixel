@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { actBodyPlan, loadLibraryBodyPlans, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
+import { planIds } from '../../src/core/bodyPlanStore'
 import { guideImage, drawPoseFit } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
@@ -35,6 +36,14 @@ for (const body of ['humanoid', 'quadruped', 'custom', 'crawler', 'copy']) {
         await page.getByLabel('모형 몸 틀').selectOption(id + '@' + latestBodyPlan(id)!.version)
         if (body === 'copy') {
           await button(page, '이 캐릭터용으로 복사해 고치기').click()
+          await expect(button(page, '확정하고 이 캐릭터에 붙이기')).toBeVisible()
+          // Going back without 확정 leaves one copy, and the same button opens it again.
+          await page.locator('header button').first().click()
+          await page.locator('[data-tab=blocks]').click()
+          await page.getByLabel('모형 몸 틀').selectOption(id + '@' + latestBodyPlan(id)!.version)
+          await button(page, '이 캐릭터용으로 복사해 고치기').click()
+          await expect(button(page, '확정하고 이 캐릭터에 붙이기')).toBeVisible()
+          expect(await planIds(lib)).toHaveLength(1)
           await button(page, '확정하고 이 캐릭터에 붙이기').click()
         } else {
           await button(page, '모형 단계 더하기').click()
