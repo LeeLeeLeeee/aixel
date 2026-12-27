@@ -9,7 +9,7 @@ import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
 import type { BoardRow } from './motionBoard.worker'
 import { playMotion } from './motionPlayback'
 import { useMotionSheet } from './useMotionSheet'
-import './motionBoard.css'
+import { viewWords } from './ViewFilter'
 
 /** The model the sheets are drawn on: a character's, or the plan's own body seen by one camera. */
 export type SheetModel = { session: PoseSession; character?: PreviewModel } | { camera: CharacterCamera }
@@ -33,8 +33,9 @@ export function MotionStrip({ motion, id, model, plans }: {
 }
 
 /** One motion of a list: its strip, and once pressed its whole sheet with what can be done to it. */
-export function MotionCard({ id, name, words, open, picked, disabled, onPick, tools, actions, motion, model, docId, ...sheet }: {
+export function MotionCard({ id, name, words, viewpoints, open, picked, disabled, onPick, tools, actions, motion, model, docId, ...sheet }: {
   id: string; name: string; words: string; open: boolean; disabled?: boolean
+  viewpoints?: readonly CharacterCamera[]
   /** Its sheet shows beside the list instead of under the row. */
   picked?: boolean
   onPick: () => void; actions: React.ReactNode
@@ -49,6 +50,7 @@ export function MotionCard({ id, name, words, open, picked, disabled, onPick, to
     <button type="button" className="mb-pick" aria-expanded={picked === undefined ? open : undefined} aria-pressed={picked} aria-label={name} disabled={disabled} onClick={onPick}>
       <span className="mb-name">{name}</span>
       <small>{motion ? `${motion.cuts.length}컷 · ${motionLength(motion.cuts)}ms${words && ` · ${words}`}` : words}</small>
+      {viewpoints && <small className="mb-tag" data-none={!viewpoints.length || undefined}>{viewWords(viewpoints)}</small>}
       {motion && model && !open ? <MotionStrip motion={motion} id={docId} model={model} plans={sheet.plans} /> : null}
     </button>
     {tools}

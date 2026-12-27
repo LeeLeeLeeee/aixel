@@ -11,7 +11,9 @@ import {
 } from '../../../shared/motionTemplates'
 import { HELD_ARMS, HELD_ARM_WORDS, strikingHand, type HeldArm } from '../../../shared/heldArm'
 import { type MotionList, type PickInfo } from '../../../shared/motions'
-import { basicMotions } from '../../../shared/basicMotions'
+import type { AssetViewpoint } from '../../../shared/mannequin'
+import { viewWords } from '../../mannequin/ViewFilter'
+import { basicMotions, basicViewpoints } from '../../../shared/basicMotions'
 import { useLibraryMotions } from '../../mannequin/useLibraryMotions'
 import { MotionPick, type PickCard } from './MotionPick'
 import { hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, poseOrigin, type PoseAction, type PoseSession } from '../../../shared/motionPose'
@@ -26,6 +28,7 @@ import './motionSource.css'
 type Choice = { kind: 'template' | 'default' | 'library'; id: string }
 
 export interface SourceCard {
+  viewpoints: AssetViewpoint[]
   choice: Choice
   title: string
   kind: string
@@ -144,22 +147,22 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     return [
       ...templates.map((template, i): SourceCard => {
         const doc = templateDocs[i]
-        return { choice: { kind: 'template', id: template.id }, title: template.label, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template }
+        return { viewpoints: basicViewpoints({ id: `template:${template.id}`, doc, name: template.name }), choice: { kind: 'template', id: template.id }, title: template.label, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template }
       }),
       // 「서 있기」 has its own button here.
-      ...basicMotions(fit).filter(({ id, name }) => !id.startsWith('template:') && name !== '서 있기').map(({ id, doc }): SourceCard => ({
-        choice: { kind: 'default', id }, title: doc.name, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template: null
+      ...basicMotions(fit).filter(({ id, name }) => !id.startsWith('template:') && name !== '서 있기').map(({ id, doc, viewpoints }): SourceCard => ({
+        viewpoints, choice: { kind: 'default', id }, title: doc.name, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template: null
       })),
       // The motion as it is now, confirmed or not (version 0). The options are the confirmed ones, once the parts are.
       ...(library?.items ?? []).flatMap((item): SourceCard[] => {
         const view = library!.views.get(item.id)
         if (!view || !sameBody(view.document, fit) || pick?.options.find(({ id }) => id === item.id)?.problem) return []
         const doc = view.document as MotionDoc
-        return [{ choice: { kind: 'library', id: item.id }, title: doc.name, kind: '내 동작', version: view.confirmWhy ? view.version ?? 0 : 0, doc,
+        return [{ viewpoints: item.viewpoints, choice: { kind: 'library', id: item.id }, title: doc.name, kind: '내 동작', version: view.confirmWhy ? view.version ?? 0 : 0, doc,
           parts: matchedParts(doc, fit), otherBody: false, owner: item.owner, template: null }]
       }),
       ...(pick?.options ?? []).filter((option) => option.problem || !sameBody(option.doc, fit)).map((option): SourceCard => ({
-        choice: { kind: 'library', id: option.id }, title: option.name, kind: libraryCardLine(option), version: option.version, aiDraft: option.aiDraft,
+        viewpoints: option.viewpoints, choice: { kind: 'library', id: option.id }, title: option.name, kind: libraryCardLine(option), version: option.version, aiDraft: option.aiDraft,
         doc: option.doc, parts: matchedParts(option.doc, fit), otherBody: !sameBody(option.doc, fit), problem: option.problem, template: null
       }))
     ]
@@ -225,6 +228,8 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     ...groups.fits.map((c): [string, SourceCard] => ['내 동작', c]),
     ...groups.others.flatMap(({ reason, cards: list }) => list.map((c): [string, SourceCard] => [reason ? '쓸 수 없음' : '다른 몸 틀', c]))
   ]
+  const otherView = (card: SourceCard): boolean => !!context && !!card.viewpoints.length && !card.viewpoints.includes(context.camera)
+  listed.sort(([, a], [, b]) => Number(otherView(a)) - Number(otherView(b)))
   const labels = listed.map(([prefix, c]) =>
     `${prefix} · ${c.template?.name ?? c.title}${c.problem ? '' : c.otherBody ? ` · 맞음 ${c.parts.match}/${c.parts.total}` : c.template ? '' : ` · ${c.doc.cuts.length}컷`}`)
   // W91 ⑤: two lines that read the same say which 판, character or day each is.
@@ -233,7 +238,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const items: WorkspaceCommand[] = [
     ...listed.map(([, c], i): WorkspaceCommand => ({
       id: `source-${keyOf(c.choice)}`, on: !!card && keyOf(card.choice) === keyOf(c.choice) && a.here,
-      label: twins[i] ? `${labels[i]} · ${twins[i]}` : labels[i],
+      label: [labels[i], twins[i], otherView(c) && viewWords(c.viewpoints)].filter(Boolean).join(' · '),
       disabledWhy: c.problem ?? null, run: () => { pickCard(c); a.onPick(c.doc.name) }
     })),
     // A walk being made again has two copies; the older one opens from its own 다듬기 screen.
@@ -304,7 +309,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const pickCards: PickCard[] = [
     { key: 'empty', group: '내 동작', name: '＋ 빈 동작', words: '빈 컷 두 개로 시작', motion: null },
     { key: 'sketch', group: '내 동작', name: 'AI 그림 8컷으로 시작', words: '설명을 쓰면 AI가 그린 자세로 시작', motion: null, problem: sketchWhy },
-    ...cards.map((c): PickCard => ({ key: keyOf(c.choice), group: groupOf(c), name: c.template?.name ?? c.title,
+    ...cards.map((c): PickCard => ({ viewpoints: c.viewpoints, key: keyOf(c.choice), group: groupOf(c), name: c.template?.name ?? c.title,
       words: [c.owner?.assetId !== assetId && c.owner?.name, c.otherBody && `맞는 부위 ${c.parts.match}/${c.parts.total}`].filter(Boolean).join(' · '), motion: c.doc, problem: c.problem,
       ...(holding && c.template && isGameMotionName(c.template.name, 'attack') && { tools: strikeTools(c.template.name) }) }))
   ].sort((x, y) => order.indexOf(x.group) - order.indexOf(y.group))

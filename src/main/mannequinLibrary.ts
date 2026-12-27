@@ -1,6 +1,6 @@
 import type { BodyPlanRef } from '../shared/bodyPlan'
 import { dialog, ipcMain } from 'electron'
-import { DIRECTION_AZIMUTH, ELEVATION_RANGE, MANNEQUIN_STAGE, type AssetViewpoint, type MannequinTemplateId } from '../shared/mannequin'
+import { characterViewpoint, DIRECTION_AZIMUTH, ELEVATION_RANGE, MANNEQUIN_STAGE, type AssetViewpoint, type MannequinTemplateId } from '../shared/mannequin'
 import {
   MANNEQUIN_LIBRARY_IPC, type BodyPlanAction, type BodyPlanSource, type MannequinDocAction, type MannequinDocKind, type PreviewModel, type SheetClash, type SheetRequest, type SheetSaved
 } from '../shared/mannequinLibrary'
@@ -16,7 +16,7 @@ import { usePlanForCharacter } from '../core/bodyPlanCharacter'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { weaponBoneOf } from '../core/methods/pixel/modelPose'
-import { PARTS } from '../core/stages/character'
+import { directionDefaults, PARTS } from '../core/stages/character'
 import { poseContext } from '../core/stages/motionPose'
 import { rigLayer } from '../core/stages/rigStages'
 import type { AssetHandle } from '../core/asset'
@@ -46,7 +46,7 @@ async function previews(lib: Library): Promise<PreviewModel[]> {
       if (asset.meta.method !== 'pixel' || !asset.meta.mannequin) continue
       const version = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
       const model = version && previewOf(asset, version)
-      if (model) out.push({ ...model, weapon: await hasWeapon(asset) })
+      if (model) out.push({ ...model, camera: characterViewpoint(await directionDefaults(asset), asset.meta).camera, weapon: await hasWeapon(asset) })
     } catch { /* An asset that cannot be read is listed on the library screen with its reason, not here. */ }
   }
   return out
