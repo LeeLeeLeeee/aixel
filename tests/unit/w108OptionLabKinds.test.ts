@@ -191,16 +191,17 @@ describe('옵션 확인의 종류별 탭', () => {
     })
   })
 
-  it('이펙트: 컷 수, 컷 시간, 재생은 프레임 AI에만 간다', async () => {
+  it('이펙트: 컷 수와 컷 시간은 프레임 AI에만 가고, 재생은 시안 AI에도 간다', async () => {
     const [frames, time, size, one] = await Promise.all([
-      open('effect', {}, { frameCount: '4' }), open('effect', {}, { durationMs: '50', loop: false }),
+      open('effect', {}, { frameCount: '4' }), open('effect', {}, { durationMs: '50', loop: true }),
       open('effect', {}, { frameWidth: '64' }), open('effect', {}, { frameCount: '1' })
     ])
     expect(frames.text('frameCount')).toMatch(/^시안 AI에 전달되지 않음 · 프레임 AI의 요청 글 \d+문장 바뀜/)
     expect(frames.view.compare.later?.prompt).toContain('4번 컷(')
     expect(frames.view.compare.later?.prompt).not.toContain('5번 컷(')
     expect(time.text('durationMs')).toMatch(/^시안 AI에 전달되지 않음 · 프레임 AI의 요청 글 \d+문장 바뀜/)
-    expect(time.text('loop')).toMatch(/^시안 AI에 전달되지 않음 · 프레임 AI의 요청 글 \d+문장 바뀜/)
+    // 한 번 나오는 이펙트의 시안은 첫 순간만 그리므로, 재생은 시안 요청도 바꾼다.
+    expect(time.text('loop')).toMatch(/^요청 글 \d+문장 바뀜 · 프레임 AI의 요청 글 \d+문장 바뀜/)
     expect(size.text('frameWidth')).toMatch(/^요청 글 1문장 바뀜.*캔버스 바뀜/)
     expect(one.view.compare.later).toBeNull()
     await expectAppRequests(size)

@@ -132,7 +132,7 @@ describe('W66g 만들기 화면의 고정 줄', () => {
     expect(html).toContain('aria-label="키 48px"')
     expect(bar(html)).toContain('aria-label="이 캐릭터의 목표"')
     expect(bar(html)).toContain('id="new-request"')
-    expect(bar(html)).toContain('시안 요청 · AI')
+    expect(bar(html)).toContain('시안 요청 · Codex')
     expect(bar(html)).toContain('AI와 모델 고르기')
     expect(bar(html)).toMatch(/<p id="new-asset-why" class="hint hint-warn">[^<]*(<a [^>]*>)?[^<]+/)
     expect(bar(html)).toMatch(/class="btn-primary new-bar-go"[^>]*disabled=""/)
