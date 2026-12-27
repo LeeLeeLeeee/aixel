@@ -141,7 +141,7 @@ export function MannequinCard({ active, root, onOpen, onBoard, bodies }: {
     setBusy('만드는 중…')
     setError('')
     const api = window.aixelMannequinLibrary
-    const create = kind === 'poses' ? api.startPoseSet(root, plan) : api.startMotion(root, blank ? plan : start, blank && filter !== 'all' && filter !== 'none' ? filter : undefined)
+    const create = kind === 'poses' ? api.startPoseSet(root, plan) : api.startMotion(root, blank ? plan : start, filter !== 'all' && filter !== 'none' ? filter : undefined)
     void create.then((r) => {
       setBusy('')
       if (!r.ok) return setError(r.error)

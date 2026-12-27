@@ -8,7 +8,7 @@
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { bodyPlan, bodyPlanName, holdsPoses, isBuiltInBodyPlan, latestBodyPlan, sameBody, type BodyPlanRef } from '../shared/bodyPlan'
-import { basicMotions, basicViewpoints } from '../shared/basicMotions'
+import { basicMotions, basicViewpoints, presetForView } from '../shared/basicMotions'
 import { BODY_TURNS } from '../shared/bodyTurn'
 import { bodyMotionDefaults } from '../shared/bodyMotionDefaults'
 import { listBodyPlans } from './bodyPlanLibrary'
@@ -354,9 +354,9 @@ async function selectedPlan(lib: Library, ref: BodyPlanRef): Promise<string> {
 }
 
 /** W125: one of the plan's basic motions as the person's own. */
-export async function startBasicMotion(lib: Library, ref: BodyPlanRef, id: string): Promise<string> {
+export async function startBasicMotion(lib: Library, ref: BodyPlanRef, id: string, viewpoint?: AssetViewpoint): Promise<string> {
   await selectedPlan(lib, ref)
-  const basic = basicMotions(ref).find((m) => m.id === id)
+  const basic = basicMotions(ref, viewpoint).find((m) => m.id === id)
   if (!basic) throw new Error('이 몸 틀의 기본 동작이 아닙니다.')
   return addNamed(lib, basic.doc, basic.doc.name, basic.viewpoints)
 }
@@ -374,6 +374,7 @@ export function startMotion(lib: Library, start: string | BodyPlanRef, viewpoint
           }
         }
     if (!source) throw new Error(`기본 동작이 없습니다: ${start}`)
+    if (!('viewpoints' in source)) source.doc = presetForView(source, viewpoint)
     const newest = latestBodyPlan(source.doc.template)
     if (newest) source.doc = onPlanOf(source.doc, previewFit({ template: newest.id, templateVersion: newest.version }, { azimuth: 270, elevation: 0 }))
     const used = new Set(await ids(lib, 'motion'))

@@ -73,15 +73,16 @@ export function MotionBoard({ root, bodies, initial, onLibrary, onBack, onEdit }
   const planId = groups.has(settings.plan) ? settings.plan : (groups.keys().next().value ?? '')
   const plan = groups.get(planId)
   const ref = useMemo(() => plan && { template: plan.id, templateVersion: plan.version }, [plan?.id, plan?.version])
-  const basics = useMemo(() => ref ? basicMotions(ref) : [], [ref, bodies])
+  const camera = settings.filter === 'all' || settings.filter === 'none' ? undefined : settings.filter
+  const compatible = models.filter((model) => ref && holdsPoses(ref, model.fit) && (!camera || model.camera === camera))
+  const character = compatible.find(({ assetId }) => assetId === settings.model)
+  const basicCamera = character?.camera ?? camera ?? settings.camera
+  const basics = useMemo(() => ref ? basicMotions(ref, basicCamera) : [], [ref, bodies, basicCamera])
   const rows = (items ?? []).filter((row) => row.template && row.templateVersion !== null && planKey(row.template, row.templateVersion) === planId && motions?.views.has(row.id))
   const all = [...rows, ...basics]
   const filter = settings.filter === 'none' && !all.some(row => inView(row, 'none')) ? 'all' : settings.filter
   // Forget an emptied 'none' choice, or the next blank motion would bring it back.
   useEffect(() => { if (items && motions && filter !== settings.filter) setSettings((current) => ({ ...current, filter })) }, [items, motions, filter, settings.filter])
-  const camera = filter === 'all' || filter === 'none' ? undefined : filter
-  const compatible = models.filter((model) => ref && holdsPoses(ref, model.fit) && (!camera || model.camera === camera))
-  const character = compatible.find(({ assetId }) => assetId === settings.model)
   useEffect(() => {
     if (!character) return
     let active = true
@@ -183,7 +184,7 @@ export function MotionBoard({ root, bodies, initial, onLibrary, onBack, onEdit }
           {owned.length ? <section aria-label="캐릭터 동작"><h2>캐릭터 동작</h2>{owned.map(saved)}</section> : null}
           <section aria-label="기본 동작">
             <h2>기본 동작</h2>
-            {basics.filter(row => inView(row, filter)).map(({ id, name, doc, viewpoints }) => card(id, name, doc, viewpoints, '', <button type="button" className="btn" disabled={busy} onClick={() => void run(() => api.startBasic(root, ref, id), added)}>복사해서 바꾸기</button>))}
+            {basics.filter(row => inView(row, filter)).map(({ id, name, doc, viewpoints }) => card(id, name, doc, viewpoints, '', <button type="button" className="btn" disabled={busy} onClick={() => void run(() => api.startBasic(root, ref, id, basicCamera), added)}>복사해서 바꾸기</button>))}
           </section>
           {items.filter((row) => row.problem).map((row) => <p className="hint" key={row.id}>{row.name} · {row.problem}</p>)}
         </> : null}

@@ -212,7 +212,7 @@ export interface AixelMannequinLibraryApi {
   setViewpoints(root: string, id: string, viewpoints: AssetViewpoint[]): Promise<Reply<void>>
   startPoseSet(root: string, plan: MannequinTemplateId | BodyPlanRef): Promise<Reply<string>>
   /** One of the plan's `basicMotions` as a new motion. */
-  startBasic(root: string, plan: BodyPlanRef, id: string): Promise<Reply<string>>
+  startBasic(root: string, plan: BodyPlanRef, id: string, viewpoint?: AssetViewpoint): Promise<Reply<string>>
   /** A copy of the motion's current draft as the person's own, named 「X 사본」 without a name. */
   copyMotion(root: string, id: string, name?: string): Promise<Reply<string>>
   remove(root: string, kind: MannequinDocKind, id: string): Promise<Reply<void>>

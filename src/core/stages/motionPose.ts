@@ -1,5 +1,6 @@
 import { configurationRoot } from '../asset'
 import { join } from 'node:path'
+import { presetForView } from '../../shared/basicMotions'
 import { defaultMotions, MS_LIMIT, type MotionDoc } from '../../shared/mannequinMotion'
 import { motionFileNameBad, type MotionSummary } from '../../shared/motions'
 import { isGameMotionName } from '../../shared/gameMotionNames'
@@ -151,7 +152,8 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
     const problem = await modelMotionNameProblem(asset, name)
     if (problem) throw new Error(problem)
   }
-  const template = templatesFor(fit).find(t => input.template ? t.id === input.template : t.name === name)
+  const viewpoint = legacy ? undefined : session.camera
+  const template = templatesFor(fit, viewpoint).find(t => input.template ? t.id === input.template : t.name === name)
   const source = input.source && (input.source.version ? await readLibraryVersion(asset.lib, 'motion', input.source.id, input.source.version) : await draftMotion(asset.lib, input.source.id))
   if (source && source.kind !== 'motion') throw new Error('몸 틀이 다릅니다.')
   const empty: MotionDoc = {
@@ -185,7 +187,13 @@ async function createCopy(asset: AssetHandle, action: Extract<PoseAction, { type
   }
   const sketch = input.sketch ? await readSketch(asset, input.sketch) : null
   if (input.sketch && !sketch) throw new Error('시안을 찾지 못했습니다')
-  const chosen = sketch ? sketchMotion(sketch.sketch, fit) : old ?? (legacy && (planned || legacy.plan.rows.length) ? empty : source ? motionFor(source, fit) : [...defaultMotions(fit.template), ...bodyDefaultsFor(fit), ...actionMotions(fit)].find(p => p.id === input.preset)?.doc ?? (template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, strikingHand(input.arm ? { arm: input.arm } : held)), true) : empty))
+  const preset = input.preset && [...defaultMotions(fit.template), ...bodyDefaultsFor(fit), ...actionMotions(fit)].find(p => p.id === input.preset)
+  const chosen = sketch ? sketchMotion(sketch.sketch, fit) : old ?? (
+    legacy && (planned || legacy.plan.rows.length) ? empty
+    : source ? motionFor(source, fit)
+    : preset ? presetForView(preset, viewpoint)
+    : template ? templateMotion(template, input.values ?? defaultValues(template, weapon), basisOf(fit, strikingHand(input.arm ? { arm: input.arm } : held)), true)
+    : empty)
   const draft = onPlanOf(chosen, fit)
   const onBody = !legacy && !sketch && !source && (input.preset === 'humanoid-roll' || draft.from?.template === 'humanoid-fall')
   const doc = onBody ? groundBody(fit, draft, {}) : draft

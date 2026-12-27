@@ -105,7 +105,7 @@ export function registerMannequinLibraryIpc(): void {
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startMotion, (_e, root: string, defaultId: string | BodyPlanRef, viewpoint?: AssetViewpoint) => reply(async () => startMotion(await openLibrary(root), defaultId, viewpoint)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.setViewpoints, (_e, root: string, id: string, viewpoints: AssetViewpoint[]) => reply(async () => setMotionViewpoints(await openLibrary(root), id, viewpoints)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startPoseSet, (_e, root: string, plan: MannequinTemplateId | BodyPlanRef) => reply(async () => startPoseSet(await openLibrary(root), plan)))
-  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startBasic, (_e, root: string, plan: BodyPlanRef, id: string) => reply(async () => startBasicMotion(await openLibrary(root), plan, id)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startBasic, (_e, root: string, plan: BodyPlanRef, id: string, viewpoint?: AssetViewpoint) => reply(async () => startBasicMotion(await openLibrary(root), plan, id, viewpoint)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.copyMotion, (_e, root: string, id: string, name?: string) => reply(async () => copyMotion(await openLibrary(root), id, name)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.remove, (_e, root: string, kind: MannequinDocKind, id: string) =>
     reply(async () => {

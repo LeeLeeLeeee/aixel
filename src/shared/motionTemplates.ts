@@ -7,7 +7,7 @@
 import { bodyPlan, bodyPlanFor, sameBody, type BodyPlanRef } from './bodyPlan'
 import { motionMatch } from './motionMatch'
 import { knownPartLabel } from './partNames'
-import { clampPoseValue, otherSidePart, poseKeys, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
+import { clampPoseValue, otherSidePart, poseKeys, type AssetViewpoint, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
 import { onFloor, relaxedStance, roundBack, runPoses, standPoses, stepPoses, walkPoses, type GaitPlan } from './gaits'
 import { flipPose, motionLength, type MotionCut, type MotionDoc, type MotionKey } from './mannequinMotion'
 
@@ -114,6 +114,7 @@ const STRIDE_HINT = '다리 길이에 대한 한 걸음의 길이입니다. 이�
 const IDLE_CUTS = value('cuts', '컷 수', '컷', 1, 4, 1, 4, { choices: [1, 2, 4] })
 
 const PLANTED_FALL_VERSION = 3
+const QUARTER_FALL_VERSION = 4
 
 export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
   {
@@ -207,6 +208,8 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
   }
 ]
 
+const quarterFall = { ...MOTION_TEMPLATES.find(t => t.id === 'humanoid-fall')!, version: QUARTER_FALL_VERSION }
+
 /** Templates a new motion no longer starts from; the motions made with them still read, follow and remake their values. */
 const OLD_TEMPLATES: readonly MotionTemplate[] = [
   ...MOTION_TEMPLATES.filter(t => t.id === 'humanoid-fall').map(t => ({ ...t, version: TEMPLATE_VERSION })),
@@ -248,14 +251,14 @@ const OLD_TEMPLATES: readonly MotionTemplate[] = [
 ]
 
 export function templateById(id: string, version?: number): MotionTemplate | null {
-  return [...MOTION_TEMPLATES, ...OLD_TEMPLATES].find((t) => t.id === id && (version === undefined || t.version === version)) ?? null
+  return [...MOTION_TEMPLATES, quarterFall, ...OLD_TEMPLATES].find((t) => t.id === id && (version === undefined || t.version === version)) ?? null
 }
 
 /**
  * The templates a character's 모형 can use (its plan id and version). M12d (검토 1-6): a character's own plan drafted
  * from 사람형 or 네발 keeps that plan's templates; the picker moves their motion onto it (motionForBody).
  */
-export function templatesFor(fit: Pick<MannequinFit, 'template' | 'templateVersion'>): MotionTemplate[] {
+export function templatesFor(fit: Pick<MannequinFit, 'template' | 'templateVersion'>, viewpoint?: AssetViewpoint): MotionTemplate[] {
   const plan = bodyPlan(fit.template, fit.templateVersion)
   const source = plan?.from
   const base = source ? { template: source.id, templateVersion: source.version } : fit
@@ -263,7 +266,10 @@ export function templatesFor(fit: Pick<MannequinFit, 'template' | 'templateVersi
   const available = MOTION_TEMPLATES.filter(t => t.plan === base.template)
   // A straight body cannot keep the leg positions of a run made with a curved back.
   const bends = canRoundBack(fit)
-  return available.map(t => !bends && t.id === 'quadruped-run' ? templateById(t.id, 5)! : t)
+  return available.map(t => {
+    if (viewpoint === 'quarter' && t.id === quarterFall.id) return quarterFall
+    return !bends && t.id === 'quadruped-run' ? templateById(t.id, 5)! : t
+  })
 }
 
 /** 「들어 올림 150 · …」: the values the motion was made with; one it was made without (the weapon's) is not shown. */
@@ -371,7 +377,7 @@ function inPlace({ id, version }: MotionTemplate, plan: GaitPlan, values: Record
     return basis.hand === 'left' ? leftHanded(plan, right) : right
   }
   if (id === 'humanoid-hurt') return struck(plan, values, basis)
-  if (id === 'humanoid-fall') return fall(plan, basis, version >= PLANTED_FALL_VERSION)
+  if (id === 'humanoid-fall') return fall(plan, basis, version)
   const { crouch, reach } = values
   const base: MannequinPose[] = [
     { 'neck.nod': -15, 'tail_1.raise': 20 },
@@ -440,19 +446,29 @@ function struck(plan: GaitPlan, { lean }: Record<string, number>, { leg }: Templ
  * W134 쓰러지기: the knees give way, then the body goes over backward and to its own left and stays there. It lies at a slant
  * because straight back is upright on the screen in 정면 and 뒤, and straight to the side is upright in 옆.
  */
-function fall(plan: GaitPlan, { leg }: TemplateBasis, planted: boolean): Made {
+function fall(plan: GaitPlan, { leg }: TemplateBasis, version: number): Made {
   const base: MannequinPose[] = [
     { 'root.z': -0.1 * leg, 'torso.bend': -10, 'torso.side': 8, 'torso.twist': 10, 'head.nod': -12, 'arm_r_up.raise': 25, 'arm_r_up.spread': 30, 'arm_r_lo.bend': 50, 'arm_l_up.raise': 10, 'arm_l_up.spread': 35, 'arm_l_lo.bend': 40 },
     { 'root.z': -0.15 * leg, 'torso.bend': 18, 'torso.side': 10, 'torso.twist': 5, 'head.nod': 25, 'arm_r_up.raise': 5, 'arm_r_up.spread': 15, 'arm_r_lo.bend': 25, 'arm_l_up.raise': 0, 'arm_l_up.spread': 20, 'arm_l_lo.bend': 20 }
   ]
   const feet = { leg_l: { z: -0.25 * leg }, leg_r: { z: 0.12 * leg } }
   // The second crouch must stay shallow enough for both soles to remain flat.
-  const stood = stepPoses(plan, { leg, base, drops: [0.08 * leg, (planted ? 0.32 : 0.5) * leg], feet: [feet, feet] })
+  const stood = stepPoses(plan, { leg, base, drops: [0.08 * leg, (version >= PLANTED_FALL_VERSION ? 0.32 : 0.5) * leg], feet: [feet, feet] })
   const down: MannequinPose[] = [
     { 'root.yaw': 20, 'root.pitch': -32, 'root.roll': 42, 'root.z': -0.1 * leg, 'head.nod': 8, 'arm_r_up.raise': 60, 'arm_r_up.spread': 35, 'arm_r_lo.bend': 35, 'arm_l_up.raise': 20, 'arm_l_up.spread': 60, 'arm_l_lo.bend': 30, 'leg_l_up.raise': 75, 'leg_l_lo.bend': 115, 'leg_r_up.raise': 65, 'leg_r_lo.bend': 70 },
     { 'root.yaw': 45, 'root.pitch': -65, 'root.roll': 82, 'torso.bend': 8, 'head.nod': 10, 'arm_r_up.raise': 60, 'arm_r_up.spread': 45, 'arm_r_lo.bend': 40, 'arm_l_up.raise': 15, 'arm_l_up.spread': 80, 'arm_l_lo.bend': 30, 'leg_l_up.raise': 35, 'leg_l_lo.bend': 60, 'leg_r_up.raise': 60, 'leg_r_lo.bend': 65 },
     { 'root.yaw': 45, 'root.pitch': -75, 'root.roll': 90, 'head.turn': 15, 'arm_r_up.raise': 0, 'arm_r_up.spread': 25, 'arm_r_lo.bend': 20, 'arm_l_up.raise': 0, 'arm_l_up.spread': 20, 'arm_l_lo.bend': 15, 'leg_l_up.raise': 5, 'leg_l_lo.bend': 15, 'leg_r_up.raise': 20, 'leg_r_lo.bend': 45 }
   ]
+  // In quarter view the diagonal camera already shows the length of the body. Land straight back.
+  if (version === QUARTER_FALL_VERSION) {
+    down[0] = { ...down[0], 'root.yaw': 0, 'root.pitch': -39, 'root.roll': 9 }
+    down[1] = { ...down[1], 'root.yaw': 0, 'root.pitch': -84, 'root.roll': 4, 'leg_l_up.raise': 20, 'leg_l_lo.bend': 34, 'leg_r_up.raise': 42, 'leg_r_lo.bend': 68, 'arm_r_up.raise': 24, 'arm_l_up.spread': 55 }
+    down[2] = {
+      'root.pitch': -90, 'head.turn': 15,
+      'arm_l_up.raise': -9, 'arm_r_up.raise': -9, 'arm_l_up.spread': 34, 'arm_r_up.spread': 34, 'arm_l_lo.bend': 3, 'arm_r_lo.bend': 3,
+      'leg_l_up.raise': -6, 'leg_r_up.raise': -6, 'leg_l_up.spread': 10, 'leg_r_up.spread': 14
+    }
+  }
   return { support: [...stood.support, [], [], []], down: [2, 3, 4], poses: [...stood.poses, ...down.map((pose) => onFloor(plan, leg, pose))], travel: 0, hit: null }
 }
 

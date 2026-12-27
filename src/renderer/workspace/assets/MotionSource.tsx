@@ -118,7 +118,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const [standingCuts, setStandingCuts] = useState(1)
   const wasStanding = useRef(false)
   const { motions: library, error: libraryError } = useLibraryMotions(root, list)
-  const templates = useMemo(() => (fit ? templatesFor(fit) : []), [fit])
+  const templates = useMemo(() => (fit ? templatesFor(fit, context?.camera) : []), [fit, context?.camera])
   const [choice, setChoice] = useState<Choice | null>(null)
   const [values, setValues] = useState<Record<string, Record<string, number>>>({})
   const [nameOverride, setNameOverride] = useState<string | null>(null)
@@ -150,7 +150,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
         return { viewpoints: basicViewpoints({ id: `template:${template.id}`, doc, name: template.name }), choice: { kind: 'template', id: template.id }, title: template.label, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template }
       }),
       // 「서 있기」 has its own button here.
-      ...basicMotions(fit).filter(({ id, name }) => !id.startsWith('template:') && name !== '서 있기').map(({ id, doc, viewpoints }): SourceCard => ({
+      ...basicMotions(fit, context?.camera).filter(({ id, name }) => !id.startsWith('template:') && name !== '서 있기').map(({ id, doc, viewpoints }): SourceCard => ({
         viewpoints, choice: { kind: 'default', id }, title: doc.name, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template: null
       })),
       // The motion as it is now, confirmed or not (version 0). The options are the confirmed ones, once the parts are.
@@ -166,7 +166,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
         doc: option.doc, parts: matchedParts(option.doc, fit), otherBody: !sameBody(option.doc, fit), problem: option.problem, template: null
       }))
     ]
-  }, [fit, pick, templates, templateDocs, library])
+  }, [fit, pick, templates, templateDocs, library, context?.camera])
   const groups = pickGroups(cards)
   const card = a.standing ? cards.find(c => c.template && isGameMotionName(c.template.name, 'idle'))
     : cards.find((c) => choice && keyOf(c.choice) === keyOf(choice))

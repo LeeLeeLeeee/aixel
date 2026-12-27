@@ -11,7 +11,11 @@ import { tempLibrary } from './helpers'
 import { createCharacter } from '../../src/core/stages/character'
 import { guideImage } from '../../src/core/methods/pixel/mannequin'
 import { MANNEQUIN_STAGE, defaultView, type AssetViewpoint } from '../../src/shared/mannequin'
-import { previewFit } from '../../src/shared/mannequinMotion'
+import { partLowest, projectJoints } from '../../src/shared/mannequinModel'
+import { poseDirectionFit } from '../../src/shared/motionPose'
+import { projectMotion } from '../../src/shared/motionPoseChecks'
+import { remadeMotion } from '../../src/shared/motionTemplates'
+import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
 import { openStage } from '../../src/core/stages'
 import { StageStore } from '../../src/core/stage'
 import { seedTouch } from '../fixtures/rigCharacter'
@@ -84,7 +88,43 @@ it('빈 동작은 선택한 시점, 기본 동작은 각 동작에 맞는 시점
   const items = await listMannequinLibrary(lib)
   const views = (id: string) => items.find(item => item.id === id)?.viewpoints
   expect(views(blank)).toEqual(['quarter'])
-  expect(views(fall)).toEqual(['side', 'top-down'])
-  expect(views(wave)).toEqual(['side', 'top-down'])
+  expect(views(fall)).toEqual(['side', 'quarter', 'top-down'])
+  expect(views(wave)).toEqual(['side', 'quarter', 'top-down'])
   expect(views(walk)).toEqual(['side', 'quarter', 'top-down'])
+})
+
+it.each(['quarter', 'side', 'top-down'] as const)('%s에서 새로 시작한 쓰러지기와 손 인사만 시점에 맞춘다', async viewpoint => {
+  const lib = await tempLibrary()
+  const asset = await character(lib.root, viewpoint)
+  const create = (input: { name: string; template?: string; preset?: string; source?: { id: string; version: number } }) =>
+    poseSession({ root: lib.root, assetId: asset.meta.assetId }, { type: 'create', request: '', ...input }, { resourceRoot: process.cwd() })
+  const fall = await create({ name: '쓰러지기', template: 'humanoid-fall' })
+  const wave = await create({ name: '인사', preset: 'humanoid-wave' })
+  const down = fall.view!.document as MotionDoc
+  const hand = wave.view!.document as MotionDoc
+  const quarter = viewpoint === 'quarter'
+  expect(down.from?.version).toBe(quarter ? 4 : 3)
+  expect(remadeMotion(down)?.keys.c5.pose['root.pitch']).toBe(quarter ? -90 : -75)
+  expect(hand.keys.c2.pose['arm_r_up.spread']).toBe(quarter ? 112 : 20)
+  if (!quarter) return
+  const last = projectMotion(fall.fit, down, 0).at(-1)!.model
+  for (const side of ['l', 'r']) {
+    for (const limb of ['arm', 'leg']) {
+      for (const part of ['up', 'lo']) expect(partLowest(last, `${limb}_${side}_${part}`)).toBeLessThanOrEqual(0.03)
+    }
+  }
+  for (const dir of ['se', 'ne'] as const) {
+    const fit = poseDirectionFit(wave, { dir })
+    const reach = projectMotion(fit, hand, 0).map(({ model }) =>
+      Math.abs(projectJoints(fit, model).filter(j => j.part === 'hand_r').at(-1)!.x - fit.ground.x))
+    expect(reach[1]).toBeGreaterThan(fit.scale * 0.3)
+    expect(reach[1] - reach[2]).toBeGreaterThan(fit.scale * 0.12)
+  }
+  const oldFall = await startBasicMotion(lib, human, 'template:humanoid-fall')
+  const oldWave = await startMotion(lib, 'humanoid-wave')
+  for (const id of [oldFall, oldWave]) {
+    const old = (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
+    const copy = await create({ name: '사본' + id, source: { id, version: 0 } })
+    expect((copy.view!.document as MotionDoc).keys).toEqual(old.keys)
+  }
 })
