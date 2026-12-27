@@ -98,7 +98,10 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const [locked, lock] = useState(true)
   const [parallel, compare] = useState(false)
   const [playing, play] = useState(false)
-  const [seen, watched] = useState('')
+  const playbackKey = `aixel.pose.played:${root}|${assetId}|${view.id}`
+  const [played, remember] = useState(() => localStorage.getItem(playbackKey)?.split(' ') ?? [])
+  const seen = played.includes(view.hash)
+  const startPlayback = () => { select(0); play(true) }
   const [part, pick] = useState('')
   const [held, hold] = useState<string | null>(null)
   const [preview, show] = useState<MannequinPose | null>(null)
@@ -274,12 +277,16 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
     if (!playing) return
     const timer = setTimeout(() => {
       if (i + 1 < doc.cuts.length) return select(i + 1)
-      watched(view.hash)
+      if (!seen) {
+        const next = [...played, view.hash]
+        remember(next)
+        try { localStorage.setItem(playbackKey, next.join(' ')) } catch { /* Still seen in this editor if storage is full. */ }
+      }
       if (doc.loop) return select(0)
       play(false)
     }, cut.ms)
     return () => clearTimeout(timer)
-  }, [playing, cut])
+  }, [playing, cut, view.hash])
   useEffect(() => {
     if (details || busy) return
     const keydown = (e: KeyboardEvent) => {
@@ -470,19 +477,27 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
       {modelWhy && <span id="mp-model-send-reason">{modelWhy}</span>}
       {whole ? <>
         {wrong.size > 0 && !confirmed && <span className="mp-left">어긋난 컷 {wrong.size}</span>}
-        {undrawn > 0 ? <RunButton pick={pickAI} className={waitingStage || lack ? '' : 'primary'} label="자세 정하고 그리기" generations={undrawn}
-          note="「자세 잡기」와 컷 그리기에 씁니다."
-          disabled={busy || !!workerWhy || seen !== view.hash} title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : workerWhy ?? undefined} onClick={() => void draw()} />
-          : waitingStage && confirmed ? null : <button className={waitingStage ? '' : 'primary'} disabled={busy || confirmed || seen !== view.hash}
-            title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined} onClick={() => void draw()}>{confirmed ? '자세 정함' : '바뀐 자세 정하기'}</button>}
+        {undrawn > 0 ? <span className="mp-draw">
+          {seen ? <span>✓ 한 주기 확인</span> : <>
+            <button type="button" disabled={busy || playing} onClick={startPlayback}>
+              {playing ? `재생 중 · ${i + 1}/${doc.cuts.length}컷` : '▶ 먼저 한 주기 보기 · 원래 속도'}
+            </button>
+            <span aria-hidden="true">→</span>
+          </>}
+          <RunButton pick={pickAI} className={waitingStage || lack ? '' : 'primary'} label="자세 정하고 그리기" generations={undrawn}
+            note="「자세 잡기」와 컷 그리기에 씁니다."
+            disabled={busy || !!workerWhy || !seen} title={!seen ? '원래 속도로 한 주기를 재생하세요' : workerWhy ?? undefined} onClick={() => void draw()} />
+        </span>
+          : waitingStage && confirmed ? null : <button className={waitingStage ? '' : 'primary'} disabled={busy || confirmed || !seen}
+            title={!seen ? '원래 속도로 한 주기를 재생하세요' : undefined} onClick={() => void draw()}>{confirmed ? '자세 정함' : '바뀐 자세 정하기'}</button>}
         {waitingStage && <button className="primary" disabled={busy} onClick={() => onPolish(waitingStage, '')}>받을 결과 보기</button>}
       </> : <>
-      <button className="primary" disabled={busy || mismatch || seen !== view.hash || (confirmed && (!ready || !directions[0].ready))}
-        title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined}
+      <button className="primary" disabled={busy || mismatch || !seen || (confirmed && (!ready || !directions[0].ready))}
+        title={!seen ? '원래 속도로 한 주기를 재생하세요' : undefined}
         onClick={() => request({ type: 'confirm', id: view.id, hash: view.hash }, status)}>
         {confirmed ? ready ? '방향 등록' : '자세 정함' : '자세 정하기'} · {ready || (directions.some(d => d.registered) ? '등록됨' : '부위 판 대기')} {doc.cuts.length}컷</button>
       {!mismatch && directions[0].ready && <RunButton pick={pickAI} label={confirmed && !ready ? '다듬기' : '자세 정하고 다듬기'}
-        disabled={busy || !!workerWhy || seen !== view.hash} title={workerWhy ?? undefined} onClick={() => void polish('confirm')} />}
+        disabled={busy || !!workerWhy || !seen} title={workerWhy ?? undefined} onClick={() => void polish('confirm')} />}
       {polishedStage && !mismatch && <button disabled={busy} onClick={() => onPolish(polishedStage, '')}>다듬기 열기</button>}
       </>}
     </header>
@@ -527,9 +542,9 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
         : <button disabled={busy || !!workerWhy} title={workerWhy ?? undefined} onClick={ask}>{asked ? '다시 잡기' : '자세 잡기'} · AI</button>}
     </nav>
     <div role="status">{mismatch ? <>{changedCutsMessage}
-      {polishedStage && <button disabled={busy || seen !== view.hash || !!workerWhy} title={workerWhy ?? undefined}
+      {polishedStage && <button disabled={busy || !seen || !!workerWhy} title={workerWhy ?? undefined}
         onClick={() => void polish('confirmCuts')}>새 구성으로 바뀐 컷만 다시 다듬기</button>}
-      {seen !== view.hash && '원래 속도로 한 주기를 먼저 재생하세요.'}
+      {!seen && '원래 속도로 한 주기를 먼저 재생하세요.'}
       {poseNote}
       <button disabled={busy} onClick={() => request({ type: 'restoreCuts', id: view.id, hash: view.hash })}>등록한 컷 구성으로 되돌리기</button>
     </> : poseNote || (confirmed ? status : whole ? '관절을 끌어 컷마다 자세를 고칩니다 · 오른쪽 모형 시트를 보고 AI가 모든 컷을 새로 그립니다' : '관절을 끌어 컷마다 자세를 고칩니다 · 놓으면 1배 초안이 바뀝니다')}{questions > 0 && ` · 물을 컷 ${questions}`}
@@ -613,7 +628,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
           return <div key={d.dir}>{DIRECTION_WORDS[d.dir]} {src ? [1, 2].map(scale => <span key={scale}>{scale}배 <img src={src} alt={`${DIRECTION_WORDS[d.dir]} ${scale}배 초안`}
             style={{ zoom: scale, transform: d.flip ? 'scaleX(-1)' : '' }} /></span>) : p.error ?? (whole && p.drawable ? '모형 시트 그리는 중' : p.ready ? '초안 그리는 중' : '부위 판 없음 · 모형만 표시')}</div>
         })}
-        <button onClick={() => { select(0); play(!playing) }}>{playing ? '■ 멈춤' : '▶ 원래 속도'}</button>
+        <button onClick={playing ? () => move(0) : startPlayback}>{playing ? '■ 멈춤' : '▶ 원래 속도'}</button>
       </div>
     </div>
     <fieldset disabled={busy || playing}>

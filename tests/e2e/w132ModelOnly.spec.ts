@@ -9,6 +9,7 @@ import { magnify } from '../../src/core/kinds/tileReferences'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { fitFacing, MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { pauseClock } from './pausedClock'
 import { requirePrereqs } from './prereqs'
 import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { currentStage } from './w82Tabs'
@@ -112,10 +113,36 @@ for (const { camera, view, name, armsOut } of [
       await next.click()
       const pose = page.locator('.motion-pose')
       await expect(pose.locator('.mp-images .mp-sheet')).toBeVisible({ timeout: 30_000 })
-      await pose.getByText('방향 나란히').click()
-      await pose.getByText('▶ 원래 속도').click()
       const go = pose.getByRole('button', { name: /자세 정하고 그리기/ })
+      await expect(go).toBeDisabled()
+      await shot(`${name}-before-play`)
+      await pose.getByText('방향 나란히').click()
+      if (camera === 'side') {
+        const play = pose.getByRole('button', { name: /먼저 한 주기 보기/ })
+        await page.setViewportSize({ width: 1160, height: 760 })
+        await expect(play).toBeInViewport()
+        await pauseClock(page)
+        await play.click()
+        await page.clock.runFor(200)
+        await shot('walk-playing')
+        await pose.getByText('■ 멈춤').click()
+        await page.clock.resume()
+        await expect(go).toBeDisabled()
+        await play.click()
+      } else await pose.getByText('▶ 원래 속도').click()
       await expect(go).toBeEnabled({ timeout: 20_000 })
+      if (camera === 'side') {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await pose.getByText('‹ 동작').click()
+        await expect(next).toHaveText('자세 열기')
+        await next.click()
+        await expect(go).toBeEnabled()
+        await pose.locator('.ct-grip').first().press('ArrowRight')
+        await expect(go).toBeDisabled()
+        await pose.getByRole('button', { name: '되돌리기', exact: true }).click()
+        await expect(go).toBeEnabled()
+        await expect(pose.locator('.mp-images .mp-sheet')).toBeVisible({ timeout: 30_000 })
+      }
       await shot(`${name}-pose`)
       await go.click()
       const take = page.locator('.motion-compare').getByRole('button', { name: `${cuts}컷 받기` })

@@ -6,6 +6,8 @@
 .motion-pose button[aria-pressed=true],.motion-pose button:hover:enabled { border-color:#79ddc5; color:#98eedb }
 .motion-pose .mp-send-model { border-color:#79ddc5; color:#98eedb }
 .motion-pose .primary { margin-left:auto; background:#80dfbd; color:#102721; font-weight:bold }
+.mp-draw { display:inline-flex; align-items:center; justify-content:flex-end; gap:7px; min-width:min(30em,100%); margin-left:auto; color:#98eedb }
+.mp-draw > button { border-color:#79ddc5 }
 .motion-pose details { position:relative }
 .motion-pose details section { position:absolute; z-index:4; background:#20242c; padding:16px; min-width:210px; right:0; border:1px solid #424957 }
 .motion-pose input[type=number] { width:70px }
