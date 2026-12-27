@@ -286,6 +286,11 @@ for (const view of ['side', 'quarter'] as const satisfies readonly PropView[]) {
         await expect(field).toHaveText('50px')
         await undo(page).click()
         await expect.poll(light).toEqual({ ...finish.light, radius: 41 })
+        // 빛을 끄면 null로 저장하고, 다시 켜면 마지막 자리와 반지름, 색을 함께 되살린다.
+        await button(page, '빛 끄기').click()
+        await expect.poll(light).toBeNull()
+        await button(page, '빛 켜기').click()
+        await expect.poll(light).toEqual({ ...finish.light, radius: 41 })
         // 고른 것의 숫자만 손잡이 곁에 보이고, 값을 적거나 영역 단추를 누르면 바로 저장한다.
         const box = async () => {
           const saved = (await store.readDraft()).document.finish

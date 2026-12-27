@@ -4,7 +4,7 @@ import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import type { PropCanvasSize } from '../../../shared/propCanvas'
 import type { CellPoint, StageTarget } from '../../../shared/stages'
 import { clamp, DragHandle } from '../../scene/DragHandle'
-import type { FinishEditing } from '../../stage/kinds/KindCard'
+import { propLightFor, type FinishEditing } from '../../stage/kinds/KindCard'
 import { Icon } from '../../common/IconButton'
 import { ToolGroup } from '../WorkspaceTools'
 import { placeOf, rememberPlace } from '../place'
@@ -239,7 +239,8 @@ export function KindWorkspace({ target, finish: saved, view, size, src, edit, on
       {shown.kind === 'prop' && <div className="f3-side-actions">
         <button className="ws-btn" type="button" disabled={disabled} onClick={() => {
           setTool('light')
-          save({ ...shown, light: light ? null : { at: shown.anchor, radius: 96, color: PROP_LIGHT_COLORS.warm } })
+          if (light) edit?.rememberLight(light)
+          save({ ...shown, light: light ? null : propLightFor(shown, edit?.lastLight) })
         }}>{light ? '빛 끄기' : '빛 켜기'}</button>
       </div>}
       {finish.kind === 'item' && !reference && (tool === 'grip' ? finish.grip : savedAnchor) && <button type="button" className="ws-btn" disabled={disabled}

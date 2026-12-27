@@ -26,6 +26,9 @@ export function useFinishEditing({ stage, target, size, busy, setBusy, onSaved, 
   pickedCells: CellPoint[]
   pickOnPicture: PaintHandler
 } {
+  // Only this editing session remembers the light. A new picture size can put its old position out of bounds.
+  const [lastLight, setLastLight] = useState<FinishEditing['lastLight']>(null)
+  useEffect(() => setLastLight(null), [target.root, target.assetId, target.stageId, size?.width, size?.height])
   const [finishValues, setFinishValues] = useState<Record<string, string>>({})
   const [picking, setPicking] = useState<Field | null>(null)
   const boxStart = useRef<CellPoint | null>(null)
@@ -53,7 +56,13 @@ export function useFinishEditing({ stage, target, size, busy, setBusy, onSaved, 
     void write(job).then((saved) => { if (saved) onSettled(saved) }, () => undefined)
   const edit: FinishEditing | null = stage.kindPanel?.panel === 'effect-frames' ? null : {
     why: finishWhy,
-    onSave: (finish) => save((hash) => window.aixelStages.setFinish(target, finish, hash)),
+    lastLight,
+    rememberLight: setLastLight,
+    onSave: (finish) => {
+      const current = stage.kindPanel?.finish
+      if (current?.kind === 'prop' && current.light && finish.kind === 'prop' && !finish.light) setLastLight(current.light)
+      save((hash) => window.aixelStages.setFinish(target, finish, hash))
+    },
     values: finishValues,
     setValues: setFinishValues,
     picking: picking?.key ?? null,

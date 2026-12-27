@@ -51,7 +51,13 @@ export interface Field {
 const pointText = (p: CellPoint | null): string => (p ? `${p.x}, ${p.y}` : '')
 export const boxText = (b: EdgeBox): string => `${b.x}, ${b.y}, ${b.width}, ${b.height}`
 
-export function fieldsOf(finish: KindFinish, view: KindPanelView, values: Record<string, string> = {}): Field[] {
+type PropFinish = Extract<KindFinish, { kind: 'prop' }>
+
+export function propLightFor(finish: PropFinish, lastLight: PropFinish['light'] = null): NonNullable<PropFinish['light']> {
+  return finish.light ?? lastLight ?? { at: finish.anchor, radius: 96, color: PROP_LIGHT_COLORS.warm }
+}
+
+export function fieldsOf(finish: KindFinish, view: KindPanelView, values: Record<string, string> = {}, lastLight: PropFinish['light'] = null): Field[] {
   const point = (key: string, label: string, p: CellPoint | null, pick: PickKind | null, empty = false): Field =>
     ({ key, label, kind: 'point', empty, value: pointText(p), pick })
   if (finish.kind === 'item') return [
@@ -65,14 +71,15 @@ export function fieldsOf(finish: KindFinish, view: KindPanelView, values: Record
     ])
   }
   if (finish.kind === 'prop') {
+    const light = propLightFor(finish, lastLight)
     return [
       point('anchor', '기준점', finish.anchor, 'edge'),
       { key: 'collision', label: '부딪히는 영역', kind: 'box', empty: false, value: boxText(finish.collision), pick: 'box' },
       { key: 'lightOn', label: '빛', kind: 'light-on', empty: false, value: String(finish.light !== null), pick: null },
       ...((values.lightOn ?? String(finish.light !== null)) === 'true' ? [
-        { key: 'lightColor', label: '빛 색', kind: 'light-color' as const, empty: false, value: finish.light?.color ?? PROP_LIGHT_COLORS.warm, pick: null },
-        { key: 'lightRadius', label: '빛 반지름 (px)', kind: 'light-radius' as const, empty: false, value: String(finish.light?.radius ?? 96), pick: null },
-        point('light', '빛 자리', finish.light?.at ?? finish.anchor, 'edge')
+        { key: 'lightColor', label: '빛 색', kind: 'light-color' as const, empty: false, value: light.color, pick: null },
+        { key: 'lightRadius', label: '빛 반지름 (px)', kind: 'light-radius' as const, empty: false, value: String(light.radius), pick: null },
+        point('light', '빛 자리', light.at, 'edge')
       ] : [])
     ]
   }
@@ -98,7 +105,7 @@ function build(finish: KindFinish, fields: Field[], values: Record<string, strin
     }
     if (next.kind === 'prop') {
       if (field.kind === 'light-on') {
-        next.light = text === 'true' ? next.light ?? { color: PROP_LIGHT_COLORS.warm, radius: 96, at: next.anchor } : null
+        next.light = text === 'true' ? propLightFor(next) : null
         continue
       }
       if (field.kind === 'light-color' && next.light) {
@@ -141,6 +148,8 @@ function build(finish: KindFinish, fields: Field[], values: Record<string, strin
 }
 
 export interface FinishEditing {
+  lastLight: PropFinish['light']
+  rememberLight: (light: NonNullable<PropFinish['light']>) => void
   /** Why the values cannot be saved now (no draft yet, busy), or null. */
   why: string | null
   onSave: (finish: KindFinish) => void
@@ -160,7 +169,7 @@ export interface FinishEditing {
 /** Typed finishing values, saved as one undoable edit (`setFinish`). The stage screen resets them when the values change. */
 function FinishForm({ finish, view, edit }: { finish: KindFinish; view: KindPanelView; edit: FinishEditing }): React.JSX.Element | null {
   const { values, setValues } = edit
-  const fields = fieldsOf(finish, view, values)
+  const fields = fieldsOf(finish, view, values, edit.lastLight)
   const changed = fields.some((field) => values[field.key] !== undefined && values[field.key] !== field.value)
   const next = build(finish, fields, values)
   const why = edit.why ?? (typeof next === 'string' ? next : changed ? null : '변경 없음')
