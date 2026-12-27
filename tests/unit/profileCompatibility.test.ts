@@ -1,3 +1,4 @@
+import { profileChanges } from '../../src/renderer/library/useProfileStep'
 import { describe, expect, it } from 'vitest'
 import { buildTile, EMPTY_TILE } from '../../src/renderer/library/TileFields'
 import { roomCompatibilityWarning } from '../../src/shared/profileCompatibility'
@@ -47,5 +48,24 @@ describe('새 에셋과 게임의 한 칸 크기·시점 비교', () => {
     )
     expect(roomCompatibilityWarning({ ...profile, tileSize: null }, settings)).toBeNull()
     expect(roomCompatibilityWarning(null, settings)).toBeNull()
+  })
+})
+
+describe('이어 만들기', () => {
+  const source = { gameId: 'game', profileVersion: 2 }
+  const before = { ...profile, palette: ['#AA00CC'], paletteRef: { paletteId: 'game-colors', version: 1 } }
+  it('같은 팔레트의 새 판을 따르되 직접 고른 팔레트는 그대로 둔다', () => {
+    const current = { ...before, profileVersion: 3, paletteRef: { ...before.paletteRef, version: 2 } }
+    expect(profileChanges({ ...source, palette: before.paletteRef }, before, current, 32).update.palette).toEqual(current.paletteRef)
+    for (const palette of [null, { paletteId: 'custom', version: 1 }]) {
+      expect(profileChanges({ ...source, palette }, before, current, 32).lines).toEqual([])
+    }
+  })
+  it('경로로 만드는 값 이펙트에는 칸 크기와 화풍을 묻지 않고 시점 변경만 알린다', () => {
+    const current = { ...before, profileVersion: 3, tileSize: null, palette: ['#aa00cc'], style: '물감' }
+    expect(profileChanges(source, before, current)).toEqual({ update: { profileVersion: 3 }, blocked: false, lines: [] })
+    const changed = profileChanges(source, before, { ...current, camera: 'side' })
+    expect(changed.update.viewpoint).toBe('side')
+    expect(changed.lines).toEqual(['시점 · 쿼터뷰 → 옆모습'])
   })
 })

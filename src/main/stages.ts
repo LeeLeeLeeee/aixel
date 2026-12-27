@@ -938,7 +938,8 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_SETUP_IPC.listProfiles, (_event, root: string) => reply(async () => {
     return { profiles: (await listProfiles(await openLibrary(root))).map((profile) => ({
       ...defaultsFor(profile), name: profile.name, folderName: profile.folderName, profileVersion: profile.version,
-      referenceHeight: profile.referenceHeight, tileSize: profile.tileSize, screenHeight: profile.screenHeight, paletteRef: profile.paletteRef ?? null
+      referenceHeight: profile.referenceHeight, tileSize: profile.tileSize, screenHeight: profile.screenHeight, paletteRef: profile.paletteRef ?? null,
+      style: profile.style, styleRef: profile.styleRef
     })) }
   }))
   registerSettingsIpc()

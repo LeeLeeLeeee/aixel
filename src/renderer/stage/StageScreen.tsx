@@ -85,6 +85,7 @@ import { TileMotionCard, TileMotionSetting } from './TileMotionCard'
 import { TILE_MOTION_PAINT } from '../../shared/layered/paint'
 import { LEGACY_TILESET_REMAKE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
 import { MaterialPatternNotice } from './MaterialPatternNotice'
+import { useProfileStep } from '../library/useProfileStep'
 import { coverPlanOf, makeCover } from '../library/coverFirst'
 import { TileCard } from './TileCard'
 import { defaultPaintRun, PaintScriptCard } from './PaintScriptCard'
@@ -1097,9 +1098,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     p.onStage(MANNEQUIN_STAGE, `모형 맞춤${overlap ? ` · ${overlap.text}` : ''}`)
   }
   const [areaReview, setAreaReview] = useState<{ revision: number; draftHash: string; total: number; noticed: AreaPictures[] } | null>(null)
+  const profileStep = useProfileStep(root)
   const materialPlan = !p.classic && kind === 'material' && stage.coverPlan?.journey && !stage.versions.length ? stage.coverPlan : null
   const openCover = async (plan: NonNullable<StageView['coverPlan']>) => {
-    const made = await makeCover(root, assetId, plan, !stage.coverPlan)
+    const update = await profileStep.review(plan, stage.materialProfile, plan.tileSize)
+    if (!update) return
+    const made = await makeCover(root, assetId, plan, !stage.coverPlan, update)
     if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: made.stageId, note: made.note })
     else p.setMessage(made.error)
   }
@@ -2383,7 +2387,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         return started.ok ? null : started.error
       }
     } : undefined
-    return <><TileWorkspace screenHeight={sendGame.screenHeight} nativeTileset={nativeTileset} tilePack={tilePack} materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
+    return <>{profileStep.dialog}<TileWorkspace screenHeight={sendGame.screenHeight} nativeTileset={nativeTileset} tilePack={tilePack} materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
       edgeRun={edgeRun} onRemakeTileset={remakeTileset} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       bar={<>{gamePicker}{sendSaved}
       {remakeTileset ? <button type="button" className="ws-btn" onClick={remakeTileset}>

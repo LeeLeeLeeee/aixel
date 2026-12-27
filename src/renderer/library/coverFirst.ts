@@ -58,7 +58,7 @@ export function coverMaterialSettings(tileset: Pick<TilesetSettings, 'tileSize' 
 }
 
 /** The cover from the material's confirmed 마무리; it opens on AI 타일 like a cover made on the form, also from a plan saved before AI 타일. */
-export async function makeCover(root: string, materialId: string, plan: CoverPlan, legacy: boolean): Promise<{ ok: true; assetId: string; stageId: string; note?: string } | { ok: false; error: string }> {
+export async function makeCover(root: string, materialId: string, plan: CoverPlan, legacy: boolean, update: import('./useProfileStep').ProfileUpdate = {}): Promise<{ ok: true; assetId: string; stageId: string; note?: string } | { ok: false; error: string }> {
   const listed = await window.aixelStageSetup.listAssetOutputs(root)
   if (!listed.ok) return { ok: false, error: listed.error }
   const material = listed.outputs.find(({ assetId }) => assetId === materialId)
@@ -70,13 +70,16 @@ export async function makeCover(root: string, materialId: string, plan: CoverPla
   const side = join?.side ?? 'upper'
   const otherSide = side === 'upper' ? 'lower' : 'upper'
   const pin = { slot: side, assetId: materialId, version: material.version, name: material.name }
-  const profile = { scene: plan.scene, gameId: plan.gameId, profileVersion: plan.profileVersion, palette: plan.palette }
+  // The lock checks the original plan. Only the next asset takes the refreshed defaults.
+  const { viewpoint, styleRef, ...values } = update
+  const next = { ...plan, ...values, view: viewpoint ?? plan.view }
+  const profile = { scene: plan.scene, gameId: plan.gameId, profileVersion: next.profileVersion, palette: next.palette, styleRef }
   if (typeof join?.other === 'string') {
     const description = join.other
     const made = await window.aixelStageSetup.createAsset({
       root, name: coverMaterialName(description), request: description, ...profile,
-      settings: coverMaterialSettings(plan),
-      coverPlan: { ...plan, join: { side: otherSide, other: pin } },
+      settings: coverMaterialSettings(next),
+      coverPlan: { ...next, join: { side: otherSide, other: pin } },
       coverFrom: { materialId, plan }
     })
     return made.ok ? { ...made, stageId: '01-design', note: '다음 재질의 시안을 받고 마무리를 확정하면 타일셋을 만들 수 있습니다.' } : made
@@ -85,7 +88,7 @@ export async function makeCover(root: string, materialId: string, plan: CoverPla
   const current = { source: 'asset' as const, assetId: materialId }
   const picked = other && { source: 'asset' as const, assetId: other.assetId }
   const tileset: TilesetSettings = {
-    tileSize: plan.tileSize, view: plan.view, layout: plan.layout,
+    tileSize: plan.tileSize, view: next.view, layout: plan.layout,
     upper: side === 'lower' && picked ? picked : current,
     lower: side === 'lower' ? current : picked ?? { source: 'empty' }, ...(plan.motion && { motion: plan.motion })
   }

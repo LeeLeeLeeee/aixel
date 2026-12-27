@@ -403,7 +403,11 @@ export interface StageDefaults {
   tileSize?: { width: number; height: number } | null
   /** M26. The library palette the profile links (listProfiles), the new-asset form's default palette. */
   paletteRef?: PaletteRef | null
+  style?: string | null
+  styleRef?: import('./styles').StyleRef | null
 }
+
+export type DrawingProfile = Pick<StageDefaults, 'view' | 'camera' | 'tileSize' | 'palette' | 'paletteRef' | 'style' | 'styleRef'>
 
 /** The label people see for a game profile. */
 export function gameLabel({ gameId, name, folderName }: { gameId: string | null; name?: string; folderName?: string }): string {
@@ -516,6 +520,7 @@ export interface StageView {
   gridRedraw?: GridRedraw
   /** null allows fallback to a plan kept by an older app. */
   coverPlan?: CoverPlan | null
+  materialProfile?: DrawingProfile
   /** The current 모형 picture and transparent guide, with the latest edit still in the draft history. */
   model?: { picture: string; guide: string; lastEdit: string | null }
   tilesetUpdates?: TilesetMaterialUpdate[]
