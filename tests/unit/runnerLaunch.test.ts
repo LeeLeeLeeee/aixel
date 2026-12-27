@@ -406,7 +406,7 @@ describe('runner picture review groups', () => {
       expect(ended).toMatchObject({ state: 'done', decision: 'accepted', message: '부위마다 그림을 따로 두 번 검토했습니다.', progress: { done: 4, total: 4 } })
       expect(completeStageCli).toHaveBeenCalledExactlyOnceWith(
         expect.anything(), cwd, answers[3], expect.any(Function), JSON.stringify(answers.slice(0, 3)), runId, expect.any(Function),
-        { signal: expect.any(AbortSignal), progress: expect.any(Function) }
+        { signal: expect.any(AbortSignal), progress: expect.any(Function), look: expect.any(Function) }
       )
     } else {
       expect(completeStageCli).not.toHaveBeenCalled()
