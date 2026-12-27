@@ -480,6 +480,7 @@ contextBridge.exposeInMainWorld('aixelCleanup', cleanupApi)
 import { PALETTE_IPC, type AixelPalettesApi } from '../shared/palettes'
 
 const palettesApi: AixelPalettesApi = {
+  picture: (root, assetId) => ipcRenderer.invoke(PALETTE_IPC.picture, root, assetId),
   list: (root) => ipcRenderer.invoke(PALETTE_IPC.list, root),
   read: (root, paletteId, version) => ipcRenderer.invoke(PALETTE_IPC.read, root, paletteId, version),
   usage: (root, paletteId) => ipcRenderer.invoke(PALETTE_IPC.usage, root, paletteId),

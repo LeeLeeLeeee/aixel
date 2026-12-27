@@ -8,7 +8,7 @@ import { PIXEL_EXPORT_STAGE } from '../../src/core/methods/pixel'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import {
   assetPaletteState, createPalette, listPalettes, paletteUsage, previewPaletteSave,
-  readAssetPalette, readPalette, readPaletteFile, removePalette, savePalette, writePaletteGpl
+  readAssetPalette, readPalette, readPaletteFile, removePalette, savePalette, usedPictureColors, writePaletteGpl
 } from '../../src/core/palette'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
@@ -158,6 +158,21 @@ describe('library palettes', () => {
     await writeJsonAtomic(request, { palette: profile })
     expect(await readAssetPalette(asset)).toEqual(profile)
     expect(await assetPaletteState(asset)).toEqual({ state: 'profile', palette: profile, currentVersion: null, changed: false })
+  })
+
+  test('keeps palette order across cuts and skips transparent, translucent and unused colors', async () => {
+    const asset = await createAsset(await tempLibrary(), { kind: 'effect', method: 'pixel', name: '불씨' })
+    const first = blankImage(3, 1)
+    setPixel(first, 0, 0, DARK)
+    setPixel(first, 1, 0, '#ffffff')
+    first.data[7] = 128
+    const doc = pixelDocument(3, 1, [RED, '#ffff00', DARK, '#ffffff'], await asset.blobs.put(encodePng(first), 'png'))
+    const layer = doc.layers[0]
+    if (layer.kind !== 'pixel') throw new Error('pixel')
+    setPixel(first, 2, 0, RED)
+    doc.frames.push({ id: 'f2', durationMs: 100 })
+    layer.cels.f2 = { image: await asset.blobs.put(encodePng(first), 'png'), x: 0, y: 0, z: 0 }
+    expect(await usedPictureColors(asset, doc)).toEqual([RED, DARK])
   })
 
   test('counts opaque visible colors once per linked asset, preferring confirmed pictures', async () => {

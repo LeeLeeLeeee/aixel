@@ -865,6 +865,7 @@ input.step-chips-type {
 
 /* M26 팔레트: the library card and 「라이브러리 › 팔레트 › 이름」 */
 .pal-card { margin-top: 16px; }
+.pal-source .btn[aria-pressed='true'] { color: #fff; background: #404040; }
 .pal-row { gap: 2px; padding: 4px 0; }
 /* W66 (U3): the button keeps its width when it asks for the second press, so the row does not move. */
 .pal-row .pal-remove { min-width: 10em; }

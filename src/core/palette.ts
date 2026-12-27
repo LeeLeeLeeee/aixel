@@ -294,6 +294,14 @@ async function addOpaquePictureColors(
   }
 }
 
+/** Keep the palette order, then any visible colors outside the document palette. */
+export async function usedPictureColors(asset: AssetHandle, doc: PixelDocument): Promise<string[]> {
+  const seen = new Set<string>()
+  await addOpaquePictureColors(asset, doc, seen)
+  const ordered = doc.palette.map((color) => color.toLowerCase()).filter((color) => seen.delete(color))
+  return [...ordered, ...seen]
+}
+
 export async function paletteUsage(lib: Library, id: string): Promise<PaletteColorUsage> {
   await readPalette(lib, id)
   const usage = usageFor(await readPaletteUses(lib), id)
