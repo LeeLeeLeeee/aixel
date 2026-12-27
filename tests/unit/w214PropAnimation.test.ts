@@ -180,3 +180,23 @@ it('레이어 소품과 문틀에는 만들지 않는다', async () => {
   await finish()
   await expect(open()).rejects.toThrow('문틀과 레이어 소품에는')
 })
+
+it('보내기 전에 소품 이름과 컷 수를 묻고, 보낼 수 없는 작업본은 묻지 않고 까닭을 알린다', async () => {
+  await finish()
+  await swing()
+  const asked: string[] = []
+  const send = (version: number, answer: boolean) => sendToGame(lib, id(), version, { confirmProp: async (name, cuts) => { asked.push(`${name} ${cuts}`); return answer } })
+  await expect(send(1, false)).rejects.toThrow('확정하지 않았습니다')
+  expect(asked.splice(0)).toEqual(['괘종시계 2'])
+  await expect(files()).rejects.toThrow()
+
+  const retouched = box(5)
+  setPixel(retouched, 9, 20, DARK)
+  await finish(retouched)
+  await expect(send(1, true)).rejects.toThrow('2판이 확정됐습니다')
+  await expect(send(2, true)).rejects.toThrow('성공 연출을 다시 열어 주세요')
+  expect(asked).toEqual([])
+  await open()
+  await send(2, true)
+  expect((await propJson()).animation?.frameCount).toBe(2)
+})

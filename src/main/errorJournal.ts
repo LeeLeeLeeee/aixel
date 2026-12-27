@@ -58,7 +58,7 @@ function replyError(value: unknown): string | undefined {
 
 /** Answers that ask the person to look again or wait: nothing failed, so the 오류 list does not keep them. */
 const REFUSALS = [
-  /이미 (?:게임에 )?(?:보낸|보냈습니다)|사용자가 취소|사람이 취소|자르기(?:를| 작업을) 취소|자르기를 그만뒀습니다|이미 다시 보내고 있습니다|자르는 중입니다|다시 요청으로 끊음|^확정을 막는 검사 문제가 있어|^검사 문제 \d+개 · 고친 뒤 다시 확정/,
+  /이미 (?:게임에 )?(?:보낸|보냈습니다)|사용자가 취소|사람이 취소|자르기(?:를| 작업을) 취소|자르기를 그만뒀습니다|이미 다시 보내고 있습니다|자르는 중입니다|다시 요청으로 끊음|성공 연출을 확정하지 않았습니다|^확정을 막는 검사 문제가 있어|^검사 문제 \d+개 · 고친 뒤 다시 확정/,
   // The draft, version or choice the screen showed is no longer the current one. Changed stored files are not among these.
   /바뀌었습니다[^\n]*(?:다시|최신|현재|새로)|바뀌어[^\n]*않았습니다|(?:작업본|시작 판|기록|보고 있던 판|시안|후보|제안|선택|획)[이가] 바뀌었습니다|작업본이 다릅니다|before와 (?:달라|다릅니다)/,
   // Another run or request has to end first.

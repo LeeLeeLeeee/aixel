@@ -277,14 +277,16 @@ Run this exact command: ${commandText(command)}. Open view/room.png, view/parts.
 
 async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selectedOnly = false) {
   const { task, baseDocument: doc, asset } = prepared
-  if (task.kind !== 'stage' || !task.tilePack || !doc) throw new Error('타일 제작 실행을 다시 열어 주세요.')
-  const only = task.tilePack.part
+  // A check of the working draft draws no part again: every picture comes from the draft.
+  const draft = task.kind === 'check'
+  const only = draft ? [] : task.kind === 'stage' ? task.tilePack?.part : undefined
+  if (only === undefined || !doc) throw new Error('타일 제작 실행을 다시 열어 주세요.')
   const images = new Map<string, Rgba>()
   const problems: string[] = [], notices: string[] = [], faint: string[] = []
   const size = doc.width
   const colors = new Set(doc.palette)
   const base = doc.finish?.kind === 'material' ? doc.finish.terrainPack : undefined
-  if (!(await lstat(join(folder, 'out')).catch(() => null))?.isDirectory()) {
+  if (!draft && !(await lstat(join(folder, 'out')).catch(() => null))?.isDirectory()) {
     return { images, problems: ['out 폴더에서 타일 그림을 읽을 수 없습니다.'], notices, faint, layout: savedLayout(doc) }
   }
   let pack = savedLayout(doc)
@@ -318,7 +320,12 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
     }
     const frame = doc.frames.find(({ id }) => id === part.id)
     const saved = base?.pictures.find(({ id }) => id === part.id)
-    if (frame) images.set(part.id, decodePng(await framePng(asset, doc, frame.id)))
+    if (frame) {
+      const image = decodePng(await framePng(asset, doc, frame.id))
+      const problem = draft && checkTilePackPicture(image, part, size, colors)
+      if (problem) problems.push(problem)
+      images.set(part.id, image)
+    }
     else if (saved) images.set(part.id, decodePng(await asset.blobs.get(saved.picture)))
   }
   if (assembled) for (const width of [1, 2, 3]) {
@@ -342,10 +349,10 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
   }
   if (!assembled && main) {
     for (const [id, image] of bases.slice(1)) {
-      if (!drawsPart('base-1', only, assembled) && !drawsPart(id, only, assembled)) continue
+      if (!draft && !drawsPart('base-1', only, assembled) && !drawsPart(id, only, assembled)) continue
       if (image?.width !== main.width || image.height !== main.height) continue
       const likeness = tilePackLikeness(main, image)
-      if (likeness === 'same') problems.push(`${id} · base-1과 거의 같습니다. 안쪽 무늬를 다르게 그려 주세요.`)
+      if (likeness === 'same') (draft ? faint : problems).push(`${id} · base-1과 거의 같습니다. 안쪽 무늬를 다르게 그려 주세요.`)
       if (likeness === 'faint') faint.push(`${id}와 base-1의 차이가 옅습니다.`)
     }
   }
@@ -371,6 +378,11 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
     }
   }
   return { images, problems, notices, faint, layout: pack }
+}
+
+export async function tilePackDraft(prepared: PreparedStageRun, folder: string) {
+  const { problems, notices, faint } = await tilePackOutputs(prepared, folder)
+  return { problems, notices: [...notices, ...faint] }
 }
 
 export async function completeTilePackCli(prepared: PreparedStageRun, folder: string) {

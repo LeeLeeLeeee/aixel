@@ -7,7 +7,7 @@ import { exportTileFiles } from '../../src/core/kinds/tileExport'
 import { createPalette } from '../../src/core/palette'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { confirmStage, openStage, prepareStageRun } from '../../src/core/stages'
+import { confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { saveTilePack } from '../../src/core/stages/runs'
 import { completeTilePackCli, prepareTilePackCli } from '../../src/core/stages/tilePackRun'
@@ -73,6 +73,27 @@ it.skipIf(!pythonPath)('AI 마루의 새 바탕, 부분 재시도, 예전 확정
   expect(pixelAt(retried, 1, 7)).toBe(colors[1])
   expect(await picture(partial.document, 'base-3')).toEqual(await picture(old, 'base-3'))
   expect(partial.document.finish).toEqual(old.finish)
+
+  // A person's edit makes the checks stale; the app's own check judges the draft without any AI output.
+  const drafts = new StageStore<typeof old>(asset, target.stageId)
+  const recheck = async (cell: string | null) => {
+    const draft = await drafts.readDraft()
+    const edited = structuredClone(old)
+    const image = tile(false, 0)
+    if (cell) setPixel(image, 8, 8, cell)
+    else image.data[(8 * size + 8) * 4 + 3] = 0
+    const cels = edited.layers.find(entry => entry.kind === 'pixel')!.cels
+    cels['base-1'].image = await asset.blobs.put(encodePng(image), 'png')
+    await drafts.replaceDraft(edited, 'human', draft.origin!, draft)
+    expect((await openStage(target)).confirmWhy).not.toBeNull()
+    const run = await prepareStageRun({ target, worker: { type: 'app', job: 'script', name: '검사' }, task: { kind: 'check', question: '다시 검사' },
+      seenDraftHash: documentHash(edited) }, options)
+    await runPixelStage(run, await tempDir())
+    return openStage(target)
+  }
+  expect((await recheck(colors[1])).confirmWhy).toBeNull()
+  expect((await recheck(null)).checks?.checks.find(({ id }) => id === 'tileFinish')?.text).toContain('빈 칸 없이')
+  await drafts.replaceDraft(old, 'human', (await drafts.readDraft()).origin!, await drafts.readDraft())
 
   // The one redrawn base is checked against base-1 like a full run. Other parts stay free to change.
   await writeFile(join(out, 'base-2.png'), encodePng(tile(false, 0)))

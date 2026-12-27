@@ -1205,7 +1205,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   if (KIND_JUDGED_STAGES.includes(ctx.id)) {
     await assertStageInputs(prepared)
     const tile = await readTileRequest(ctx.asset)
-    if (tile && ctx.def.kindPanel === tile.settings.kind) return runTileFinishing(prepared, dir, options)
+    if (tile && (ctx.def.kindPanel === tile.settings.kind || (tile.settings.kind === 'tileset' && ctx.id === MATERIAL_FINISH_STAGE))) return runTileFinishing(prepared, dir, options)
     if (tile && ctx.def.kindPanel === 'tile-motion') return runTileMotion(prepared, dir, options)
     return runKindFinishing(prepared, dir, options)
   }

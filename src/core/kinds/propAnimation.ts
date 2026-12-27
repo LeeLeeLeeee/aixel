@@ -53,14 +53,14 @@ export async function pendingPropAnimation(asset: AssetHandle) {
   const hash = documentHash(draft.document)
   const source = await new StageStore<PixelDocument>(asset, PROP_FINISH_STAGE).latestVersion()
   if (!source || (latest?.documentHash === hash && await onSamePicture(asset, latest.inputs, source))) return null
-  return { stage, source, draft, count, hash }
+  return { stage, source, draft, count, hash, moved: !await onSamePicture(asset, draft.origin?.inputs, source) }
 }
+
+export const PROP_ANIMATION_CHANGED = '성공 연출이나 마무리 그림이 바뀌었습니다. 성공 연출을 다시 열어 주세요.'
 
 export async function confirmPendingProp(asset: AssetHandle, hash: string) {
   const pending = await pendingPropAnimation(asset)
-  if (!pending || pending.hash !== hash || !await onSamePicture(asset, pending.draft.origin?.inputs, pending.source)) {
-    throw new Error('성공 연출이나 마무리 그림이 바뀌었습니다. 성공 연출을 다시 열어 주세요.')
-  }
+  if (!pending || pending.hash !== hash || pending.moved) throw new Error(PROP_ANIMATION_CHANGED)
   const { stage, source, draft, count } = pending
   if (draft.document.width * count > PROP_ANIMATION_MAX_SHEET) throw new Error(propAnimationTooWide(draft.document.width))
   await stage.commitVersion('human', [versionRef(asset, source)], hash)

@@ -21,7 +21,7 @@ import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
 import { assertStageInputs, tileMaterialPictures, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { isBoxWall, MATERIAL_FINISH_STAGE, tilesetTileSize, type TileKindSettings } from '../../shared/tileKinds'
 import { quarterOutputs } from './quarterTileRun'
-import { tilePackChecks } from './tilePackRun'
+import { tilePackChecks, tilePackDraft } from './tilePackRun'
 import { rigCheck } from './rigStages'
 import { TILE_PACK_BASES } from '../../shared/tilePack'
 
@@ -50,10 +50,10 @@ async function tileCuts(prepared: PreparedStageRun, output: TileRunOutput, files
 export async function runTileFinishing(prepared: PreparedStageRun, dir: string, options: PixelStageOptions): Promise<PixelStageResult> {
   const { asset, ctx } = prepared
   const settings = (await readTileRequest(asset))?.settings
-  if (ctx.id === MATERIAL_FINISH_STAGE && settings?.kind === 'tileset' && prepared.task.kind === 'check' &&
-      prepared.baseDocument?.finish?.kind === 'tileset') {
+  if (ctx.id === MATERIAL_FINISH_STAGE && settings?.kind === 'tileset' && prepared.task.kind === 'check' && prepared.baseDocument?.finish) {
     const document = prepared.baseDocument
-    const { problems, notices } = await quarterOutputs(prepared, dir, settings.tileset)
+    const { problems, notices } = document.finish?.kind === 'tileset'
+      ? await quarterOutputs(prepared, dir, settings.tileset) : await tilePackDraft(prepared, dir)
     const checks = tilePackChecks(notices, document.frames[0].id)
     if (problems.length) checks.unshift(rigCheck('tileFinish', false, problems.join('\n'), 'block'))
     await saveChecks(prepared, options, { checks, proposals: [] })
