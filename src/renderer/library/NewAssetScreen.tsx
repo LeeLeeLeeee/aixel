@@ -81,6 +81,7 @@ export interface SketchCharacterFields {
 
 // ── 새 에셋 만들기 ─────────────────────────────────────────
 
+const DESIGN_COUNT_KEY = 'aixel.newAsset.designCount'
 export const LAST_PROFILE_KEY = 'aixel.newAsset.gameId'
 const METHODS = ['픽셀', PICTURE_SET_LABEL, '2D 그림', '3D'] as const
 /** 4-2: what each method makes, shown under the picks for the picked one. */
@@ -370,7 +371,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }))
   const { composition, mannequinReference, ownHeight, size, timesTyped } = character
   const [goal, setGoal] = useState<CharacterGoal>('move')
-  const [designCount, setDesignCount] = useState(3)
+  const [designCount, setDesignCount] = useState(() => {
+    const count = Number(localStorage.getItem(DESIGN_COUNT_KEY))
+    return Number.isInteger(count) && count >= 1 && count <= 9 ? count : 3
+  })
   // W91 ④: the plan version a picked 시안's character uses, offered in 몸 틀 (see `bodyChoices`).
   const [startPlan, setStartPlan] = useState<{ id: string; version: number } | null>(null)
   /** W91 리뷰 2-4: when the person last changed 몸 틀, 모형 or 방향 세트 by hand, and the picked 시안 already applied. */
@@ -1135,7 +1139,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setBodyValue('biped')
       setGoal('move')
       setCharacter({ ...EMPTY_CHARACTER, composition, timesTyped })
-      setDesignCount(3)
       setPastedPicture(null)
       setStartPlan(null)
       if (shapeStart && tileset) openTilesetStart(root, made.assetId, tileset)
@@ -1164,7 +1167,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : await window.aixelStageSetup.createCharacter({ ...asked, portraitReference: portraitSource?.ref, viewpoint: camera, goal, composition, initialPose: effectivePose, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
         mannequinReference: !portrait && mannequinReference, ...(sizeTimes === undefined ? {} : { sizeTimes }) })
     if (!made.ok) return made
-    if (!directStart) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
+    if (!directStart) {
+      saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
+      localStorage.setItem(DESIGN_COUNT_KEY, String(count))
+    }
     return { ok: true, assetId: made.assetId }
   }
 

@@ -494,7 +494,7 @@ const palettesApi: AixelPalettesApi = {
 
 contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)
 
-import { STYLE_IPC, type AixelStylesApi, type PixelizationDisplay } from '../shared/styles'
+import { STYLE_IPC, type AixelStylesApi, type DesignJob, type PixelizationDisplay } from '../shared/styles'
 
 const stylesApi: AixelStylesApi = {
   list: (...args) => ipcRenderer.invoke(STYLE_IPC.list, ...args),
@@ -522,6 +522,12 @@ const stylesApi: AixelStylesApi = {
   suggestFeatures: (...args) => ipcRenderer.invoke(STYLE_IPC.suggestFeatures, ...args),
   redraw: (...args) => ipcRenderer.invoke(STYLE_IPC.redraw, ...args),
   cancelRedraw: (...args) => ipcRenderer.invoke(STYLE_IPC.cancelRedraw, ...args),
+  designJobs: () => ipcRenderer.invoke(STYLE_IPC.designJobs),
+  onDesignJobs(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, jobs: DesignJob[]): void => listener(jobs)
+    ipcRenderer.on(STYLE_IPC.onDesignJobs, handler)
+    return () => ipcRenderer.removeListener(STYLE_IPC.onDesignJobs, handler)
+  },
   async pixelize(input, progress) {
     const handler = (_event: Electron.IpcRendererEvent, runId: string, display: PixelizationDisplay) => {
       if (runId === input.runId) progress?.(display)

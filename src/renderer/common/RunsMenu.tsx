@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { isMotionStage, type MotionAction } from '../../shared/motions'
 import { reconnectingWords, resolvedCodexFailure, RUN_END_WORDS, runEndWords } from '../workspace/runEndWords'
 import { isAssetRun, isBodySketchTarget, type RunQueueView, type RunView } from '../../shared/runs'
+import type { DesignJob } from '../../shared/styles'
 import type { StageView } from '../../shared/stages'
 import { assetStageKey, codexFailures, runDestination, targetKey } from './runQueue'
 import { usePopClose } from '../stage/usePopClose'
@@ -63,6 +64,22 @@ export function useMotionActions(root: string | null): MotionAction[] | null {
 }
 
 
+export function useDesignJobs(root: string | null): DesignJob[] {
+  const [jobs, setJobs] = useState<DesignJob[]>([])
+  useEffect(() => {
+    let pushed = false
+    const off = window.aixelStyles.onDesignJobs((items) => {
+      pushed = true
+      setJobs(items)
+    })
+    void window.aixelStyles.designJobs().then((items) => {
+      if (!pushed) setJobs(items)
+    })
+    return () => { pushed = true; off() }
+  }, [])
+  return useMemo(() => jobs.filter((job) => job.root === root), [jobs, root])
+}
+
 type StageStatus = { label: string; committedAt?: string }
 const noStages = new Map<string, StageStatus>()
 
@@ -117,6 +134,8 @@ export function RunsMenu({ root, queue, localWork, disabledWhy }: { disabledWhy?
   const close = useCallback(() => setOpen(false), [])
   usePopClose(open, menu, close, true)
   const [now, setNow] = useState(Date.now())
+  const jobs = useDesignJobs(root)
+  const drawing = jobs[0]
   const pending = queue?.pending ?? []
   const resultKeys = new Set(pending.map(targetKey))
   const actions = (nav?.actions ?? noActions).filter((a) => a.kind !== 'waiting' || !resultKeys.has(assetStageKey(a.target)))
@@ -128,26 +147,46 @@ export function RunsMenu({ root, queue, localWork, disabledWhy }: { disabledWhy?
     !resolvedCodexFailure(run, stages.get(assetStageKey(run.target))?.committedAt))
   const runs = [...active, ...pending, ...failed]
   useEffect(() => {
-    if (!open && !focus) return
+    if (!open && !focus && !drawing) return
     setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [open, focus?.runId])
+  }, [open, focus?.runId, drawing?.runId])
   useEffect(() => {
-    if (!runs.length && !actions.length) setOpen(false)
-  }, [runs.length, actions.length])
-  const activity = pending.length ? waitWords.pending(pending.length)
+    if (!runs.length && !actions.length && !jobs.length) setOpen(false)
+  }, [runs.length, actions.length, jobs.length])
+  const activity = drawing ? [drawing.progress, elapsedText(drawing.startedAt, now),
+    jobs.length + active.length > 1 ? queueText(jobs.length + (queue?.running.length ?? 0), queue?.waiting.length ?? 0) : '',
+    pending.length ? waitWords.pending(pending.length) : ''].filter(Boolean).join(' · ')
+    : pending.length ? waitWords.pending(pending.length)
     : focus ? waitText(focus, now, stages.get(assetStageKey(focus.target))?.label ?? '')
     : !active.length && localWork ? localWork : queue ? queueText(queue.running.length, queue.waiting.length) : ''
   const needsAction = actions.length + failed.length
   const actionText = needsAction ? `조치 ${needsAction}개` : ''
-  const text = needsAction && !pending.length && !active.length && !localWork ? actionText : [activity, actionText].filter(Boolean).join(' · ')
-  if (!nav || (!runs.length && !actions.length)) return <span className="top-runs">{text}</span>
+  const text = needsAction && !pending.length && !active.length && !drawing && !localWork ? actionText : [activity, actionText].filter(Boolean).join(' · ')
+  if (!nav || (!runs.length && !actions.length && !jobs.length)) return <span className="top-runs">{text}</span>
   return (
     <span className="top-runs" ref={menu}>
       <button type="button" className={pending.length ? 'btn btn-sm run-pending' : 'btn btn-sm'} aria-expanded={open} onClick={() => setOpen(!open)}>{text} {open ? '▴' : '▾'}</button>
       {open ? (
         <ul className="runs-menu" aria-label="도는 실행">
+          {jobs.map(({ target, progress, startedAt, runId }) => {
+            if (!target) return <li key={runId}><p>{progress} · {elapsedText(startedAt, now)}</p></li>
+            const { assetId, stageId } = target
+            const here = nav.current?.assetId === assetId && nav.current.stageId === stageId
+            return (
+              <li key={runId}>
+                <div>
+                  <p className="strong">{nav.nameOf(assetId)}</p>
+                  <p className="hint">{progress} · {elapsedText(startedAt, now)}</p>
+                </div>
+                <button type="button" className="btn btn-sm" disabled={here || !!disabledWhy} title={disabledWhy} onClick={() => {
+                  setOpen(false)
+                  nav.open({ target })
+                }}>{here ? '보는 중' : '그 화면으로'}</button>
+              </li>
+            )
+          })}
           {runs.map((run) => {
             const asset = isAssetRun(run) ? run.target : null
             const here = run.state !== 'done' && !!asset && nav.current?.assetId === asset.assetId && nav.current.stageId === asset.stageId

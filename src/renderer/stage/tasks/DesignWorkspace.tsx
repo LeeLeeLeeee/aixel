@@ -182,6 +182,13 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     p.onPick(id)
   }
   const locked = p.busy || running || flow.redrawing || flow.pixelizing || !!flow.edit
+  const sole = !picked && !stage.versions.length && candidates.length === 1 ? candidates[0].id : null
+  const autoPicked = useRef<string | null>(null)
+  useEffect(() => {
+    if (!sole || locked || autoPicked.current === sole) return
+    autoPicked.current = sole
+    p.onPick(sole)
+  }, [sole, locked, p.onPick])
   const resultWoke = improve.state.kind === 'ready' ? flow.record?.last?.runId : pixel.state.kind === 'ready' ? pixel.shown?.runId : null
   useEffect(() => {
     if (!resultWoke || navigated.current) return

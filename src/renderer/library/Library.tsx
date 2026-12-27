@@ -24,7 +24,7 @@ import type { DesignSelection } from './InputFields'
 import { SentNext } from '../common/SentNext'
 import { fitScale } from '../common/images'
 import type { MotionAction } from '../../shared/motions'
-import { MOTION_ACTION_WORDS, RunNavContext } from '../common/RunsMenu'
+import { MOTION_ACTION_WORDS, RunNavContext, useDesignJobs } from '../common/RunsMenu'
 import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, elapsedText, filterCounts, stepWords, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
@@ -300,10 +300,11 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
     const stageIds = palettePictureStageIds(stages.map(({ def }) => def), exportStages.get(row.assetId) ?? '04-touch')
     return stages.some(({ def, versions }) => versions.length > 0 && stageIds.includes(def.id))
   }) ?? [] : []
+  const jobs = useDesignJobs(library?.root ?? null)
   const queue = useRunQueue(library?.root ?? null)
   const runs = useMemo<RunView[]>(() => (queue ? [...queue.running, ...queue.waiting, ...queue.recent].filter(isAssetRun) : []), [queue])
   const [now, setNow] = useState(Date.now)
-  const timing = runs.some((run) => run.state === 'running' && run.startedAt)
+  const timing = jobs.some((job) => job.target) || runs.some((run) => run.state === 'running' && run.startedAt)
   useEffect(() => {
     if (!timing) return
     setNow(Date.now())
@@ -324,7 +325,12 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
         const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId), row.oldMotions, now, row.pendingMotions, row.wholeMotions)
         const actions = pending || row.problem || row.migrationState ? [] : (motionActions ?? []).filter(({ target }) => target.assetId === row.assetId)
         const firstAction = actions[0]
-        const status: AssetStatus | null = pending ? null : firstAction ? {
+        const job = jobs.find((item) => item.target?.assetId === row.assetId)
+        const status: AssetStatus | null = job?.target ? {
+          stageLabel: row.stageLabel, stageSub: '', openStageId: job.target.stageId,
+          chip: { tone: 'work', text: CHIP_WORDS.work },
+          text: job.progress + ' · ' + elapsedText(job.startedAt, now)
+        } : pending ? null : firstAction ? {
           ...(stageStatus ?? { stageLabel: row.stageLabel, stageSub: '', text: row.stateText }),
           openStageId: stageStatus?.openStageId ?? firstAction.target.stageId,
           chip: { tone: 'mine', text: CHIP_WORDS.mine }
@@ -341,7 +347,7 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
         }
       })
     return [...assets, ...library.effectSets.map(setRow)]
-  }, [library, views, runs, now, motionActions, queue, failed])
+  }, [library, views, jobs, runs, now, motionActions, queue, failed])
   const root = library?.root ?? null
   const order = taskOrder?.root === root ? taskOrder : null
   const settled = read && queue !== null && motionActions !== null

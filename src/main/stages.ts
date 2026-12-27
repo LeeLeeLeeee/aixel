@@ -1,3 +1,4 @@
+import { trackDesignJob } from './designJobs'
 import { swapReferenceLimbs } from '../core/stages/referenceLimbDepth'
 import { listRigConfigurations, switchRigConfiguration } from '../core/stages/rigConfigurations'
 import { runService } from './runner/service'
@@ -367,14 +368,15 @@ export function registerStageIpc(): void {
       return readCharacterTasks(target)
     })
   )
-  handleErrorIpc(CHARACTER_TASK_IPC.requestCleanupAdvice, '정리 추천 요청', 'ipc-rejected', (_event, target: CharacterTaskTarget, request: CleanupAdviceRequest) =>
+  handleErrorIpc(CHARACTER_TASK_IPC.requestCleanupAdvice, '정리 추천 요청', 'ipc-rejected', ({ sender }, target: CharacterTaskTarget, request: CleanupAdviceRequest) =>
     taskResult(target, async () => {
       const { dir } = await stageAsset(target)
       pixelIdle(target)
       if (advising.has(dir)) throw new Error('이 픽셀 원본의 정리 추천을 받고 있습니다.')
       advising.add(dir)
       try {
-        await requestTaskCleanupAdvice(target, request, (cwd) => codexCleanupJudge(request.choice, cwd))
+        await trackDesignJob(sender, target.root, '손질 방법 살펴보는 중', () =>
+          requestTaskCleanupAdvice(target, request, (cwd) => codexCleanupJudge(request.choice, cwd)))
       } finally {
         advising.delete(dir)
       }
@@ -460,11 +462,11 @@ export function registerStageIpc(): void {
     active.abort.abort(new Error('그림 요청을 취소했습니다.'))
     return true
   })
-  handleErrorIpc(STAGE_IPC.requestLayerPictures, '그림 요청', 'ipc-rejected', async (event, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
+  const requestLayerPictures = async (sender: WebContents, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
     const id = request.runId ?? newLayerPictureRunId()
     if (!layerPictureRunIdPattern.test(id) || layerPictureRequests.has(id)) return { ok: false, error: '이미 사용 중인 그림 요청 번호입니다.' }
     const abort = new AbortController()
-    const active = { owner: event.sender.id, abort, finished: false }
+    const active = { owner: sender.id, abort, finished: false }
     layerPictureRequests.set(id, active)
     const startedAt = new Date().toISOString()
     try {
@@ -501,7 +503,9 @@ export function registerStageIpc(): void {
     } finally {
       layerPictureRequests.delete(id)
     }
-  })
+  }
+  handleErrorIpc(STAGE_IPC.requestLayerPictures, '그림 요청', 'ipc-rejected', ({ sender }, target: StageTarget, hash: string, request: LayerPictureRequest) =>
+    trackDesignJob(sender, target, '겹 그림 그리는 중', () => requestLayerPictures(sender, target, hash, request)))
   ipcMain.handle(STAGE_IPC.layerPictureHistory, (_event, target: StageTarget): Promise<LayerPictureHistory> => reply(async () => {
     const { asset, basis } = await layerPictureDraft(target)
     return { runs: await readLayerPictureRuns(asset, basis) }
@@ -712,7 +716,7 @@ export function registerStageIpc(): void {
   handleErrorIpc(STAGE_IPC.putTileMotionPattern, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, hash: string, png: string) =>
     act(target, () => putTileMotionPattern(target, hash, png, 'codex'))
   )
-  handleErrorIpc(STAGE_IPC.requestTileMotionPattern, '무늬 요청', 'ipc-rejected', async ({ sender }, target: StageTarget, hash: string, prompt: string): Promise<LayerPictureResult> => {
+  const requestTileMotionPattern = async (sender: WebContents, target: StageTarget, hash: string, prompt: string): Promise<LayerPictureResult> => {
     // Only the window that asked takes the answer: without it the drawing stops.
     const abort = new AbortController()
     const stop = (): void => abort.abort(new Error('창을 닫아 멈췄습니다.'))
@@ -734,7 +738,9 @@ export function registerStageIpc(): void {
       sender.off('destroyed', stop)
       sender.off('render-process-gone', stop)
     }
-  })
+  }
+  handleErrorIpc(STAGE_IPC.requestTileMotionPattern, '무늬 요청', 'ipc-rejected', ({ sender }, target: StageTarget, hash: string, prompt: string) =>
+    trackDesignJob(sender, target, '타일 무늬 그리는 중', () => requestTileMotionPattern(sender, target, hash, prompt)))
   ipcMain.handle(STAGE_IPC.readTilesetQuarterSides, (_event, target: AssetTarget) =>
     readTilesetQuarterSides(target))
   handleErrorIpc(STAGE_IPC.setTilesetQuarterSides, '설정 저장', 'ipc-rejected', (_event, target: AssetTarget, value: unknown) =>

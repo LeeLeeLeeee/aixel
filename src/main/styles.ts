@@ -1,3 +1,4 @@
+import { designJobs, trackDesignJob } from './designJobs'
 import { captureError, handleErrorIpc } from './errorJournal'
 import { clipboard, dialog, ipcMain, nativeImage } from 'electron'
 import { readFile } from 'node:fs/promises'
@@ -137,7 +138,7 @@ export function registerStyleRunHandlers(handlers: Partial<AixelStyleRunApi>): v
 }
 
 function registerRun<K extends keyof AixelStyleRunApi>(
-  key: K, invoke: (api: Partial<AixelStyleRunApi>, input: Parameters<AixelStyleRunApi[K]>[0], event: Electron.IpcMainInvokeEvent) => ReturnType<AixelStyleRunApi[K]> | undefined
+  key: K, invoke: (api: Partial<AixelStyleRunApi>, input: Parameters<AixelStyleRunApi[K]>[0], event: Electron.IpcMainInvokeEvent) => Promise<Awaited<ReturnType<AixelStyleRunApi[K]>> | undefined> | undefined
 ): void {
   handleErrorIpc(STYLE_RUN_IPC[key], '화풍 실행', 'ipc-rejected', async (event, input: Parameters<AixelStyleRunApi[K]>[0]) => {
     try {
@@ -180,14 +181,21 @@ export function registerStyleIpc(): void {
     reply(root, (lib) => copyAssetImage(lib, target, source)))
   ipcMain.handle(STYLE_IPC.gameStyle, (_event, root: string, gameId: string) => reply(root, (lib) => gameStyle(lib, gameId)))
 
-  registerRun('infer', (api, input) => api.infer?.(input))
+  ipcMain.handle(STYLE_IPC.designJobs, designJobs)
+  registerRun('infer', (api, input, { sender }) =>
+    trackDesignJob(sender, input.root, '화풍 초안 채우는 중', () => api.infer?.(input)))
   registerRun('cancelInfer', (api, input) => api.cancelInfer?.(input))
-  registerRun('test', (api, input) => api.test?.(input))
-  registerRun('suggestFeatures', (api, input) => api.suggestFeatures?.(input))
-  registerRun('redraw', (api, input) => api.redraw?.(input))
+  registerRun('test', (api, input, { sender }) =>
+    trackDesignJob(sender, input.root, '화풍 시험 그림 그리는 중', () => api.test?.(input)))
+  registerRun('suggestFeatures', (api, input, { sender }) =>
+    trackDesignJob(sender, input.root, '남길 특징 찾는 중', () => api.suggestFeatures?.(input)))
+  registerRun('redraw', (api, input, { sender }) =>
+    trackDesignJob(sender, input, '이미지 개선 중', () => api.redraw?.(input)))
   registerRun('cancelRedraw', (api, input) => api.cancelRedraw?.(input))
-  registerRun('pixelize', (api, input, { sender }) => api.pixelize?.(input, (display) => {
-    if (!sender.isDestroyed()) sender.send(STYLE_IPC.pixelizeProgress, input.runId, display)
-  }))
+  registerRun('pixelize', (api, input, { sender }) =>
+    trackDesignJob(sender, input, '픽셀화 준비 중', (update) => api.pixelize?.(input, (display) => {
+      update(display.progress === '준비 중' ? '픽셀화 준비 중' : display.progress)
+      if (!sender.isDestroyed()) sender.send(STYLE_IPC.pixelizeProgress, input.runId, display)
+    })))
   registerRun('cancelPixelize', (api, input) => api.cancelPixelize?.(input))
 }

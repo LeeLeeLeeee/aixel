@@ -251,7 +251,18 @@ export interface AixelStyleRunApi {
   cancelPixelize(input: PixelizationTarget): Promise<StyleReply<void>>
 }
 
-export type AixelStylesApi = AixelStyleStorageApi & AixelStyleRunApi
+export interface DesignJob {
+  root: string
+  target?: StageTarget
+  runId: string
+  startedAt: string
+  progress: string
+}
+
+export type AixelStylesApi = AixelStyleStorageApi & AixelStyleRunApi & {
+  designJobs(): Promise<DesignJob[]>
+  onDesignJobs(listener: (jobs: DesignJob[]) => void): () => void
+}
 
 export const STYLE_RUN_IPC = {
   infer: 'styles:infer',
@@ -284,6 +295,8 @@ export const STYLE_IPC = {
   assetImages: 'styles:asset-images',
   copyAssetImage: 'styles:copy-asset-image',
   gameStyle: 'styles:game-style',
+  designJobs: 'styles:design-jobs',
+  onDesignJobs: 'styles:design-jobs-changed',
   pixelizeProgress: 'styles:pixelize-progress',
   ...STYLE_RUN_IPC
 } as const satisfies Record<keyof AixelStylesApi | 'pixelizeProgress', string>

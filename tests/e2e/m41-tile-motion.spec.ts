@@ -102,9 +102,17 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     for (const side of await sides.all()) {
       await expect(side).toHaveCSS('height', '36px')
     }
+    const progress = page.evaluate(() => new Promise<string>((resolve) => {
+      const off = window.aixelStyles.onDesignJobs((jobs) => {
+        if (!jobs[0]?.target) return
+        off()
+        resolve(jobs[0].progress)
+      })
+    }))
     await card.getByRole('button', { name: 'Codex에 무늬 요청' }).click()
     const use = card.getByRole('button', { name: '후보 1 쓰기' })
     await expect(use).toBeVisible({ timeout: 60_000 })
+    expect(await progress).toBe('타일 무늬 그리는 중')
     await use.click()
     await expect(card.locator('.chip')).toHaveText('굽기 맞음', { timeout: 60_000 })
     await expect(card).toContainText('출처: Codex 요청')

@@ -974,11 +974,19 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
         ...beforePaint.cuts.slice(2).map(({ image }) => image.hash)
       ])
 
+      const progress = page.evaluate(() => new Promise<string>((resolve) => {
+        const off = window.aixelStyles.onDesignJobs((jobs) => {
+          if (!jobs[0]?.target) return
+          off()
+          resolve(jobs[0].progress)
+        })
+      }))
       const held = await pauseIpc(app, STAGE_IPC.requestLayerPictures)
       await button('고른 레이어 그림 요청').click()
       await page.getByLabel('레이어 그림 요청 글').fill('같은 룬으로 다시')
       await button('그림 요청').click()
       await held.wait(20_000)
+      expect(await progress).toBe('겹 그림 그리는 중')
       const beforeSide = (await layer()).play!.behind
       // 줄 이름을 캐릭터 시전 줄 너머로.
       await expect(async () => {

@@ -451,10 +451,12 @@ test('saved style feeds image improvement, pixelization and the accepted pixel d
 })
 
 test('canceling one inference waits for its Codex process and workspace', async () => {
+  registerBuiltinMethods()
   const fixture = await prepareTaskFixture('W79 화풍 추론 중단')
   try {
     const { library, userData } = fixture
     const { root } = library
+    await createCharacter(root, { name: '열매', request: '작은 열매', gameId: null, partRig: 'biped', mannequin: false })
     const ai = await prepareFakeAi(workDir(fixture))
     const draft = await createStyleDraft(library)
     const images = await putStyleImages(library, draft, [16, 32, 64].map((size) => ({
@@ -472,6 +474,11 @@ test('canceling one inference waits for its Codex process and workspace', async 
       const second = infer('second')
       await expect.poll(async () => (await ai.styleCalls()).length).toBe(2)
       const [firstCall, secondCall] = await ai.styleCalls()
+      const top = page.locator('.top-runs')
+      await expect(top).toContainText('화풍 초안 채우는 중')
+      await expect(button(page, /작업 중 0/)).toBeVisible()
+      const live = () => page.evaluate(() => window.aixelStyles.designJobs())
+      expect(await live()).toHaveLength(2)
 
       expect(await cancel('first')).toEqual({ ok: true, value: undefined })
       expect(() => process.kill(firstCall.pid, 0)).toThrow(/ESRCH/)
@@ -479,9 +486,11 @@ test('canceling one inference waits for its Codex process and workspace', async 
       expect(await first).toMatchObject({ ok: false, canceled: true })
       expect(await cancel('first')).toEqual({ ok: true, value: undefined })
       expect(process.kill(secondCall.pid, 0)).toBe(true)
+      expect(await live()).toHaveLength(1)
 
       expect(await cancel('second')).toEqual({ ok: true, value: undefined })
       expect(await second).toMatchObject({ ok: false, canceled: true })
+      await expect(top).toContainText('실행 없음')
       await ai.setPlan({ style: { infer: { json: inferred } } })
       expect(unwrap(await infer('retry'))).toEqual(inferred)
     } finally {
