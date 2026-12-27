@@ -52,6 +52,14 @@ describe('W245 처음 박자', () => {
     // Turned past level, the outline by the root does not fold into the head.
     for (const { ears } of Object.values(sad.values)) for (const [i, ear] of ears.entries()) for (const [x] of ear) expect(i ? x > 90 : x < 100).toBe(true)
   })
+  it('화남은 눈을 감지 않고 눈썹부터 풀린다', () => {
+    const { cuts, values, peak } = faceMotion(fox.rest, fox.angry, 'angry', size), back = values.c9
+    const open = ({ eyes }: FaceValues): number => { const { upper, lower } = eyes[1]; return Math.max(...lower.map(([, y]) => y)) - Math.min(...upper.map(([, y]) => y)) }
+    for (const { id } of cuts.slice(cuts.findIndex((cut) => cut.id === 'c9'))) if (values[id]) expect(open(values[id])).toBeGreaterThanOrEqual(open(values[peak]) - 1)
+    const gone = (pick: (one: FaceValues) => number): number => (pick(back) - pick(values[peak])) / (pick(values.c1) - pick(values[peak]))
+    expect(gone(({ eyes }) => eyes[1].brow[0][1])).toBeGreaterThan(gone(({ eyes }) => eyes[1].upper[0][1] + eyes[1].upper[1][1]))
+    expect(back.wrinkle).toEqual([])
+  })
   it('눈물은 처음 박자에서 자라며 나오고, 한 컷에 통째로 나오면 알린다', () => {
     const peak = { ...fox.angry, drops: [[[90, 100], [88, 108], [90, 112]]] } as FaceValues
     const sad = faceMotion(fox.rest, peak, 'sad', size)

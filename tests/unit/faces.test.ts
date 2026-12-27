@@ -191,6 +191,13 @@ describe('W245 고개 옮기기와 검사', () => {
     for (let x = 24; x < 70; x++) for (let y = 60; y < 90; y++) if (!moved.data[(y * SIZE + x) * 4 + 3]) gap++
     expect(gap).toBe(0)
   })
+  it('어깨가 내려가도 목 옆에 보이던 배경은 메우지 않는다', () => {
+    const image = calm(), column = 30
+    for (let y = 74; y < 82; y++) for (let x = column - 2; x <= column + 2; x++) setPixel(image, x, y, null)
+    const { image: moved } = movedPicture(image, rest, { ...rest, shoulder: 3 })
+    for (let y = 75; y < 85; y++) expect(moved.data[(y * SIZE + column) * 4 + 3]).toBe(0)
+    for (let y = 70; y < 84; y++) expect(moved.data[(y * SIZE + 47) * 4 + 3]).toBe(255)
+  })
   it('새 색, 반투명, 빈칸을 잡는다', () => {
     const start = calm(), all = new Uint8Array(SIZE * SIZE).fill(1), image = calm()
     setPixel(image, 40, 40, '#123456')

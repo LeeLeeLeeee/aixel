@@ -258,7 +258,7 @@ export async function prepareFaceCli(prepared: PreparedStageRun, workDir: string
     const from = { image: picture, values: rest }
     const paintings = waitingCuts(motion!, job.cuts).map((id) => paintCut(id, motion!.values[id], from, peakNow))
     const times = new Map(motion!.cuts.flatMap((cut, i) => cut.same ? [] : [[cut.id, `${i + 1}번째 컷, ${cut.ms}ms`]]))
-    const what = `${fill(words['사이 컷 그리기'], { name, count: String(paintings.length) })} 재생 순서: ${paintings.map(({ id }) => `${id}는 ${times.get(id) ?? ''}`).join(' · ')}`
+    const what = `${fill(words['사이 컷 그리기'], { name, count: String(paintings.length) })} 재생 순서: ${paintings.map(({ id }) => `${id}는 ${times.get(id) ?? ''}`).join(' · ')}${rest.ears.length ? `\n${words['귀 잇기']}` : ''}`
     return { ...direct, prompt: await paint({ paintings, palette: faceColors([picture, peakNow.image]), more: 0 }, what, { start: true, peak: peakNow }), followUp }
   }
   if (job.type === 'redraw') {

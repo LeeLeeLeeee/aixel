@@ -18,6 +18,8 @@ interface Step {
   shoulder?: number
   /** How far the upper lid has come down on the lower. */
   blink?: number
+  /** The brow goes its own way: before the lids when a face lets go. */
+  brow?: number
   /** Cells a shutting eye is lower than its last place. */
   lidDown?: number
   /** Follows its own way: how far the irises have gone. */
@@ -55,7 +57,7 @@ const TIMINGS: Record<FaceTiming, Timing> = {
   angry: {
     peak: 6,
     steps: [REST, step(-.14, 0, 0, 0), step(.52, -.05, 0, 0, { blink: .42 }), step(.95, .47, .19, 0, { down: 1 }), step(1.08, 1.06, 1.1, .67, { down: 1, puff: 1.18 }), PEAK,
-      { ...PEAK, right: -1 }, { ...PEAK, right: 1 }, step(.62, .8, .74, .87, { blink: .62 }), step(.19, .28, .2, .25)],
+      { ...PEAK, right: -1 }, { ...PEAK, right: 1 }, step(.85, .8, .55, .87, { brow: .45 }), step(.19, .28, .2, .25)],
     play: [[1, 300], [2, 100], [3, 60], [4, 60], [5, 70], [6, 350], [7, 50], [8, 50], [7, 50], [8, 50], [6, 560], [9, 80], [10, 80], [1, 140]]
   },
   sad: {
@@ -79,9 +81,9 @@ const move = (cells: number, size: FaceSize): number => Math.sign(cells) * Math.
 const clamp = (value: number): number => Math.max(0, Math.min(1, value))
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t
 
-function eyeAt(from: FaceEye, to: FaceEye, { eye, gaze, blink, lidDown = 0 }: Step, size: FaceSize): FaceEye {
+function eyeAt(from: FaceEye, to: FaceEye, { eye, brow: browAt = eye, gaze, blink, lidDown = 0 }: Step, size: FaceSize): FaceEye {
   const shut = isShut(to), way = shut ? clamp(eye) : eye
-  const brow = lineBetween(from.brow, to.brow, eye)
+  const brow = lineBetween(from.brow, to.brow, browAt)
   let upper = lineBetween(from.upper, to.upper, way), lower = lineBetween(from.lower, to.lower, way)
   const iris = ovalBetween(from.iris, to.iris, clamp(gaze ?? eye))
   if (shut && way === 1) [upper, lower] = [upper, lower].map((line) => slide(line, [0, faceCells(lidDown, size)]))

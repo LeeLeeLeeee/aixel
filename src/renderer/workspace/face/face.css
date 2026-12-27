@@ -99,3 +99,7 @@ button.fw-near { cursor: pointer; }
 .fw-timing .ct-caption em { font-style: normal; color: #ffb765; }
 .fw-timing .ct-slice { min-width: 0; }
 .cut-timing.fw-timing .ct-slice button.ct-pick[aria-pressed] { padding: 0; min-width: 0; text-align: center; }
+
+/* Five expressions and the line that says where the bundle went, without scrolling. */
+.ws:has(.fw-canvas) .ws-side { max-height: calc(100% - 140px); }
+.ws:has(.fw-canvas) .ws-side p.wa-bar-text { white-space: normal; }

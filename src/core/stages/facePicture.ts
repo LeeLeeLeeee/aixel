@@ -66,11 +66,11 @@ export function movedPicture(picture: Rgba, from: FaceValues, to: FaceValues): {
     const i = y * width + x
     if (head[i] && alphaAt(picture, i)) put(...move(x, y), source[i], 2)
   }
-  // Between the head and the shoulders, what was drawn before must not be empty now: it takes the colour below it.
+  // Where the head touched the shoulders no gap may open: it takes the colour below it. Background seen beside the neck stays.
   const reach = Math.abs(down) + Math.ceil(Math.hypot(by[0], by[1])) + Math.ceil(Math.abs(by[2]) * width / 100) + 1
   for (let x = 0; x < width; x++) for (let y = height - 2; y > 0; y--) {
     const i = y * width + x
-    if (of[i] || !alphaAt(picture, i) || !of[i + width]) continue
+    if (of[i] || of[i + width] !== 1 || !alphaAt(picture, i - down * width)) continue
     let above = y
     while (above > 0 && y - above <= reach && !of[above * width + x]) above--
     if (of[above * width + x] !== 2) continue

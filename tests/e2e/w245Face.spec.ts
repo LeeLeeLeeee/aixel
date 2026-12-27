@@ -62,6 +62,14 @@ test('확정한 상반신에서 얼굴 자리, 시안, 정점, 움직임까지 �
       await expect(next).toContainText('시안 4장 그리기')
       await next.click()
       await expect(next).toContainText('정점 4장 그리기', { timeout: 30_000 })
+      await button('＋ 표정').click()
+      await page.getByLabel('표정 이름').fill('놀람')
+      await page.getByLabel('어떤 얼굴').fill('눈을 크게 뜨고 귀가 곧게 선 얼굴')
+      await page.getByLabel('움직임', { exact: true }).selectOption('angry')
+      await button('더하기').click()
+      await expect(next).toContainText('시안 1장 그리기')
+      await next.click()
+      await expect(next).toContainText('정점 5장 그리기', { timeout: 30_000 })
       await tile('웃음').getByRole('button', { name: '다시 요청' }).click()
       await page.getByLabel('바꿀 점').fill('입을 더 크게')
       await page.keyboard.press('Enter')
@@ -71,7 +79,7 @@ test('확정한 상반신에서 얼굴 자리, 시안, 정점, 움직임까지 �
       // 3. 정점, and one ear dragged.
       await expect(next).toBeEnabled({ timeout: 20_000 })
       await next.click()
-      await expect(next).toContainText('정점 4장 확정하고 움직임 그리기', { timeout: 40_000 })
+      await expect(next).toContainText('정점 5장 확정하고 움직임 그리기', { timeout: 40_000 })
       await page.screenshot({ path: shot('3-peaks') })
       await tile('화남').getByRole('button', { name: '고치기' }).click()
       const picture = page.locator('.fw-model .fw-picture'), box = (await picture.boundingBox())!
@@ -136,6 +144,7 @@ test('확정한 상반신에서 얼굴 자리, 시안, 정점, 움직임까지 �
       await next.click()
       const side = page.getByLabel('게임에 보내기 확인')
       await expect(side).toContainText('✓폭소')
+      await expect(side).toContainText('✓놀람')
       await page.screenshot({ path: shot('7-send') })
       await side.getByRole('button', { name: '자세히' }).click()
       await expect(page.getByRole('row', { name: /^폭소 동작/ })).toBeVisible()
@@ -145,7 +154,9 @@ test('확정한 상반신에서 얼굴 자리, 시안, 정점, 움직임까지 �
       await next.click()
       await side.getByRole('button', { name: '보내기', exact: true }).click()
       await expect(side).toContainText('1번째 묶음')
-      expect((await calls()).filter((line) => line.startsWith('concept'))).toHaveLength(5)
+      expect(await page.locator('.ws-side').evaluate((node) => node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+      await page.screenshot({ path: shot('9-sent') })
+      expect((await calls()).filter((line) => line.startsWith('concept'))).toHaveLength(6)
     } finally {
       await app.close()
     }

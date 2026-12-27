@@ -249,10 +249,11 @@ export function FaceWork({ root, assetId, assetName, onLibrary, onStage, onSendD
     {concept && <figure className="fw-concept"><img src={concept} alt="" draggable={false} /><figcaption>시안</figcaption></figure>}</>
   } else if (step === 'motions' && !open) {
     const ids = moving.map(({ id }) => id)
+    const shut = { popoverTarget: 'face-gif', popoverTargetAction: 'hide' } as const
     tools = <>{toggle(playing ? '❚❚ 함께 재생' : '▶ 함께 재생', playing, setPlaying)}{speed}<span className="fw-space" />
-      {ids.length > 0 && <RunPopover label="GIF로 저장" className="ws-btn"><div className="fw-menu">
-        <button type="button" className="ws-menu-item" onClick={() => gif(ids, false)}>나란히</button><button type="button" className="ws-menu-item" onClick={() => gif(ids, true)}>나란히 · 느리게</button>
-        {moving.map(({ id, name }) => <button key={id} type="button" className="ws-menu-item" onClick={() => gif([id], false)}>{name}</button>)}
+      {ids.length > 0 && <RunPopover popoverId="face-gif" label="GIF로 저장" className="ws-btn"><div className="fw-menu">
+        <button type="button" className="ws-menu-item" {...shut} onClick={() => gif(ids, false)}>나란히</button><button type="button" className="ws-menu-item" {...shut} onClick={() => gif(ids, true)}>나란히 · 느리게</button>
+        {moving.map(({ id, name }) => <button key={id} type="button" className="ws-menu-item" {...shut} onClick={() => gif([id], false)}>{name}</button>)}
       </div></RunPopover>}</>
     canvas = <FaceTiles view={view} shown={moving} faces={faces} checks={(face) => marksOf(face).map((check) => ({ ...check, text: textOf(check, face) }))}
       poses={moving.flatMap((face) => Object.values(face.motion!.values))}
