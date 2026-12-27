@@ -3,12 +3,68 @@
  * draft, 「그리기 자세에서 다시」 and the editor's 「손질 그림에 맞추기」 all use it, so the three agree.
  */
 import { bodyPlanFor } from './bodyPlan'
-import { plantChainShares } from './drawPose'
+import { drawPose, plantChainShares } from './drawPose'
 import type { MannequinFit } from './mannequin'
 import { fitToPicture, insideCanvas, opaqueBox } from './mannequinHandles'
 import { partMask, posedModel, screenBounds } from './mannequinModel'
 
 type Picture = { width: number; height: number; data: ArrayLike<number> }
+
+/** A broad head, a neck below it and two feet that meet the belly just above the floor.
+ * Only infer proportions on a level side view where all three can be measured. */
+export function shortBody(fit: MannequinFit, picture: Picture, box = opaqueBox(picture)) {
+  if (fit.template !== 'humanoid' || fit.view.elevation !== 0 || Math.abs(fit.view.azimuth % 180) !== 90 || !box) return null
+  const { left, right, top, bottom } = box
+  const height = bottom - top + 1
+  const row = (y: number) => {
+    let width = 0, runs = 0, painted = false
+    for (let x = left; x <= right; x++) {
+      const on = picture.data[(y * picture.width + x) * 4 + 3] > 0
+      if (on && !painted) runs++
+      if (on) width++
+      painted = on
+    }
+    return { width, runs }
+  }
+  if (row(bottom).runs !== 2) return null
+  let feet = 0
+  while (feet < height && row(bottom - feet).runs >= 2) feet++
+  if (feet < 2 || feet > height * 0.16 || row(bottom - feet).runs !== 1) return null
+  let widest = 0, neck = 0, narrowest = Infinity
+  for (let y = 0; y < height * 0.65; y++) {
+    const { width, runs } = row(top + y)
+    if (runs !== 1) continue
+    if (y < height * 0.45) widest = Math.max(widest, width)
+    else if (width < narrowest) {
+      narrowest = width
+      neck = y
+    }
+  }
+  if (widest < height * 0.67 || narrowest > widest * 0.9) return null
+  // Include the thigh inside the belly. Neck and pelvis together take 0.1 of the standing height.
+  const leg = Math.min(0.19, feet / height + 0.1)
+  const head = Math.min(neck / height, 0.75 - leg)
+  return { head, leg, torso: 0.9 - head - leg, arm: 0.22, depth: 0.3 }
+}
+
+export function fitBodyToPicture(fit: MannequinFit, picture: Picture): MannequinFit {
+  const body = shortBody(fit, picture)
+  if (!body) return { ...fit, ...placeOnPicture(fit, picture) }
+  const rest = { ...fit.rest }
+  // Keep the feet apart when the default drawing stride would hide one under the belly.
+  const standard = drawPose(bodyPlanFor(fit), fit.view)
+  const legKeys = new Set([...Object.keys(standard), ...Object.keys(rest)])
+  const defaultLegs = [...legKeys].every((key) => !/^(leg|foot)_/.test(key) || (rest[key] ?? 0) === (standard[key] ?? 0))
+  if (defaultLegs) {
+    for (const [side, angle] of [['l', 40], ['r', -40]] as const) {
+      rest[`leg_${side}_up.raise`] = angle
+      rest[`leg_${side}_lo.bend`] = 0
+      rest[`foot_${side}.bend`] = -angle
+    }
+  }
+  const next = { ...fit, body: { ...fit.body, ...body }, rest }
+  return { ...next, ...placeOnPicture(next, picture) }
+}
 
 /** 자리 맞춤 size range: the model's height over the picture's painted height. Wider let a 차렷 model shrink onto one leg. */
 const PLACE_HEIGHT = [0.85, 1.15] as const

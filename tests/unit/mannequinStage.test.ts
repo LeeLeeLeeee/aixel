@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Matrix4 } from 'three'
 import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
-import { guidePng, initialFit, mannequinChanges, mannequinChecks, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { drawPoseFit, guidePng, initialFit, mannequinChanges, mannequinChecks, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { addMannequin, confirmStage, createCharacter, listStages, openStage } from '../../src/core/stages'
@@ -267,5 +267,37 @@ describe('모형 검사', () => {
     expect(inside(beastFit, beast)).toMatchObject({ ok: true })
     // 「손질 그림에 맞추기」 from a model moved away gives the same place.
     expect({ ...fishFit, ...fitToPicture({ ...fishFit, scale: 20, ground: { x: 0, y: 10 } }, fish) }).toEqual(fishFit)
+  })
+})
+
+describe('짧은 다리의 옆모습', () => {
+  const view = { azimuth: 270, elevation: 0 }
+  function roundBody() {
+    const picture = blankImage(64, 64)
+    for (let y = 8; y <= 55; y++) for (let x = 10; x <= 52; x++) {
+      const half = y < 34 ? 20 : y < 36 ? 13 : 16
+      const feet = Math.abs(x - 24) <= 4 || Math.abs(x - 39) <= 4
+      if (y < 53 ? Math.abs(x - 31) <= half : feet) setPixel(picture, x, y, RED)
+    }
+    setPixel(picture, 31, 53, RED)
+    return picture
+  }
+
+  it('머리와 다리 비율이 달라도 그림 안에 들어간 사람 모형을 통과시키지 않는다', () => {
+    const picture = roundBody()
+    const fit = drawPoseFit('humanoid', view, picture)
+    const human = { ...fit, body: {} }
+    expect(mannequinChecks(human, picture)).toContainEqual(expect.objectContaining({ id: 'proportions', ok: false }))
+    expect(fit.body.head).toBeCloseTo(26 / 48, 1)
+    expect(fit.body.leg).toBeLessThan(0.2)
+    expect(mannequinChecks(fit, picture).filter((check) => !check.ok)).toEqual([])
+  })
+
+  it('두 발이 보이지 않거나 다른 방향과 몸이면 사람형 비율을 추측하지 않는다', () => {
+    const picture = roundBody()
+    expect(drawPoseFit('quadruped', view, picture).body).toEqual({})
+    expect(drawPoseFit('humanoid', { ...view, elevation: 30 }, picture).body).toEqual({})
+    for (let y = 53; y <= 55; y++) for (let x = 23; x <= 40; x++) setPixel(picture, x, y, RED)
+    expect(drawPoseFit('humanoid', view, picture).body).toEqual({})
   })
 })

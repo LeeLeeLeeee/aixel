@@ -11,7 +11,7 @@ import {
   numberText, poseKeys, rootAngles, type MannequinFit, type PartDef
 } from '../../shared/mannequin'
 import { bodyPercent, bodySteps, clampShift, editWords, fitEdits, opaqueBox, partMove, ringValue, rootMove } from '../../shared/mannequinHandles'
-import { placeOnPicture } from '../../shared/placeOnPicture'
+import { fitBodyToPicture } from '../../shared/placeOnPicture'
 import { angleFrame, cameraFor, guideRgba, jointPosition, parentFrame, partMask, posedModel, projectJoints, screenBounds, toScreen, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinEditorView } from '../../shared/mannequinEditor'
 import { RIG_STAGES } from '../../shared/rig'
@@ -620,8 +620,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const fitTo04 = (): void => {
     if (fitWhy || !fit || !picture || !view) return
     // M50: the same 자리 맞춤 the stage's first draft uses, so right after opening it finds nothing to change.
-    const placed = placeOnPicture(fit, picture)
-    const next = { ...fit, ...placed }
+    const next = fitBodyToPicture(fit, picture)
     if (fitEdits(view.fit, next).length === 0) return setProblem('손질 그림과 이미 맞음')
     setProblem(null)
     commit(next)
@@ -943,7 +942,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
                 </p>
               ))}
             </details> : <p>{view ? '검사 통과' : '검사 읽는 중'}</p>}
-            <p id="mq-fit-help" className="dim-text">{note ? <strong>{note} </strong> : null}{fitWhy ?? '크기·바닥점 · 손질 그림에 맞춤'}</p>
+            <p id="mq-fit-help" className="dim-text">{note ? <strong>{note} </strong> : null}{fitWhy ?? '크기·바닥점 · 짧은 다리는 몸 비율도 맞춤'}</p>
           </section>
         </section>
         <SelectionInspector selection={selected} title={partLabel} className="mq-props">

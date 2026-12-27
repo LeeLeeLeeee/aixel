@@ -4,6 +4,9 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createCharacter } from '../../src/core/stages'
+import { seedTouch, confirmTestStage } from '../fixtures/rigCharacter'
+import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { openAsset } from '../../src/core/asset'
 import { exists } from '../../src/core/fsx'
 import { createLibrary, type Library } from '../../src/core/library'
@@ -32,14 +35,14 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
   let lib: Library
   let assetId: string
   let runs = 0
-  const stageOf = async (name: string) => {
-    const asset = await openAsset(lib, assetId)
+  const stageOf = async (name: string, id = assetId) => {
+    const asset = await openAsset(lib, id)
     return new StageStore<PixelDocument>(asset, motionStageId(asset.meta.motions[name]))
   }
-  const run = async (name: string, task: RunTask, tool: 'claude' | 'codex' = 'codex') => {
-    const stage = await stageOf(name)
+  const run = async (name: string, task: RunTask, tool: 'claude' | 'codex' = 'codex', assetIdForRun = assetId) => {
+    const stage = await stageOf(name, assetIdForRun)
     const seenDraftHash = await stage.hasDraft() ? documentHash((await stage.readDraft()).document) : null
-    const prepared = await prepareMotionRun({ target: { root: lib.root, assetId, stageId: stage.stageId }, task, worker: worker(tool), seenDraftHash }, options)
+    const prepared = await prepareMotionRun({ target: { root: lib.root, assetId: assetIdForRun, stageId: stage.stageId }, task, worker: worker(tool), seenDraftHash }, options)
     const folder = join(temp, `run-${++runs}`)
     await mkdir(folder)
     const cli = (await prepareMotionCli(prepared, folder))!
@@ -70,6 +73,35 @@ describe('W166 게임 격자에 바로 그리는 동작', () => {
     await poseSession(at, { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
   }, 60_000)
   afterAll(() => rm(temp, { recursive: true, force: true }))
+
+  it('다리가 짧은 옆모습은 먼 발을 어둡게 요청하고 디딤발이 바뀐 두 컷의 발이 같을 때만 알린다', async () => {
+    const { asset } = await createCharacter(lib.root, { name: '동글', request: '동글', gameId: null, partRig: 'biped', mannequin: true })
+    const at = { root: lib.root, assetId: asset.meta.assetId }
+    const picture = blankImage(64, 64)
+    for (let y = 8; y <= 55; y++) for (let x = 11; x <= 51; x++) {
+      const feet = Math.abs(x - 24) <= 4 || Math.abs(x - 39) <= 4
+      if (y < 34 || (y < 53 ? Math.abs(x - 31) <= 15 : feet)) setPixel(picture, x, y, '#e0a458')
+    }
+    await seedTouch(asset, picture, ['#e0a458', '#914827'])
+    await confirmTestStage({ ...at, stageId: MANNEQUIN_STAGE })
+    const made = await poseSession(at, { type: 'create', name: '걷기', request: '', template: 'humanoid-walk' }, options)
+    await poseSession(at, { type: 'draw', id: made.view!.id, hash: made.view!.hash }, options)
+    const frameIds = (await readMotion(await stageOf('걷기', at.assetId))).aiPlan!.cuts.map(({ cutId }) => cutId)
+    for (const shade of [false, true]) {
+      const task: RunTask = shade ? { kind: 'redo', redo: { kind: 'cuts', frameIds, reason: '먼 발 어둡게' } } : { kind: 'stage' }
+      const { cli, folder, stage, job, take } = await run('걷기', task, 'codex', at.assetId)
+      expect(cli.prompt).toContain('먼 쪽 발을 한 단계 어둡게')
+      await paint(folder, job, (image, number) => {
+        if (!shade || number !== 4) return
+        for (let y = 53; y <= 55; y++) for (let x = 20; x <= 28; x++) setPixel(image, x, y, '#914827')
+      })
+      await take()
+      const view = await openMotion({ ...at, stageId: stage.stageId })
+      const notes = view.planChecks!.filter(({ text }) => text.includes('1컷과 4컷'))
+      expect(notes).toHaveLength(shade ? 0 : 2)
+      expect(notes.every(({ level }) => level === 'note')).toBe(true)
+    }
+  }, 60_000)
 
   it('실행 폴더에 베이스, 자세, 팔레트, 컷마다의 영역을 넣고 보기 명령 하나만 준다', async () => {
     const { cli, folder, job } = await run('걷기', { kind: 'stage' })

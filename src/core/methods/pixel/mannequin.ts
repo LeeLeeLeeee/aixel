@@ -13,8 +13,8 @@ import {
   numberText, poseValueProblem, type MannequinEdit, type MannequinPath, type MannequinExtra, type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId, type Vec3
 } from '../../../shared/mannequin'
 import { editWords, fitToPicture, opaqueBox } from '../../../shared/mannequinHandles'
-import { LEG_ON_PICTURE_MIN, placeOnPicture } from '../../../shared/placeOnPicture'
-import { guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
+import { fitBodyToPicture, LEG_ON_PICTURE_MIN, placeOnPicture, shortBody } from '../../../shared/placeOnPicture'
+import { bodyValues, guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
 import type { PixelDocument, RigPartLayer } from './document'
 import type { MethodContext } from '../../method'
 import { renderPixelLayers } from './render'
@@ -193,7 +193,7 @@ export function drawPoseFit(ref: BodyPlanRef | MannequinTemplateId, view: Manneq
   const plan = typeof ref === 'string' ? latestBodyPlan(ref) : bodyPlanFor(ref)
   if (!plan) throw new Error(`모르는 틀 ${String(ref)}`)
   const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: typeof pose === 'boolean' ? initialDrawPose(plan, view, pose) : initialArmAngles(plan, view, pose), view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
-  return { ...fit, ...placeOnPicture(fit, picture) }
+  return fitBodyToPicture(fit, picture)
 }
 
 /** The design request's 마네킹 picture: 96×96 cells, the model up to 80 tall and 88 wide in its 그리기 자세, each cell 8×8 px (768 px). */
@@ -252,7 +252,7 @@ export function drawPoseEdits(fit: MannequinFit, picture: Rgba): MannequinEdit[]
 export { placeOnPicture } from '../../../shared/placeOnPicture'
 
 export interface MannequinCheck {
-  id: 'overlap' | 'top' | 'bottom' | 'canvas' | 'legs-hidden' | 'legs-off' | 'legs-fit' | 'parts-off'
+  id: 'proportions' | 'overlap' | 'top' | 'bottom' | 'canvas' | 'legs-hidden' | 'legs-off' | 'legs-fit' | 'parts-off'
   level: 'block' | 'warn'
   ok: boolean
   text: string
@@ -331,6 +331,14 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
       : `모형 칸의 ${share}%만 손질 그림 위에 있습니다. 보는 방향, 크기, 관절 위치를 확인해 주세요` })
   const box = opaqueBox(picture)
   if (box && mBottom >= 0) {
+    const target = shortBody(fit, picture, box)
+    if (target) {
+      const { head, torso, leg } = bodyValues(model.template, fit.body)
+      const height = head + torso + leg + 0.1
+      const ok = Math.abs(head / height - target.head) < 0.12 && Math.abs(leg / height - target.leg) < 0.12
+      checks.push({ id: 'proportions', level: 'warn', ok, text: ok ? '머리와 다리 비율이 손질 그림과 비슷합니다'
+        : '머리나 다리의 길이가 그림과 다릅니다. 「손질 그림에 맞추기」로 비율을 맞춰 주세요' })
+    }
     // Humanoids and models without paint overlapping the head use the top rows of the whole model and picture.
     const topDiff = geometry !== 'humanoid-v1' && Number.isFinite(drawnHeadTop) ? headTop - drawnHeadTop : mTop - box.top
     checks.push({ id: 'top', level: 'warn', ok: Math.abs(topDiff) <= 1, text: topDiff === 0 ? '머리 꼭대기가 손질 그림과 같은 줄' : `머리 꼭대기가 손질 그림보다 ${Math.abs(topDiff)}칸 ${topDiff < 0 ? '위' : '아래'}` })
@@ -354,7 +362,7 @@ export function mannequinCheckLabel(id: MannequinCheck['id'], fit: MannequinFit)
 
 /** Labels of the 모형 checks, for the stage screen and the editor. */
 export const MANNEQUIN_CHECK_LABELS: Record<MannequinCheck['id'], string> = {
-  canvas: '캔버스 안', overlap: '그림 위 모형', top: '머리 줄', bottom: '발 줄',
+  proportions: '머리와 다리 비율', canvas: '캔버스 안', overlap: '그림 위 모형', top: '머리 줄', bottom: '발 줄',
   'legs-hidden': '숨은 다리', 'legs-off': '그림 밖 다리', 'legs-fit': '다리 맞춤', 'parts-off': '어긋난 부위'
 }
 

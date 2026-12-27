@@ -54,7 +54,11 @@ const POSES: Record<'humanoid' | 'quadruped', MannequinPose> = {
 
 /** Every body value at its minimum, or at its maximum. */
 function bodyEnd(template: 'humanoid' | 'quadruped', end: 'min' | 'max'): Record<string, number> {
-  return Object.fromEntries(bodyPlanFor({ template, templateVersion: 1 }).body.map((d) => [d.id, d[end]]))
+  const values = Object.fromEntries(bodyPlanFor({ template, templateVersion: 1 }).body.map((d) => [d.id, d[end]]))
+  // Keep the M11a inputs fixed at their original limits even after wider W278 sliders.
+  if (template === 'humanoid' && end === 'min') values.leg = 0.2
+  if (template === 'humanoid' && end === 'max') values.head = 0.4
+  return values
 }
 
 /** An old 05 rig (원측·근측 이름): the model's bones renamed `_near`/`_far` by their side, plus a bone the model lacks. */

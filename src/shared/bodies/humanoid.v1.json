@@ -5,11 +5,11 @@
   "version": 1,
   "geometry": "humanoid-v1",
   "body": [
-    {"id": "head", "label": "머리 높이", "min": 0.1, "max": 0.4, "value": 0.18},
+    {"id": "head", "label": "머리 높이", "min": 0.1, "max": 0.65, "value": 0.18},
     {"id": "shoulder", "label": "어깨 폭", "min": 0.12, "max": 0.45, "value": 0.26},
     {"id": "torso", "label": "몸통 길이", "min": 0.15, "max": 0.45, "value": 0.3},
     {"id": "arm", "label": "팔 길이", "min": 0.2, "max": 0.6, "value": 0.42},
-    {"id": "leg", "label": "다리 길이", "min": 0.2, "max": 0.65, "value": 0.48},
+    {"id": "leg", "label": "다리 길이", "min": 0.1, "max": 0.65, "value": 0.48},
     {"id": "limb", "label": "팔다리 굵기", "min": 0.03, "max": 0.14, "value": 0.06},
     {"id": "depth", "label": "몸통 두께", "min": 0.06, "max": 0.3, "value": 0.14}
   ],

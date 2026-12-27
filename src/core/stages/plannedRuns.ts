@@ -23,7 +23,8 @@ import type { JsonValue } from '../../shared/json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { refuseWholeCuts } from '../methods/pixel/layerChanges'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
-import { encodePng, type Rgba } from '../png'
+import { shortBody } from '../../shared/placeOnPicture'
+import { decodePng, encodePng, pixelAt, type Rgba } from '../png'
 import { documentHash, StageStore, type DraftFile } from '../stage'
 import { pinnedMotionFeatures } from './designRedraw'
 import {
@@ -37,7 +38,7 @@ import { DIRECTION_WORDS } from '../../shared/rig'
 import { isGait, isSideView } from './poseMotion'
 import { cutAreas, directPoseZoom, drawingHead, drawPoses, headTilt, limbDepthPairs, poseFrames, poseSheet, sheetZoom, type CutArea, type HiddenFar } from './poseSheet'
 import { fill, readWords } from './drawCode'
-import { AREA_SPARE, directRequest, feetRow, fileNames, measureDirect, otherMotion, placeDirect, readDirectHands, rotatedHead, wrongLines, type DirectJob } from './directDraw'
+import { AREA_SPARE, directRequest, feetRow, fileNames, measureDirect, otherMotion, placeDirect, readDirectHands, rotatedHead, wrongLines, type DirectCut, type DirectJob } from './directDraw'
 import { runRecordPath, type RunRecord } from './planRecord'
 import { grown, roomOf, widened } from './planCanvas'
 import { referenceHead } from './referenceHead'
@@ -266,14 +267,15 @@ async function directJob(prepared: PlannedPrepared, pose: PlanPose, base: Rgba) 
     return { cutId, number: i + 1, area: weaponArea(areaOf(areas[at]), weapon, base), weapon, pose: poses[at],
       ...(!still && { hidden: hidden[at], depthPairs: limbDepthPairs(drawnPose.fit, frames[at].model) }), ...(joints && { joints: joints[at] }), headGuide }
   }) }
-  return { job, cuts, posed, drawnPose }
+  const shortSteps = isGait(doc.loop, frames.map(({ support }) => support)) && !!shortBody(pose.fit, base)
+  return { job, cuts, posed, drawnPose, shortSteps }
 }
 
 /** W166: the run folder and the words of a motion drawn cell by cell on the game's grid. */
 async function directCli(prepared: PlannedPrepared, pose: PlanPose, folder: string, base: Rgba,
   { targets, neighbours, reason }: { targets: string[]; neighbours: string[]; reason: string }): Promise<PlannedCli> {
   const { settings, resourceRoot, asset } = prepared
-  const { job, cuts, posed } = await directJob(prepared, pose, base)
+  const { job, cuts, posed, shortSteps } = await directJob(prepared, pose, base)
   const other = await otherMotion(asset, prepared.stage.stageId, settings)
   if (other) await writeFile(join(folder, 'other.png'), other.picture)
   const words = await readWords(resourceRoot, 'motion-direct.md')
@@ -290,6 +292,7 @@ async function directCli(prepared: PlannedPrepared, pose: PlanPose, folder: stri
     ]
   }, [
     features?.length ? `이 캐릭터의 특징(옷차림 목록에 넣습니다): ${features.map(({ name, note }) => note ? `${name}(${note})` : name).join(', ')}` : '',
+    shortSteps ? '다리가 짧습니다. 먼 쪽 발을 한 단계 어둡게 그리세요. 디디는 발이 바뀔 때 앞뒤 어느 발이 가까운지 색으로도 보여 주세요.' : '',
     memoLine(settings),
     preserveCharacterComposition(asset.meta.composition),
     await heldArmLine(asset) ?? '',
@@ -309,17 +312,41 @@ export async function motionLimbs(asset: AssetHandle, { aiPlan, dir }: MotionSet
 /** Cuts whose joints are read at the same time. */
 const READERS = 6
 
+// Compare opposite steps in the original cycle. A partial redraw can renumber the returned cuts.
+function checkStepFeet(plan: AiPlanCut[], cuts: DirectCut[]): void {
+  const half = plan.length / 2
+  if (!plan[0]?.supportFoot || !plan[half]?.supportFoot || plan[0].supportFoot === plan[half].supportFoot) return
+  const first = cuts.find(({ cutId }) => cutId === plan[0].cutId)
+  const other = cuts.find(({ cutId }) => cutId === plan[half].cutId)
+  if (!first?.png || !first.box || !other?.png || !other.box) return
+  const a = decodePng(first.png), b = decodePng(other.png)
+  const bottom = Math.max(first.box.bottom, other.box.bottom)
+  const rows = Math.max(2, Math.round((bottom - Math.min(first.box.top, other.box.top) + 1) * 0.08))
+  let visible = 0, changed = 0
+  for (let y = Math.max(0, bottom - rows + 1); y <= bottom; y++) for (let x = 0; x < a.width; x++) {
+    const one = pixelAt(a, x, y), two = pixelAt(b, x, y)
+    if (!one && !two) continue
+    visible++
+    if (one !== two) changed++
+  }
+  if (changed > visible * 0.1) return
+  const note = `1컷과 ${half + 1}컷의 발이 거의 같습니다. 먼 쪽 발을 한 단계 어둡게 그리면 디디는 발을 구별하기 쉽습니다`
+  first.notes.push(note)
+  other.notes.push(note)
+}
+
 /** The cuts as the AI left them, measured again and put on the run's document. */
 export async function completePlannedCli(prepared: PlannedPrepared, folder: string, guard: () => void, runId: string | undefined, live?: PlannedLive): Promise<PixelDocument> {
   if (prepared.aiDraft?.from !== 'document') throw new Error('그림을 넣을 동작 작업본을 찾을 수 없습니다.')
   live?.progress?.('그린 컷을 재는 중')
   const pose = prepared.settings.aiPlan!.pose!
   const { image } = await baseImage(prepared)
-  const { job, drawnPose, posed: { doc, frames } } = await directJob(prepared, pose, image)
+  const { job, drawnPose, shortSteps, posed: { doc, frames } } = await directJob(prepared, pose, image)
   guard()
   const depth = await correctLimbDepth(folder, job)
   await keepDrawnLayers(prepared.asset, prepared.stage, folder, job)
   const cuts = await measureDirect(folder, job, { path: prepared.pythonPath, root: prepared.resourceRoot })
+  if (shortSteps) checkStepFeet(prepared.settings.aiPlan!.cuts, cuts)
   for (const issue of depth) {
     const cut = cuts.find(({ number }) => number === issue.number)
     if (!cut) continue
