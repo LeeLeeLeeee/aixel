@@ -761,11 +761,12 @@ for (const camera of ['side', 'top-down'] as const) test(`W180 · ${camera} 타�
     const tilePackFiles: Record<string, string> = { 'layout.json': join(files, 'layout.json') }
     await writeJsonAtomic(tilePackFiles['layout.json'], { layout: 'continuous' })
     for (const [i, { id, rule }] of tilePackParts('continuous').entries()) {
-      const tile = blankImage(16, 16)
+      const width = 16 * Number(/^(?:surface|trim)-(\d)$/.exec(id)?.[1] ?? 1)
+      const tile = blankImage(width, 16)
       const detail = rule && 'cells' in rule
-      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      for (let y = 0; y < 16; y++) for (let x = 0; x < width; x++) {
         if (detail && (x < 2 || y < 2)) continue
-        setPixel(tile, x, y, x < 2 || x > 13 || y < 2 || y > 13 ? colors[2] : y < 4 + i ? colors[0] : colors[1])
+        setPixel(tile, x, y, x < 2 || x > width - 3 || y < 2 || y > 13 ? colors[2] : y < 4 + i ? colors[0] : colors[1])
       }
       const bytes = encodePng(tile)
       const file = join(files, `${id}.png`)

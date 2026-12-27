@@ -433,7 +433,10 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const sample = finish && showTileRoom && !pair && !motion && cut
   const repeats = sample ? repeatedLines(roomParts.map(({ x, y, cut }) => ({ x, y, id: cut })), sample.width, sample.height,
     ({ id }) => cutsById.get(id)?.motif) : []
-  const canvasScale = actual ? 1 : sample && roomZoom !== null ? roomZoom ?? gameZoom ?? 1 : zoom / 5 * normalScale
+  // Open at the game's size only when the whole room fits beside the pieces.
+  const firstZoom = (gameZoom ?? 1) <= normalScale ? gameZoom ?? 1 : null
+  const sampleZoom = sample ? roomZoom === undefined ? firstZoom : roomZoom : null
+  const canvasScale = actual ? 1 : sampleZoom ?? zoom / 5 * normalScale
 
   const columns = motion
     ? motion.durations.map((durationMs, i) => ({ id: String(i), label: `${i + 1}컷`, durationMs }))
