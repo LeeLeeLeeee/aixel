@@ -265,14 +265,17 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       }
       if (input.island) pictures['island.png'] = input.island
       args.weights = finish.weights
-      const bedding: NonNullable<typeof args.beddingVariants> = {}
+      const bedding: NonNullable<typeof args.beddingVariants> = {}, calm: typeof bedding = {}
       for (const side of ['upper', 'lower'] as const) {
         const detail = finish.terrainDetail?.[side]
         if (detail?.pictures.some(({ rule }) => 'depth' in rule && rule.depth === 'deep')) {
           bedding[side] = detail.weights.length - 1
+        } else if (detail?.pictures.some(({ id, rule }) => id === 'deep' && rule.place === 'deep')) {
+          calm[side] = detail.weights.length - 1
         }
       }
       if (Object.keys(bedding).length) args.beddingVariants = bedding
+      if (Object.keys(calm).length) args.calmVariants = calm
       if (finish.contactsPrepared) args.keepContacts = true
       if (input.mode === 'tileset-motion') {
         const { motion } = input

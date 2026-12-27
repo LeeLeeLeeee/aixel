@@ -96,11 +96,19 @@ def main():
         for x, part in enumerate(row):
             paint(part, x, y)
     ledges = {(x + i, y) for _, x, y, *cells in room["pieces"] if cells and y < 5
-              for i in range(cells[0])} if assembled else set()
+              for i in range(cells[0])}
     rim = (size + 7) // 8 + 1
 
     def exposed(x, y):
         return 0 <= x < room["cols"] and 0 <= y < 5 and (x, y) not in ledges
+
+    def grounded(px, py):
+        # Rounded ledge ends of the 16-corner tiles, as in legacyShape: the corner weights add up to at least a half.
+        x, u = divmod(2 * px + 1 + size, 2 * size)
+        y, v = divmod(2 * py + 1 + size, 2 * size)
+        weight = sum(wide * tall for cx, wide in ((x - 1, 2 * size - u), (x, u)) for cy, tall in ((y - 1, 2 * size - v), (y, v))
+                     if cy >= 5 or (min(room["cols"] - 1, max(0, cx)), cy) in ledges)
+        return weight * 2 >= 4 * size * size
 
     for part, x, y, *cells in room["pieces"]:
         cover = not assembled and part.startswith(("surface-", "trim-"))
@@ -115,6 +123,10 @@ def main():
                     first = next((sy for sy in range(min(rim, image.height)) if image.getpixel((sx, sy))[3]), 0)
                     for sy in range(first):
                         board.putpixel((x * size + sx, y * size + sy), image.getpixel((sx, first)))
+                for py in range(y * size, y * size + image.height) if y < 5 else ():
+                    for px in range(x * size, min(board.width, x * size + image.width)):
+                        if not grounded(px, py):
+                            board.putpixel((px, py), (22, 22, 31, 255))
             if not assembled or not cells:
                 continue
             end = x + cells[0]

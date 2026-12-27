@@ -54,7 +54,7 @@ describe('W169 AI 타일 한 벌', () => {
     const images = new Map([['surface-2', filled(64, 32, '#75828a')], ['decoration', a], ['deep', a]])
     const room = tilePackRoom(32, images)
     expect(pixelAt(room, 0, 0)).toBeNull()
-    expect(pixelAt(room, 33, 65)).toBe('#75828a')
+    expect(pixelAt(room, 49, 65)).toBe('#75828a')
     expect(pixelAt(room, 65, 97)).toBe('#222034')
     expect(pixelAt(room, 3, 257)).toBe('#222034')
   })
@@ -67,15 +67,32 @@ describe('W169 AI 타일 한 벌', () => {
       return image
     }
     expect([base, drawn(3, 40), drawn(4, 2), drawn(4, 8)].map(image => tilePackLikeness(base, image))).toEqual(['same', 'same', 'faint', null])
+    // 32px은 내보내기 검사처럼 바깥 한 줄만 빼고 14칸부터 받는다.
+    const large = (cells: number) => {
+      const image = blankImage(32, 32)
+      for (let x = 0; x < cells; x++) image.data[(32 + 1 + x) * 4] = 40
+      return tilePackLikeness(blankImage(32, 32), image)
+    }
+    expect([large(13), large(14)]).toEqual(['same', null])
+  })
+
+  it('이어지는 발판의 양 끝은 게임처럼 둥글고 가운데 윗면은 평평하다', () => {
+    const base = filled(32, 32, '#222034')
+    const room = tilePackRoom(32, new Map([...TILE_PACK_PARTS.filter(({ rule }) => !rule).map(({ id }) => [id, base] as const),
+      ['surface-1', filled(32, 32, '#75828a')], ['surface-2', filled(64, 32, '#75828a')], ['trim-2', filled(64, 32, '#75828a')]]))
+    const row = Array.from({ length: 160 }, (_, x) => pixelAt(room, 32 + x, 64))
+    expect([row[0], row[159], pixelAt(room, 32, 95)]).toEqual([null, null, null])
+    expect(new Set(row.slice(16, 144))).toEqual(new Set(['#75828a']))
+    expect(pixelAt(room, 32, 80)).toBe('#75828a')
   })
 
   it('이어지는 땅의 윗면은 맨 위 색으로 칸 끝까지 메운다', () => {
     const base = filled(32, 32, '#222034'), top = filled(64, 32, '#75828a')
-    for (let x = 0; x < 64; x++) for (let y = 0; y < (x === 5 ? 10 : 2); y++) setPixel(top, x, y, null)
+    for (let x = 0; x < 64; x++) for (let y = 0; y < (x % 32 === 5 ? 10 : 2); y++) setPixel(top, x, y, null)
     const images = new Map(TILE_PACK_PARTS.filter(({ rule }) => !rule).map(({ id }) => [id, base]))
     images.set('surface-2', top)
     const room = tilePackRoom(32, images)
-    for (const [x, y] of [[4 * 32, 5 * 32], [32, 2 * 32]]) {
+    for (const [x, y] of [[4 * 32, 5 * 32], [2 * 32, 2 * 32]]) {
       expect(pixelAt(room, x, y)).toBe('#75828a')
       expect(pixelAt(room, x + 5, y)).toBe('#222034')
     }

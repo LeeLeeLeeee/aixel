@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { framePng } from '../../src/core/kinds/run'
@@ -9,7 +10,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { confirmStage, openStage, prepareStageRun } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { saveTilePack } from '../../src/core/stages/runs'
-import { completeTilePackCli } from '../../src/core/stages/tilePackRun'
+import { completeTilePackCli, prepareTilePackCli } from '../../src/core/stages/tilePackRun'
 import { TILE_PACK_BORDER_CHECK, tilePackParts } from '../../src/shared/tilePack'
 import type { TileKindSettings } from '../../src/shared/tileKinds'
 import { patternMaterial, pinMaterial } from '../fixtures/patternMaterial'
@@ -23,9 +24,9 @@ const size = 16
 const colors = ['#40281c', '#6a4232']
 const edge = [[0, 0], [6, 0], [15, 5], [7, 15], [0, 8]] as const
 
-function tile(variant: boolean, innerY: number) {
-  const picture = blankImage(size, size)
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) setPixel(picture, x, y, colors[0])
+function tile(variant: boolean, innerY: number, cells = 1) {
+  const picture = blankImage(size * cells, size)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size * cells; x++) setPixel(picture, x, y, colors[0])
   if (variant) {
     for (const [x, y] of edge) setPixel(picture, x, y, colors[1])
     for (let x = 1; x <= 5; x++) setPixel(picture, x, innerY, colors[1])
@@ -45,8 +46,8 @@ it.skipIf(!pythonPath)('AI 마루의 새 바탕, 부분 재시도, 예전 확정
   const out = join(options.workRoot, 'out')
   await mkdir(out)
   await writeFile(join(out, 'layout.json'), '{"layout":"continuous"}')
-  for (const { id } of tilePackParts('continuous')) {
-    await writeFile(join(out, `${id}.png`), encodePng(tile(/^base-[234]$/.test(id), Number(id.slice(-1)) + 2)))
+  for (const { id, rule } of tilePackParts('continuous')) {
+    await writeFile(join(out, `${id}.png`), encodePng(tile(/^base-[234]$/.test(id), Number(id.slice(-1)) + 2, rule?.place === 'top' ? rule.cells[0] : 1)))
   }
   const prepare = (part: string | null, seenDraftHash: string | null) => prepareStageRun({ target, seenDraftHash,
     worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }, task: { kind: 'stage', tilePack: { part } } }, options)
@@ -72,6 +73,19 @@ it.skipIf(!pythonPath)('AI 마루의 새 바탕, 부분 재시도, 예전 확정
   expect(pixelAt(retried, 1, 7)).toBe(colors[1])
   expect(await picture(partial.document, 'base-3')).toEqual(await picture(old, 'base-3'))
   expect(partial.document.finish).toEqual(old.finish)
+
+  // The one redrawn base is checked against base-1 like a full run. Other parts stay free to change.
+  await writeFile(join(out, 'base-2.png'), encodePng(tile(false, 0)))
+  await expect(completeTilePackCli(retry, options.workRoot)).rejects.toThrow('base-2 · base-1과 거의 같습니다')
+  await writeFile(join(out, 'surface-2.png'), encodePng(tile(false, 0, 2.125)))
+  const top = { ...retry, task: { kind: 'stage' as const, tilePack: { part: 'surface-2' } } }
+  await expect(completeTilePackCli(top, options.workRoot)).rejects.toThrow('32×16 격자가 필요합니다')
+
+  // The AI's preview mixes the depth tiles as often as the game does.
+  await prepareTilePackCli(first, options.workRoot)
+  const { parts } = JSON.parse(await readFile(join(options.workRoot, 'tiles.json'), 'utf8')) as { parts: { id: string; limit: number[]; rule?: { weight?: number } }[] }
+  expect(parts.flatMap(({ id, rule }) => id.startsWith('deep') && rule?.weight ? [[id, rule.weight]] : [])).toEqual([['deep', 13], ['deep-b', 13], ['deep-c', 13], ['deep-d', 1]])
+  expect(parts.find(({ id }) => id === 'surface-2')?.limit).toEqual([32, 16])
 
   // A pack saved with one near and one deep tile keeps them when a single part is drawn again.
   const pack = full.document.finish
@@ -102,3 +116,17 @@ it.skipIf(!pythonPath)('AI 마루의 새 바탕, 부분 재시도, 예전 확정
   layer.cels['base-3'].image = await asset.blobs.put(encodePng(invalid), 'png')
   await expect(exportTileFiles(asset, { ...confirmed, document: old }, settings, finish, options)).rejects.toThrow('빈 칸')
 }, 30_000)
+
+it.skipIf(!pythonPath)('색이 1씩만 다른 변형은 이어지는 한 벌의 바탕일 때만 받는다', () => {
+  const code = `
+import json, numpy as np, kinds_tileset as k
+settings = {"tileSize": 32, "view": "top-down", "layout": 16}
+base = np.full((32, 32, 4), 128, np.uint8); base[..., 3] = 255
+faint = base.copy(); faint[5, 5:19, 0] += 1
+rows = lambda **pack: k.variant_rows({"upper": [faint, faint], "lower": []}, [base] * 16, base, settings, **pack)[0]
+print(json.dumps([[row["ok"], row["detail"].split(":")[0]] for row in (rows(), rows(calm={"upper": 1}), rows(calm={"upper": 2}))]))
+`
+  const run = spawnSync(pythonPath!, ['-c', code], { encoding: 'utf8', env: { ...process.env, PYTHONPATH: join(process.cwd(), 'python') } })
+  expect(run.stderr).toBe('')
+  expect(JSON.parse(run.stdout).map(([ok, detail]: [boolean, string]) => ok ? true : detail)).toEqual(['위 변형 1번, 2번', '위 변형 2번', true])
+})

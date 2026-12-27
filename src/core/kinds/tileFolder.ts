@@ -148,6 +148,8 @@ export interface TilePyRequest {
     weights?: { upper: number[]; lower: number[] } | null
     /** Fitted terrain uses low-contrast bedding behind its separate stones. */
     beddingVariants?: Partial<Record<'upper' | 'lower', number>>
+    /** The first variants of a side that are the calm bases of a continuous AI pack. */
+    calmVariants?: Partial<Record<'upper' | 'lower', number>>
     /** wall: assemble a preview with the present holes marked, without generating export atlases. */
     roomOnly?: boolean
     /** wall (box): only the guide lines of the rim and the foot, no pictures. */

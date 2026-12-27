@@ -2,6 +2,7 @@ import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CellPoint } from '../../shared/stages'
 import { TILE_PACK_BASES, TILE_PACK_PARTS, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, fittedRoomParts, tilePackLimit, tilePackRoomBase } from '../../shared/tilePack'
+import { legacyShape } from '../../shared/tileEdgeShape'
 import type { TilesetSettings } from '../../shared/tileKinds'
 import type { AssetHandle } from '../asset'
 import type { PixelDocument } from '../methods/pixel/document'
@@ -83,12 +84,10 @@ export async function readTilePackPicture(folder: string, part: Part, size: numb
 
 interface TilePairReview { seam: number; nearby: number; repeated: boolean }
 
-/** Compare boundary contrast to the parallel lines just inside each tile. A visible edge is a review cue, since a
- * drawn mortar line may intentionally be stronger than the shading beside it. */
 /** 두 바탕의 안쪽 차이. same은 마무리(kinds_tileset.py variant_rows)가 막는 기준이고, faint는 옅어서 알리기만 한다. */
 export function tilePackLikeness(base: Rgba, variant: Rgba): 'same' | 'faint' | null {
   let inside = 0, any = 0, clear = 0
-  for (let y = 2; y < base.height - 2; y++) for (let x = 2; x < base.width - 2; x++) {
+  for (let y = 1; y < base.height - 1; y++) for (let x = 1; x < base.width - 1; x++) {
     const at = (y * base.width + x) * 4
     const gap = Math.max(...[0, 1, 2].map(channel => Math.abs(base.data[at + channel] - variant.data[at + channel])))
     inside++
@@ -100,6 +99,8 @@ export function tilePackLikeness(base: Rgba, variant: Rgba): 'same' | 'faint' | 
   return clear < minimum ? 'faint' : null
 }
 
+/** Compare boundary contrast to the parallel lines just inside each tile. A visible edge is a review cue, since a
+ * drawn mortar line may intentionally be stronger than the shading beside it. */
 export function reviewTilePair(a: Rgba, b: Rgba, axis: 'x' | 'y'): TilePairReview {
   const width = axis === 'x' ? a.width : a.height
   const length = axis === 'x' ? a.height : a.width
@@ -129,11 +130,17 @@ export function tilePackRoom(size: number, pictures: ReadonlyMap<string, Rgba>):
   for (let y = 5; y < rows; y++) for (let x = 0; x < cols; x++) base(x, y)
   const parts = fitted ? fittedRoomParts() : TILE_PACK_ROOM_PARTS
   const ledges = new Set<number>()
-  if (fitted) for (const [, x, y, cells] of parts) {
-    if (cells && y < 5) for (let i = 0; i < cells; i++) ledges.add(y * cols + x + i)
-  }
+  for (const [, x, y, cells] of parts) if (cells && y < 5) for (let i = 0; i < cells; i++) ledges.add(y * cols + x + i)
   const exposed = (x: number, y: number) => x >= 0 && x < cols && y >= 0 && y < 5 && !ledges.has(y * cols + x)
   const rim = Math.ceil(size / 8) + 1
+  // Match Workbench: the 16-corner tiles round the ends of a continuous ledge, and its top drawings stay inside that outline.
+  const shapes = Array.from({ length: 16 }, (_, mask) => legacyShape(mask, { width: size, height: size, quarter: false }))
+  const grounded = (px: number, py: number) => {
+    const sx = px + size / 2, sy = py + size / 2, x = Math.floor(sx / size), y = Math.floor(sy / size)
+    const solid = (cx: number, cy: number) => cy >= 5 || ledges.has(cy * cols + Math.min(cols - 1, Math.max(0, cx)))
+    const mask = +solid(x - 1, y - 1) | +solid(x, y - 1) << 1 | +solid(x, y) << 2 | +solid(x - 1, y) << 3
+    return !!shapes[mask][(sy % size) * size + sx % size]
+  }
   for (const [id, x, y, cells] of parts) {
     const cover = !fitted && /^(surface|trim)-/.test(id)
     if ((fitted || cover) && cells && y < 5) for (let i = 0; i < cells; i++) base(x + i, y)
@@ -143,7 +150,7 @@ export function tilePackRoom(size: number, pictures: ReadonlyMap<string, Rgba>):
       continue
     }
     paste(room, image, x * size, y * size)
-    // Match Workbench: continuous ground stays flat, with each top color carried up to the cell edge.
+    // Continuous ground stays flat too, with each top color carried up to the cell edge.
     if (cover) for (let sx = 0; sx < Math.min(image.width, size * Number(id.slice(-1))); sx++) {
       let first = 0
       while (first < rim && !image.data[(first * image.width + sx) * 4 + 3]) first++
@@ -151,6 +158,11 @@ export function tilePackRoom(size: number, pictures: ReadonlyMap<string, Rgba>):
       const color = (first * image.width + sx) * 4
       for (let sy = 0; sy < first; sy++) {
         room.data.set(image.data.subarray(color, color + 4), ((y * size + sy) * room.width + x * size + sx) * 4)
+      }
+    }
+    if (cover && y < 5) for (let py = y * size; py < y * size + image.height; py++) {
+      for (let px = x * size; px < Math.min(room.width, x * size + image.width); px++) {
+        if (!grounded(px, py)) room.data.fill(0, (py * room.width + px) * 4, (py * room.width + px) * 4 + 4)
       }
     }
     if (!fitted || !cells) continue
