@@ -81,7 +81,7 @@ export async function exportPaintFiles(doc: PaintDocument, ctx: MethodContext): 
   return {
     bundleVersion: 2,
     // W175: Workbench places it at 1× in any room.
-    assetJson: { version: 1, kind: settings.kind, ...(layers.length && { layers }), ...(settings.kind === 'background' && (settings.background.pixel || doc.pixel) && { pixel: true }) },
+    assetJson: { version: 1, kind: settings.kind, ...(layers.length && { layers }), ...(settings.kind === 'background' && !doc.originalSize && (settings.background.pixel || doc.pixel) && { pixel: true }) },
     files,
     rig: { body: null, weaponPart: false, hasPartRig: false },
     motions: []

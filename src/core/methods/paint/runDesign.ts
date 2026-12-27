@@ -199,6 +199,7 @@ export const paintDesign: NonNullable<DrawingMethod<PaintDocument>['design']> = 
       const doc = size && !size.pixel && !sameSize(candidate, size)
         ? await paintDocumentFromImage(fitBackground(decodePaintPng(png), size), asset.blobs, label)
         : await paintDocumentFromPng(png, asset.blobs, label)
+      if (size?.pixel && candidate.pixel !== 'drawn' && !sameSize(candidate, size)) doc.originalSize = true
       await stage.replaceDraft(doc, 'human', {
         inputs: candidate.inputs ?? [], startedFrom: null, candidateId, ...(candidate.runId ? { runId: candidate.runId } : {})
       }, draft)

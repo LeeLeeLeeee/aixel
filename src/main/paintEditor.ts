@@ -31,7 +31,7 @@ async function view(stage: StageStore<PaintDocument>): Promise<PaintEditorView> 
   ]
   const settings = await readPaintSettings(stage.asset)
   return {
-    name: stage.asset.meta.name, ...(settings.kind === 'background' ? { background: true as const, pixel: !!settings.background.pixel || !!doc.pixel,
+    name: stage.asset.meta.name, ...(settings.kind === 'background' ? { background: true as const, pixel: !doc.originalSize && (!!settings.background.pixel || !!doc.pixel),
       design: !undoId && !!draft.origin?.startedFrom && !await stage.latestVersion() } : {}), document: doc, hash: documentHash(doc),
     cuts: paintCuts(settings),
     version: (await stage.listVersions()).at(-1) ?? null,

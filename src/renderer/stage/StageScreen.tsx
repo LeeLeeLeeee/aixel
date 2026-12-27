@@ -67,7 +67,7 @@ import {
 import { AddDirections, AddMannequin, AddPartRig, OutlineSetting } from '../common/CharacterStageOptions'
 import { DIRECTION_WORDS, sceneCheckWords } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
-import type { PaintDesignRunTask } from '../../shared/paint'
+import { BACKGROUND_PAINT_STAGE, type PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, DOOR_FINISH_STAGE, DOOR_ROOM_LABEL, LEGACY_DOOR_ROOM_LABEL, isBoxWall, isTileKind, takenPastCheck, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
@@ -902,6 +902,31 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       saveTool(worker.choice.tool)
       const started = await window.aixelRuns.startRun({ target, task: { kind: 'method', payload }, worker, seenDraftHash: stage.draft?.documentHash ?? null })
       p.setMessage(started.ok ? started.message : started.error)
+    })
+  }
+
+  const useOriginal = async (): Promise<void> => {
+    const draft = stage.draft
+    if (!draft?.originalSize || p.busy || going || waiting) return
+    await once(async () => {
+      if (!draft.matchesLatest) {
+        const chosen = await window.aixelStages.confirmStage(target, draft.documentHash)
+        p.applyStage(chosen, stage.def.id)
+        if (!chosen.ok) return
+      }
+      const paint = { ...target, stageId: BACKGROUND_PAINT_STAGE }
+      const opened = await window.aixelStages.openStage(paint)
+      if (!opened.ok) return p.setMessage(opened.error)
+      const current = opened.stage.draft
+      // Leave the existing keep/restart choice to the user if there are unsaved brush edits.
+      if (current && !current.matchesLatest && current.documentHash !== current.startedFrom?.hash && opened.stage.upstream.length) {
+        return p.onStage(paint.stageId, '이전 그림에 수정한 곳이 있습니다. 새 시안으로 시작할지 골라 주세요.')
+      }
+      if (current?.startedFrom?.hash !== draft.documentHash || opened.stage.upstream.length) {
+        const changed = await window.aixelStages.chooseUpstream(paint, stage.def.id, 'restart')
+        if (!changed.ok) return p.setMessage(changed.error)
+      }
+      if (stagePage.current) p.onEditor(paint.stageId, graph.method)
     })
   }
 
@@ -2429,9 +2454,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       viewMenu: p.onClassic ? [{ id: 'classic', label: '단계 화면', run: () => p.onClassic?.(stage.def.id) }] : undefined
     }
     const propSize = kindPanel?.panel === 'prop' ? stages.find(({ propCanvas }) => !!propCanvas)?.propCanvas?.size : undefined
+    const canChooseInput = paintRefine ? kind === 'background' : kindFinish || propLayers || stage.propCanvas || stage.methodScript
     const plainBar = <>{onEditor && !propLayers && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy}
             onClick={() => openEditor()}>{paintRefine ? '2D 편집기 열기' : editLabel}</button>}
-            {(kindFinish || propLayers || stage.propCanvas || stage.methodScript) && !paintRefine && upstreamShown && internalUpstream && <>
+            {canChooseInput && upstreamShown && internalUpstream && <>
               <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy}
                 onClick={() => void choose(internalUpstream.stageId, 'keep')}>그대로 쓰기</button>
               {!stage.methodScript && <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy}
@@ -2893,11 +2919,22 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           ) : stage.gridRedraw && !going && !waiting ? (
             <ConfirmCard text={stage.gridRedraw.text} label={stage.gridRedraw.label} why={pickedWorker.why} busy={p.busy}
               onConfirm={redrawOnGrid} onEdit={null} editLabel="" />
-          ) : pickedDesign?.pixel === 'design' && !stage.draft?.layered ? (<>
-            <button className="btn btn-primary" disabled={!!dotsWhy || p.busy} onClick={() => void drawDots(pickedDesign.id, 'draw')}>겹마다 그리기</button>
-            <button className="btn" disabled={!!dotsWhy || p.busy} onClick={() => void drawDots(pickedDesign.id, 'split')}>겹으로 나누기</button>
-            <ConfirmCard text={`시안 ${pickedDesign.number}의 장면을 게임 화면 크기에 도트로 새로 그립니다. 몇 분 걸립니다.`} label="도트로 그리기"
-              why={dotsWhy} busy={p.busy} onConfirm={() => void drawDots(pickedDesign.id)} onEdit={null} editLabel="" /></>
+          ) : pickedDesign?.pixel === 'design' && !stage.draft?.layered ? (
+            <section className="card confirm-card">
+              <div className={stage.draft?.originalSize ? 'two-btn' : 'one-btn'}>
+                <button className="btn btn-primary" disabled={!!dotsWhy} onClick={() => void drawDots(pickedDesign.id)}>도트로 그리기</button>
+                {stage.draft?.originalSize && <button className="btn" disabled={p.busy || going || waiting || !!stage.blocked}
+                  onClick={() => void useOriginal()}>시안 그대로 쓰기 · {pickedDesign.width}×{pickedDesign.height}</button>}
+              </div>
+              <p className="hint">{stage.draft?.originalSize
+                ? '시안을 그대로 쓰면 도트 크기가 게임 화면과 다를 수 있습니다.'
+                : '게임 화면 크기에 도트로 새로 그립니다. 몇 분 걸립니다.'}</p>
+              <div className="two-btn">
+                <button className="btn" disabled={!!dotsWhy} onClick={() => void drawDots(pickedDesign.id, 'split')}>겹으로 나누기</button>
+                <button className="btn" disabled={!!dotsWhy} onClick={() => void drawDots(pickedDesign.id, 'draw')}>겹마다 그리기</button>
+              </div>
+              {dotsWhy && <p className="hint">{dotsWhy}</p>}
+            </section>
           ) : (
             <ConfirmCard
               text={confirmWords}
