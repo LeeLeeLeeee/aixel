@@ -323,7 +323,7 @@ export interface FrameTag {
 export interface PixelDocument {
   /** Playback of all cuts for an item placed in a room. */
   itemAnimationLoop?: boolean
-  effectCuts?: Record<string, EffectCutMarks>
+  effectCuts?: Record<string, EffectCutMarks & { pictureOnly?: true }>
   effectCutCount?: number
   schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION | typeof PIXEL_DIRECTION_PLACEMENT_SCHEMA_VERSION | typeof PIXEL_LAYER_LOCK_SCHEMA_VERSION | typeof PIXEL_LAYER_GROUP_SCHEMA_VERSION | typeof PIXEL_LAYER_PIECE_SCHEMA_VERSION | typeof PIXEL_LAYER_LIMB_SCHEMA_VERSION
   width: number
@@ -451,7 +451,7 @@ function readPixelDocument(value: unknown): PixelDocument {
     doc.effectCuts = Object.fromEntries(Object.entries(asRecord(raw.effectCuts, 'effectCuts')).map(([id, value]) => {
       const mark = asRecord(value, 'effectCuts')
       if (typeof mark.key !== 'boolean' || typeof mark.locked !== 'boolean') throw new Error('컷의 키컷·잠금 표시를 읽을 수 없습니다.')
-      return [id, { key: mark.key, locked: mark.locked }]
+      return [id, { key: mark.key, locked: mark.locked, ...(mark.pictureOnly === true && { pictureOnly: true as const }) }]
     }))
   }
   if (raw.tileContactsPrepared === true) doc.tileContactsPrepared = true

@@ -187,7 +187,15 @@ export function withoutPropShadow({ shadow: _shadow, ...settings }: PropSettings
   return settings
 }
 
+export type EffectPlacement = 'ground' | 'rise' | 'hit'
+
+export function effectAnchor(width: number, height: number, placement?: EffectPlacement, view?: AssetViewpoint) {
+  const bottom = placement === 'rise' || (placement === 'ground' && view === 'side')
+  return { x: Math.floor(width / 2), y: bottom ? height : Math.floor(height / 2) }
+}
+
 export interface EffectSettings {
+  placement?: EffectPlacement
   /** One frame in cells, 8–256 each (up to 512 for a 2D drawing, see `paintSettingsProblem`). */
   frameWidth: number
   frameHeight: number
@@ -195,6 +203,7 @@ export interface EffectSettings {
   frameCount: number
   /** Starting duration of every frame, 20–60000 ms (the game refuses shorter or longer ones). */
   durationMs: number
+  suggestTiming?: boolean
   /** Plays over and over (true) or once, stopping on the last frame (false). */
   loop: boolean
 }
@@ -514,6 +523,7 @@ export function propSettingsProblem(prop: PropSettings): string | null {
 
 /** `edge`: one frame's longest side. Pixel effects keep 256. */
 export function effectSettingsProblem(effect: EffectSettings, edge = 256): string | null {
+  if (effect.placement !== undefined && !['ground', 'rise', 'hit'].includes(effect.placement)) return '이펙트가 나타날 자리를 골라 주세요.'
   if (!whole(effect.frameWidth, 8, edge) || !whole(effect.frameHeight, 8, edge)) return `컷 가로와 세로는 8부터 ${edge}칸까지로 적어 주세요.`
   if (!whole(effect.frameCount, 1, 64)) return '컷 수는 1부터 64까지로 적어 주세요.'
   if (!whole(effect.durationMs, 20, 60000)) return '한 컷 시간은 20부터 60000ms까지로 적어 주세요.'

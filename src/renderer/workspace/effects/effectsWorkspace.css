@@ -66,3 +66,18 @@ select.fx-floor-name { height: 36px; padding: 0 2px; border: 1px solid #404040; 
 .fx-count-tag { position: absolute; top: 50%; right: 26px; transform: translateY(-50%); display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; background: #0f0f0ff2; border: 1px solid #5c5c5c; font-size: 12px; white-space: nowrap; }
 .fx-count-tag.is-right { right: auto; left: 26px; }
 .fx-count-tag .input { width: 56px; }
+
+.fxt-preview { position: absolute; inset: 0; display: flex; gap: 2px; }
+.fxt-pane { flex: 1; position: relative; }
+.fxt-pane b { position: absolute; top: 12px; left: 12px; background: #111d; color: white; padding: 6px 10px; border-radius: 6px; }
+.fxt-info { padding: 12px; display: grid; gap: 9px; line-height: 1.5; word-break: keep-all; }
+.fxt-info strong { color: #ffba85; }
+.fxt-info section { padding: 9px; background: #282828; border-radius: 6px; }
+.fxt-cut { position: relative; flex: none; display: flex; padding: 0; border: 0; border-right: 1px solid #525252; }
+.fxt-cut button, button.fxt-cut { background: #272a30; padding: 2px; border: none; cursor: pointer; }
+.fxt-cut button { width: 100%; }
+.fxt-cut button:hover, button.fxt-cut:hover { background: #404857; }
+.fxt-cut button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #ffac67; }
+.fxt-cut img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.fxt-cut .wt-cut-handle { position: absolute; top: 0; bottom: 0; right: 0; height: auto; }
+.fxt-hit { position: absolute; inset-block: 0; border-left: 2px dashed #ff9352; pointer-events: none; }

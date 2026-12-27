@@ -17,7 +17,7 @@ import type { candidatePng, PrepareStageOptions } from '../core/stages/runs'
 import { hashJson } from '../core/hash'
 import { drawingStyle } from './picturePixels'
 import { readPalette } from '../core/palette'
-import { effectOpening, prepareFirstPicture, readFirstPicture, usedColors, type FirstPicture } from '../core/kinds/firstDraw'
+import { effectOpening, effectPlacementPrompt, prepareFirstPicture, readFirstPicture, usedColors, type FirstPicture } from '../core/kinds/firstDraw'
 import { readKindRequest } from '../core/stages/kinds'
 import { runDirect } from './runner/pictureRun'
 import { recordStyleRun } from './styleRunLog'
@@ -116,7 +116,8 @@ export async function pixelizeStyle(
       size: target, design: sourceBytes, palette: defaults.palette, maxColors: defaults.maxColors,
       turned: target.kind === 'item' && !!target.item?.madeFor,
       face: asset.meta.composition?.face === 'visible',
-      request: [`그릴 것 · ${asset.meta.name}`, opening ? effectOpening(request?.request ?? '') : request?.request, scenePrompt(asset.meta.kind, defaults), preserveCharacterComposition(asset.meta.composition),
+      request: [`그릴 것 · ${asset.meta.name}`, opening ? effectOpening(request?.request ?? '') : request?.request,
+        effectPlacementPrompt(effect?.placement, asset.meta.viewpoint), scenePrompt(asset.meta.kind, defaults), preserveCharacterComposition(asset.meta.composition),
         keep.length && `남길 특징\n${keep.join('\n')}`, await drawingStyle(resourceRoot, style?.pixelization, target.kind !== 'effect')].filter(Boolean).join('\n\n')
     }
     const tools = { resourceRoot, pythonPath: options.pythonPath ?? 'python3' }

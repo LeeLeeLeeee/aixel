@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process'
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { effectAnchor } from '../../../shared/kinds'
+import type { AssetViewpoint } from '../../../shared/mannequin'
 import { paintCutRect, paintCuts, type PaintCuts, type PaintDocument, type PaintLayout, type PaintPoint, type PaintRect, type PaintScriptInput, type PaintSettings, type PaintSize } from '../../../shared/paint'
 import { asArray, asInt, asRecord } from '../../../shared/json'
 import type { MethodStageScriptContext } from '../../method'
@@ -154,7 +156,7 @@ async function sourceBounds(doc: PaintDocument, ctx: Pick<MethodStageScriptConte
   return area.rect() ?? { x: 0, y: 0, width: 1, height: 1 }
 }
 
-export function defaultPaintLayout(settings: PaintSettings, canvas: PaintSize): PaintLayout | null {
+export function defaultPaintLayout(settings: PaintSettings, canvas: PaintSize, view?: AssetViewpoint): PaintLayout | null {
   const { width, height } = canvas
   const x = Math.floor(width / 2)
   const y = Math.floor(height / 2)
@@ -165,7 +167,7 @@ export function defaultPaintLayout(settings: PaintSettings, canvas: PaintSize): 
       lightAt: settings.prop.light ? [x, y] : null
     }
   }
-  return settings.kind === 'effect' ? { kind: 'effect', anchor: { x, y } } : null
+  return settings.kind === 'effect' ? { kind: 'effect', anchor: effectAnchor(width, height, settings.effect.placement, view) } : null
 }
 
 function defaultDestination(source: PaintRect, canvas: PaintSize, bottom: boolean): PaintRect {
@@ -180,8 +182,10 @@ export async function paintFitDefaults(doc: PaintDocument, ctx: { blobs: MethodS
   const canvas = paintFitSize(settings)
   const cuts = paintCuts(settings)
   const source = await sourceBounds(doc, ctx, cuts)
+  const layout = defaultPaintLayout(settings, canvas, ctx.stage.asset.meta.viewpoint)
+  const bottom = settings.kind === 'prop' || (layout?.kind === 'effect' && layout.anchor.y === canvas.height)
   return {
-    canvas, source, destination: defaultDestination(source, canvas, settings.kind === 'prop'), layout: defaultPaintLayout(settings, canvas),
+    canvas, source, destination: defaultDestination(source, canvas, bottom), layout,
     ...(cuts && settings.kind === 'effect' ? { cuts: { ...cuts, durationMs: settings.effect.durationMs, loop: settings.effect.loop } } : {})
   }
 }

@@ -4,6 +4,7 @@
 .scene-light:focus-within { outline: 2px solid #86bcff; outline-offset: 2px; }
 .scene-light svg:active { cursor: grabbing; }
 .scene-sources { display: flex; gap: 6px; position: absolute; right: 12px; bottom: 12px; }
+.new-stage:has(.new-cut) .scene-sources { top: 12px; bottom: auto; }
 .scene-sources label {
   background: #121415e8; color: #eee; border: 1px solid #454545; border-radius: 9px; font-size: 12px;
   position: relative; display: grid; align-items: center; width: 94px; padding: 5px 4px; grid-template-columns: 32px 1fr; gap: 2px 4px;
@@ -14,3 +15,4 @@
 .scene-sources select { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .scene-sources label:focus-within, .scene-sources label:has(select:enabled):hover { border-color: var(--new-hot); }
 .new-stage:has(.scene-sources) .new-strip { max-width: calc(100% - 640px); }
+.new-stage:has(.scene-sources) .new-fx { stroke: var(--new-hot); stroke-width: 2; stroke-dasharray: 4 3; opacity: 1; }

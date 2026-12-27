@@ -389,7 +389,7 @@ export interface RunResult {
   /** 06 자세: the four poses as the run left them, with their points. */
   poses?: Pick<KindPanelView, 'poseCuts' | 'iconLength'> & { finish: Extract<KindFinish, { kind: 'poses' }>; size: { width: number; height: number } }
   effectPreviews?: Record<string, string>
-  effectDrawing?: { view?: import('./effectStage').EffectFramesView; blockedWhy?: string; initial?: boolean }
+  effectDrawing?: { view?: import('./effectStage').EffectFramesView; blockedWhy?: string; initial?: boolean; timing?: import('./effectStage').EffectTiming | null; uniformMs?: number }
   drawnFitWarnings?: string[]
   /** What could not be measured in the cuts, for the person to look at. */
   warnings?: string[]
@@ -546,6 +546,7 @@ export interface OverlapPick {
 }
 
 export interface RunAcceptRequest {
+  effectDurations?: number[]
   runId: string
   /** `RunResult.aiHash` and `draftHash` the person looked at; anything changed since is refused. */
   aiHash: string

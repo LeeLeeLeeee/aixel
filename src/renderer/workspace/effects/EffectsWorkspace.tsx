@@ -29,6 +29,7 @@ import { EffectPreviewCanvas, EffectWorkspaceCanvas, type PriorComparison } from
 import { fitZoom, useArea } from '../../common/pictureZoom'
 import { RoleLayersDialog } from './RoleLayersDialog'
 import { useEffectWorkspaceRuns } from './useEffectWorkspaceRuns'
+import { useEffectTiming } from './useEffectTiming'
 import './d4.css'
 import './effectsWorkspace.css'
 
@@ -73,6 +74,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [paintLayerId, setPaintLayerId] = useState<string | null>(null)
   const [characterVisible, setShowCharacter] = useState<boolean>()
   const [board, setBoard] = useState(false)
+  const [manualTiming, setManualTiming] = useState(false)
   const [hit, setHit] = useState(false)
   const [characters, setCharacters] = useState<StageCharacter[]>([])
   const [tilesets, setTilesets] = useState<StageTileset[]>([])
@@ -138,8 +140,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const across = current?.blank ? 3 : stageId === EFFECT_FINISH_STAGE ? 2 : 1
   const fit = frames ? Math.max(1, Math.min(12, Math.floor(area ? fitZoom(frames, { width: area.width / across - 48, height: area.height - 48 }) : 240 / Math.max(frames.width, frames.height)))) : 1
   const finishStep = stageId === EFFECT_FINISH_STAGE
-  const scene = useGameScene(root, finishStep ? frames?.gameId ?? null : null, assetId)
-  const inScene = finishStep && !board && !!scene.snapshot
+  const scene = useGameScene(root, frames?.gameId ?? null, assetId)
+  const inScene = (finishStep || manualTiming || !!run.result?.effectDrawing?.timing) && !board && !!scene.snapshot
   const showCharacter = characterVisible ?? inScene
   const scale = zoom ?? (inScene ? Math.min(3, fit) : fit)
   const zoomBy = (delta: number) => setZoom((previous) => Math.min(32, Math.max(1, (previous ?? scale) + Math.sign(delta))))
@@ -299,7 +301,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     candidate: !partial && !!reviewIds?.[cut.id],
     warn: jumps?.get(index),
     note: [jumps?.has(index) && '앞 컷과 그림 크기가 갑자기 달라짐', cut.locked && '잠김', blankCandidates.has(cut.id) ? '빈 후보' : !cut.visibleDrawing && cutDrawing(cut)].filter(Boolean).join(' · '),
-    durationEdit: cut.locked ? undefined : { minMs: 20, maxMs: 60000 }
+    durationEdit: cut.locked && !cut.pictureOnly ? undefined : { minMs: 20, maxMs: 60000 }
   }))
   const spans = timelineSpans(columns)
   const order = seam ? seamOrder(cuts.length) : cuts.map((_, index) => index)
@@ -416,36 +418,15 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
 
   const staleFinish = run.staleFinish
   const openWhole = () => { setMessage(''); setWholeRequest({ hash: hash ?? null }) }
-  const next = cutWaiting && !partial ? candidateBlocked && run.cutRun
-    ? { id: 'fixCuts', label: '고치기', disabledWhy: run.busy ? '작업 중입니다.' : null, run: () => void run.discard(run.cutRun!) }
-    : { id: 'takeCuts', label: '받기', disabledWhy: run.busy || !reviewIds ? '후보를 읽는 중입니다.' : null, run: () => void run.take() }
-    : (whole || retryReason) && (cutFailed || cutCanceled) && !run.complete && !finishActive && !finishWaiting
-      ? { id: 'retryCuts', label: '다시 요청', disabledWhy: editing || run.busy ? '작업 중입니다.' : null,
-        run: whole ? openWhole : () => void run.retry(run.cutRun!) }
-    : staleFinish ? { id: 'discardFinish', label: '마무리 결과 버리기',
-    disabledWhy: run.busy ? '작업 중입니다.' : null, run: () => void run.discard(staleFinish) }
-    : finishUnchecked && finishDraft ? { id: 'checkFinish', label: finishChecking ? '검사 중' : '다시 검사',
-      disabledWhy: finishChecking ? '바꾼 값을 검사하는 중입니다.' : finishWhy, run: () => void checkFinish(finishDraft.documentHash) }
-    : run.complete && finishVersion ? { id: 'send', label: '게임에 보내기', run: openSend }
-      : { id: 'finish', label: finishFailed ? '마무리 다시' : finishWaiting ? '마무리 받기' : '마무리', disabledWhy: finishBlocked, run: () => { onStage(EFFECT_FINISH_STAGE); run.startFinish() } }
-  const summaryCells = Object.fromEntries(cuts.map((cut, index) => [cut.id,
-    <span>{[cut.locked && '잠김', removed(index) ? '삭제 예정' : blankCandidates.has(cut.id) ? '빈 후보'
-      : partial && reviewIds?.[cut.id] ? '후보 있음' : cutDrawing(cut)].filter(Boolean).join(' · ')}</span>]))
-  const showFinish = !!finishValue && !candidate && !prior && !seam && !cutActive && !cutWaiting
-  const drawWhy = prior ? '비교 중 · 읽기만' : showFinish ? '프레임에서 그립니다' : null
-  const crumbs = [{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]
-  return <WorkspaceFrame showCanvasBackground root={root} crumbs={crumbs} editMenu={[undo, redoEdit]} task={finishStep ? '마무리' : '프레임'}
-    viewMenu={[{ id: 'zoomActual', label: '게임과 같은 도트 비율', on: scale === 1, run: () => setZoom(1) }, { id: 'zoomFit', label: '화면에 맞추기', on: zoom === null, run: () => setZoom(null) },
-      ...(onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', run: () => onClassic(stageId) }] : [])]}
-    tasks={[{ tasks: [
-      { id: 'first', label: '픽셀 (첫 컷)', status: opened ? '끝' : '남음', open: () => onStage('02-pixel') },
-      { id: 'frames', label: '프레임', status: finishStep ? '끝' : '지금', current: !finishStep, open: () => onStage(EFFECT_FRAMES_STAGE) },
-      { id: 'finish', label: '마무리', status: run.complete ? '끝' : '남음', current: finishStep, open: () => onStage(EFFECT_FINISH_STAGE) }
-    ] }]}
-    state={status} next={next} measureTools
-    bar={<>
-      {/* 한 자리, 세 가지: 「캐릭터 참고」 줄을 고르면 그 줄의 장면(공격자 · 시작 컷 · 보는 쪽), 비교 중이면 비교 방식, 아니면 고른 컷의 조작. */}
-      <div className="fx-slot">{showReferenceRow ? <>
+  const proposal = cutWaiting && !partial && !candidateBlocked ? run.result?.effectDrawing : undefined
+  const timing = proposal?.timing
+  const review = timing ? drawingView : manualTiming && !finishStep && !cutWaiting && !cutActive ? workFrames : undefined
+  const timeUI = useEffectTiming({
+    frames: review, timing, baseline: review?.frames.map((_, i) => workCuts[i]?.durationMs ?? proposal?.uniformMs ?? 100) ?? [],
+    motion: character?.motion, startCut, flip, floor, tileset: floorTiles, scene: inScene ? scene.scene : undefined,
+    zoom: zoom ?? (inScene ? 3 : Math.min(fit, 6)), hash, disabled: timing ? run.busy : readOnly, onCommand: onTimeline, onNote: setMessage
+  })
+  const characterControls = <>
         <select className="input input-sm fx-ref-select" aria-label="공격자" disabled={!preview || !characterChoices.length}
           value={sourceId && sourceStage ? `${sourceId}/${sourceStage}` : ''} onChange={(event) => {
             const choice = characterChoices.find(({ assetId: id, stageId }) => `${id}/${stageId}` === event.currentTarget.value)
@@ -462,7 +443,42 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
           {(['right', 'left'] as const).map((side) => <button key={side} type="button" aria-pressed={facing === side} disabled={!preview}
             onClick={() => saveScene({ facing: side })}>{side === 'right' ? '오른쪽' : '왼쪽'}</button>)}
         </div>
-      </> : prior ? <>
+      </>
+  const next = cutWaiting && !partial ? candidateBlocked && run.cutRun
+    ? { id: 'fixCuts', label: '고치기', disabledWhy: run.busy ? '작업 중입니다.' : null, run: () => void run.discard(run.cutRun!) }
+    : { id: 'takeCuts', label: timing ? '제안 받기' : '받기', disabledWhy: run.busy || !reviewIds ? '후보를 읽는 중입니다.' : null, run: () => void run.take(timeUI?.times) }
+    : (whole || retryReason) && (cutFailed || cutCanceled) && !run.complete && !finishActive && !finishWaiting
+      ? { id: 'retryCuts', label: '다시 요청', disabledWhy: editing || run.busy ? '작업 중입니다.' : null,
+        run: whole ? openWhole : () => void run.retry(run.cutRun!) }
+    : staleFinish ? { id: 'discardFinish', label: '마무리 결과 버리기',
+    disabledWhy: run.busy ? '작업 중입니다.' : null, run: () => void run.discard(staleFinish) }
+    : finishUnchecked && finishDraft ? { id: 'checkFinish', label: finishChecking ? '검사 중' : '다시 검사',
+      disabledWhy: finishChecking ? '바꾼 값을 검사하는 중입니다.' : finishWhy, run: () => void checkFinish(finishDraft.documentHash) }
+    : run.complete && finishVersion ? { id: 'send', label: '게임에 보내기', run: openSend }
+      : { id: 'finish', label: finishFailed ? '마무리 다시' : finishWaiting ? '마무리 받기' : '마무리', disabledWhy: finishBlocked, run: () => { onStage(EFFECT_FINISH_STAGE); run.startFinish() } }
+  const summaryCells = Object.fromEntries(cuts.map((cut, index) => [cut.id,
+    <span>{[cut.locked && '잠김', removed(index) ? '삭제 예정' : blankCandidates.has(cut.id) ? '빈 후보'
+      : partial && reviewIds?.[cut.id] ? '후보 있음' : cutDrawing(cut)].filter(Boolean).join(' · ')}</span>]))
+  const showFinish = !!finishValue && !candidate && !prior && !seam && !cutActive && !cutWaiting
+  const drawWhy = timeUI ? '시간 조정 중' : prior ? '비교 중 · 읽기만' : showFinish ? '프레임에서 그립니다' : null
+  const crumbs = [{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]
+  return <WorkspaceFrame showCanvasBackground root={root} crumbs={crumbs} editMenu={[undo, redoEdit]} task={finishStep ? '마무리' : '프레임'}
+    viewMenu={[{ id: 'zoomActual', label: '게임과 같은 도트 비율', on: scale === 1, run: () => setZoom(1) }, { id: 'zoomFit', label: '화면에 맞추기', on: zoom === null, run: () => setZoom(null) },
+      ...(onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', run: () => onClassic(stageId) }] : [])]}
+    tasks={[{ tasks: [
+      { id: 'first', label: '픽셀 (첫 컷)', status: opened ? '끝' : '남음', open: () => onStage('02-pixel') },
+      { id: 'frames', label: '프레임', status: finishStep ? '끝' : '지금', current: !finishStep, open: () => onStage(EFFECT_FRAMES_STAGE) },
+      { id: 'finish', label: '마무리', status: run.complete ? '끝' : '남음', current: finishStep, open: () => onStage(EFFECT_FINISH_STAGE) }
+    ] }]}
+    state={status} next={next} measureTools
+    bar={<>
+      {!finishStep && !cutWaiting && !cutActive && workCuts.length > 0 && <button type="button" className="ws-btn" disabled={playing || seam || comparing}
+        onClick={() => { timeUI?.pause(); setManualTiming(!manualTiming) }}>{manualTiming ? '그림' : '컷 시간'}</button>}
+      {timeUI ? <>{characterControls}{timeUI.bar}
+        {scene.snapshot && <button className="ws-btn" type="button" onClick={() => { setBoard(!board); setZoom(null) }}>{inScene ? '그림판' : '장면에서 보기'}</button>}
+      </> : <>
+      {/* 한 자리, 세 가지: 「캐릭터 참고」 줄을 고르면 그 줄의 장면(공격자 · 시작 컷 · 보는 쪽), 비교 중이면 비교 방식, 아니면 고른 컷의 조작. */}
+      <div className="fx-slot">{showReferenceRow ? characterControls : prior ? <>
         <div className="fx-choice" role="group" aria-label="비교 방식">
           {(['slide', 'overlay'] as const).map((mode) => <button key={mode} type="button" aria-pressed={priorMode === mode}
             onClick={() => setPriorMode(mode)}>{mode === 'slide' ? '밀어 보기' : '겹쳐 보기'}</button>)}
@@ -503,6 +519,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         onClick={() => { if (hash) setSplitting({ cuts: workCuts, hash }) }}>역할별로 나누기</button> : null}
       {!cutActive && !cutWaiting && workCuts[0]?.visibleDrawing && workCuts.slice(1).every(({ blank }) => blank)
         ? <button type="button" className="ws-btn" disabled={readOnly} onClick={openWhole}>전체 컷 요청</button> : null}
+      </>}
       {cutWaiting && run.cutRun ? <div className="fx-candidate-actions">
         {partial ? <button type="button" className="ws-btn" disabled={run.busy || !run.result || !!candidateBlocked} title={candidateBlocked}
           onClick={() => void run.take()}>후보 받기</button> : null}
@@ -519,7 +536,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       <IconButton icon="zoom_in" label="확대" tip="right" onClick={() => zoomBy(1)} />
       <IconButton icon="zoom_out" label="축소" tip="right" onClick={() => zoomBy(-1)} />
     </>}
-    canvas={partial?.extendFrom && reviewIds ? <div className="fx-preview fx-added-cuts">
+    canvas={timeUI ? timeUI.canvas : partial?.extendFrom && reviewIds ? <div className="fx-preview fx-added-cuts">
       {partial.frameIds.map((id, index) => <figure key={id}>
         <img src={reviewIds[id]} alt="" /><figcaption>컷 {cuts.length + index + 1} 후보</figcaption>
       </figure>)}
@@ -537,15 +554,15 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
           type: 'cells', layerId, cells, frameId: shown.id, effectWorkspaceHash: hash
         })) : null} ghosts={ghosts} character={motion ? { motion, time: characterMs } : undefined} flip={flip} light={floor.kind === 'light'} anchor={frames.anchor} />}</EffectFloor>
       : <p className="fx-empty">{preserveEmpty ? '전체 컷 요청 중' : loading ? '작업본을 읽는 중입니다.' : '첫 컷을 받은 뒤 여기에서 프레임을 손질합니다.'}</p>}
-    right={showFinish ? 'list' : 'palette'}
-    palette={showFinish && finishValue && frames ? <EffectFinishFields width={frames.width} height={frames.height} finish={finishQueue.value}
+    right={timeUI || showFinish ? 'list' : 'palette'}
+    palette={timeUI ? timeUI.palette : proposal?.timing === null ? <p>컷 시간 제안이 없거나 기준을 벗어나 요청한 시간을 썼습니다.</p> : showFinish && finishValue && frames ? <EffectFinishFields width={frames.width} height={frames.height} finish={finishQueue.value}
         hit={inScene && hit} onHit={setHit} preview={shown?.preview} scene={inScene ? scene.scene : undefined} bottom={bottom} locked={finishQueue.locked || play.playing}
         onFit={() => finishQueue.change({ ...finishQueue.value, anchor: { ...finishQueue.value.anchor, y: bottom } }, false)} />
       : view ? <div className="fx-palette">{view.palette.map((swatch) => (
       <button type="button" key={swatch} className="ws-swatch" aria-label={swatch} aria-pressed={swatch === ink}
         style={{ backgroundColor: swatch }} onClick={() => setColor(swatch)} />
     ))}</div> : null}
-    timeline={<WorkspaceTimeline axis={{ kind: 'columns', columns, columnWidth: 150 }} selection={{ cutId: selected ?? null, rowId }} draftHash={readOnly ? undefined : hash}
+    timeline={timeUI?.timeline ?? <WorkspaceTimeline axis={{ kind: 'columns', columns, columnWidth: 150 }} selection={{ cutId: selected ?? null, rowId }} draftHash={readOnly ? undefined : hash}
       playback={{ ...play, sceneMs }} onCommand={onTimeline} headAction={<>
         <IconButton icon="onion_prev" label="앞 컷 겹치기" tip="above" toggle={before && !onionBlocked && !!previousCut}
           disabledWhy={onionBlocked ?? (previousCut ? null : '앞 컷 없음')} onClick={() => setBefore(!before)} />

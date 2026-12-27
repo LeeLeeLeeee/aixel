@@ -883,9 +883,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // A layered effect keeps only the canvas; its frame fields are fixed (m38 3-1).
   const backgroundSettings = { kind: 'background', background: { size: backgroundSize, ...(dots && { pixel: true as const }) } } as const
   const uiSettings = { kind: 'ui', ui: { parts: uiParts } } as const
+  const placement = kind === 'effect' && scene && !layersEffect ? kindForm.effectPlacement : undefined
   const made = uiSet ? { settings: uiSettings, why: kindSettingsProblem(uiSettings) } : background ? { settings: backgroundSettings, why: referenceSize && !canUseReferenceSize
     ? '가로와 세로가 4096px 이하인 그림을 골라 주세요.' : kindSettingsProblem(backgroundSettings) } : tile ?? (kind === 'character' ? null
-    : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true } : kindForm, chosen))
+    : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true, effectPlacement: undefined } : { ...kindForm, effectPlacement: placement, suggestTiming: !painting && kindForm.suggestTiming }, chosen))
   // W96: a 문틀 벌's set name is its own; a door frame prop may not take one a 문틀 벌 has.
   const exitSet = made?.settings.kind === 'door' ? made.settings.door.exitSet : made?.settings.kind === 'prop' ? made.settings.prop.exitSet : undefined
   const exitSetTaken = exitSet && (made?.settings.kind === 'door' || made?.settings.kind === 'prop')
@@ -1017,7 +1018,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : directStart ? '에셋 만들기' : materialFirst ? `재질부터 만들기 · ${workerLabel}` : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${workerLabel}`
 
   // 아이템과 이펙트는 만들 때의 시점을 에셋에 적습니다. 다른 종류의 시점은 종류별 설정 안에 있습니다.
-  const assetView = kind === 'item' || kind === 'effect' ? { viewpoint: kindForm[`${kind}View`] || assetViewpoint(chosen) } : {}
+  const assetView = kind === 'item' || kind === 'effect' ? { viewpoint: placement === 'ground' ? assetViewpoint(chosen) : kindForm[`${kind}View`] || assetViewpoint(chosen) } : {}
   const make = async (): Promise<void> => {
     if (why) return
     setBusy(true)
@@ -1463,11 +1464,11 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       </ValueEffectStage>
       : uiSet ? <UiStage parts={uiParts} palette={palette.colors ?? null} busy={busy} onChange={edit(setUiParts)} />
       : effectSet ? <EffectSetStage name={setTitle} template={setTemplate} busy={busy} onTemplate={edit(setSetTemplate)}>{corner}</EffectSetStage>
-      : kind === 'effect' && (layersEffect || normal) ? <EffectStage key={effectMode} {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} layers={layersEffect} painting={painting} picture={startPicture}
+      : kind === 'effect' && (layersEffect || normal) ? <EffectStage key={effectMode} gameScene={scene && !layersEffect ? sceneState.scene : undefined} {...stage} value={kindForm} onChange={edit(setKindForm)} game={chosen} layers={layersEffect} painting={painting} picture={startPicture}
         templatePanel={<EffectTemplatePanel root={root} templates={effectTemplates} />}
         sizeNote={layersEffect && effectTemplate && (String(effectTemplate.canvas.width) !== kindForm.frameWidth || String(effectTemplate.canvas.height) !== kindForm.frameHeight)
           ? `템플릿 ${effectTemplate.canvas.width}×${effectTemplate.canvas.height}px · 크기를 바꾸면 기준점과 레이어가 함께 이동` : null}>
-        {corner}
+        {corner}{scene && !layersEffect && sceneMenu}
         {layersEffect ? <EffectTemplateStrip choice={effectChoice} templates={effectTemplates} disabled={busy} open={sel === 'template'} onPick={edit(pickEffectTemplate)}
           onOpen={() => setSel(sel === 'template' ? null : 'template')} /> : null}
       </EffectStage>

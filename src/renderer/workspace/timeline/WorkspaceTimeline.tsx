@@ -245,7 +245,7 @@ function PlaybackControls({ playback, step, stepNote }: {
   )
 }
 
-function Duration({ column, shown, hash, commit, onNote }: {
+export function Duration({ column, shown, hash, commit, onNote }: {
   column: TimelineColumn
   shown: number
   hash: string

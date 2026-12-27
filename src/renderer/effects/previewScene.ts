@@ -4,6 +4,13 @@
  * - 장면 길이는 동작 길이와 「이펙트 시작 + 이펙트 한 바퀴」 중 긴 쪽입니다.
  */
 
+/** 장면에서 캐릭터의 발을 맞은 점 아래에 놓고, 그 밖에는 이펙트 옆에 놓는다. */
+export function sceneFoot(at: { x: number; y: number }, width: number, hit: boolean, offset: number, flip: boolean) {
+  const anchor = hit ? { x: at.x, y: at.y + offset } : { x: width / 2 - 54, y: at.y }
+  const heroX = hit ? flip ? width - at.x : at.x : undefined
+  return { anchor, heroX }
+}
+
 /** 시각 `ms`에 보이는 컷(0부터). 반복이 아니면 끝난 뒤로는 null, `hold`면 마지막 컷에 멈춥니다. */
 export function cutAt(durations: readonly number[], ms: number, mode: 'loop' | 'once' | 'hold'): number | null {
   const total = durations.reduce((sum, d) => sum + d, 0)

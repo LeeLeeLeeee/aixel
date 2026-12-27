@@ -1,5 +1,5 @@
 import { EFFECT_ROLE_LABELS, EFFECT_ROLES, effectRoles, ROLE_RULE_LIMITS, type EffectRole, type RoleRules } from '../../shared/effectRoles'
-import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, PROP_LAYERS_STAGE } from '../../shared/kinds'
+import { effectAnchor, EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, PROP_LAYERS_STAGE } from '../../shared/kinds'
 import type { LayerCut, LayeredDoc, LoopLayer } from '../../shared/layered/types'
 import { layeredProblems } from '../../shared/layered/validate'
 import { openAsset } from '../asset'
@@ -48,7 +48,7 @@ export async function effectRoleLayers({ root, assetId }: { root: string; assetI
   const finishStage = new StageStore<PixelDocument>(source, EFFECT_FINISH_STAGE)
   const finish = (await finishStage.hasDraft() ? await finishStage.readDraft() : await finishStage.latestVersion())?.document.finish
   const { anchor, loop } = finish?.kind === 'effect' ? finish
-    : { anchor: { x: Math.floor(width / 2), y: Math.floor(height / 2) }, loop: request.settings.effect.loop }
+    : { anchor: effectAnchor(width, height, request.settings.effect.placement, source.meta.viewpoint), loop: request.settings.effect.loop }
 
   const { asset } = await createKindAsset({
     root, name: choice.name, request: request.request, gameId: source.meta.profile?.gameId ?? null, palette: palette?.paletteId === undefined ? undefined : palette,

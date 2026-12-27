@@ -16,6 +16,10 @@ export function effectCutMark(doc: PixelDocument, id: string): EffectCutMarks {
     : { key: first || doc.frames.at(-1)?.id === id, locked: first }
 }
 
+export function effectTimeLocked(doc: PixelDocument, id: string): boolean {
+  return effectCutMark(doc, id).locked && !doc.effectCuts?.[id]?.pictureOnly
+}
+
 export function effectCutMarks(doc: PixelDocument) {
   return Object.fromEntries(doc.frames.map(({ id }) => [id, { ...effectCutMark(doc, id) }]))
 }
@@ -41,7 +45,8 @@ export function protectEffectCuts(draft: PixelDocument | undefined, candidate: P
       blocked.push(index + 1)
       continue
     }
-    frames[index] = frame
+    // 전체 컷 시간 제안에서도 첫 그림은 잠가 두고 시간만 받습니다.
+    frames[index] = draft.effectCuts?.[frame.id]?.pictureOnly ? { ...frame, durationMs: frames[index].durationMs } : frame
     marks[frame.id] = mark
     preserved = true
   }
@@ -102,7 +107,7 @@ export function effectCutCountChanges(base: PixelDocument, next: PixelDocument):
 
 export function effectCutSettingsChanges(base: PixelDocument, next: PixelDocument): ValueChange[] {
   const marks = (doc: PixelDocument) => doc.effectCuts ? Object.fromEntries(Object.entries(doc.effectCuts)
-    .map(([id, { key, locked }]) => [id, { key, locked }])) : null
+    .map(([id, mark]) => [id, { ...mark }])) : null
   return [
     { type: 'value', path: ['effectCuts'], before: marks(base), after: marks(next) },
     { type: 'value', path: ['effectCutCount'], before: base.effectCutCount ?? null, after: next.effectCutCount ?? null }

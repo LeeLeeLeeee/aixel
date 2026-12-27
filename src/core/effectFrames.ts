@@ -1,7 +1,7 @@
 /** M33b: 이펙트 04 프레임 화면의 시간 막대에서 컷 시간을 고칩니다. 편집기 타임라인의 시간 칸과 같은 편집(되돌리기 가능). */
 import { EFFECT_MAX_CUTS, type EffectCutMarks } from '../shared/effectStage'
 import { prepareKindDraft } from './kinds/draw'
-import { effectCutHasDrawing, effectCutMark, effectCutMarks, effectCutSettingsChanges } from './kinds/effectBetween'
+import { effectCutHasDrawing, effectCutMark, effectCutMarks, effectCutSettingsChanges, effectTimeLocked } from './kinds/effectBetween'
 import { readKindRequest } from './stages/kinds'
 import { EFFECT_FRAMES_STAGE } from '../shared/kinds'
 import { deleteFrame, setFrameDurations } from './methods/pixel/frameChanges'
@@ -29,6 +29,7 @@ export async function prepareEffectWorkspace(target: StageTarget): Promise<Stage
     const document = prepareKindDraft(ctx.id, settings, base, null, { kind: 'stage' })
     if (!document) throw new Error('프레임 작업본을 만들 수 없습니다.')
     document.effectCuts = effectCutMarks(document)
+    if (settings.effect.suggestTiming && !settings.effect.loop) document.effectCuts[document.frames[0].id].pictureOnly = true
     await stage.createDraft(document, 'human', { inputs, startedFrom: inputs[0] })
     return viewStage(ctx)
   })
@@ -46,7 +47,8 @@ export async function setEffectCutMark(target: StageTarget, frameId: string, mar
       if (!document.frames.some(({ id }) => id === frameId)) throw new Error('고른 컷이 없습니다.')
       const before = document.effectCuts ?? null
       const marks = before ?? effectCutMarks(document)
-      const after = { ...marks, [frameId]: { ...effectCutMark(document, frameId), [mark]: on } }
+      const current = effectCutMark(document, frameId)
+      const after = { ...marks, [frameId]: mark === 'locked' ? { key: current.key, locked: on } : { ...current, key: on } }
       return [{ type: 'value', path: ['effectCuts'], before, after }]
     }
   })
@@ -104,7 +106,8 @@ export async function setCutDurations(target: StageTarget, durations: Record<str
   const draft = await readDraft(ctx)
   if (!draft) throw new Error('시간을 고칠 작업본이 없습니다. 먼저 단계를 실행해 주세요')
   if (documentHash(draft.document) !== draftHash) throw new Error('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요')
-  for (const ms of Object.values(durations)) {
+  for (const [id, ms] of Object.entries(durations)) {
+    if (effectTimeLocked(draft.document, id)) throw new Error('잠긴 컷의 시간은 바꿀 수 없습니다.')
     if (!Number.isInteger(ms) || ms < 20 || ms > 60000) throw new Error('컷 시간은 20부터 60000ms까지 정수로 적어 주세요')
   }
   const changes = setFrameDurations(draft.document, durations)

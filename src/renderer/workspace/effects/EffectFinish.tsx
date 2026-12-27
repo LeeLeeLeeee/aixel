@@ -2,6 +2,7 @@ import { useState, type ComponentProps, type CSSProperties } from 'react'
 import { hitOffset, type StageMotion } from '../../../shared/effectStage'
 import type { KindFinish } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
+import { sceneFoot } from '../../effects/previewScene'
 import { clamp, DragHandle } from '../../scene/DragHandle'
 import type { GameScene } from '../../../shared/gameScene'
 import { heroLabel, SceneMenu, type useGameScene } from '../../library/GameScene'
@@ -60,13 +61,12 @@ export function EffectFinishCanvas({ preview, floor, scene, inScene, hit, showHe
       }} cancel={() => setDrag(null)}>+</DragHandle>
   </>
   const offset = hitOffset(character, scene.scene.snapshot.height)
-  const groundY = at.y + (hit ? offset : 0)
-  const anchor = inScene ? { x: hit ? at.x : width / 2 - 54, y: groundY } : at
+  const { anchor, heroX } = inScene ? sceneFoot(at, width, hit, offset, flip) : { anchor: at, heroX: undefined }
   const hero = scene.scene.pictures.hero
   const target = character ? { ...character, body: character.frames[0]?.image } : hero && {
     ...hero, body: hero.src, foot: { x: hero.width / 2, y: hero.height }
   }
-  return <EffectFloor {...floor} zoom={zoom} groundY={groundY} heroX={hit ? flip ? width - at.x : at.x : undefined} scene={inScene ? scene.scene : undefined} hero={showHero}>
+  return <EffectFloor {...floor} zoom={zoom} groundY={anchor.y} heroX={heroX} scene={inScene ? scene.scene : undefined} hero={showHero}>
     <EffectPreviewCanvas {...preview} frames={{ ...preview.frames, anchor }} mark={mark} beside={<>
       {!inScene && target ? <HitPreview offset={offset} character={target} name={characterName ?? heroLabel(scene.scene)} src={current.preview} width={width} height={height} anchor={at} flip={flip} /> : null}
       <HandleTags of="anchor" first={['anchor']} held={drag ? 'anchor' : null} disabled={locked} tags={[{ key: 'anchor', label: '기준점', numbers: [

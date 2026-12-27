@@ -35,7 +35,7 @@ import { withStageLock } from '../stageLock'
 import { hashJson } from '../hash'
 import { readStartShape } from '../startShapes'
 import { wordJosa } from '../../shared/korean'
-import { defaultPropCollision, kindSettingsProblem } from '../../shared/kinds'
+import { defaultPropCollision, effectAnchor, type EffectPlacement, kindSettingsProblem } from '../../shared/kinds'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
 import { TILESET_MOTION_STAGE, isBoxWall, tilesetDrawsPack, tileUsesLight, type CoverPlan, type TileKindFinish } from '../../shared/tileKinds'
@@ -506,7 +506,7 @@ export async function kindPanelView(
     ...(def.kindPanel === 'layers' && document && request && { layered: await layeredStageView(asset, def.id, document, request) }),
     ...(def.kindPanel === 'tile-motion' && document && { tileMotion: await tileMotionView(asset, document, saved) }),
     ...(def.kindPanel === 'effect-frames' && document && request?.settings.kind === 'effect' && {
-      effectFrames: await effectFramesView(asset, document, request.settings.effect.loop)
+      effectFrames: await effectFramesView(asset, document, request.settings.effect.loop, request.settings.effect.placement)
     }),
     ...(request?.copiedFrom && { copiedFrom: { name: request.copiedFrom.name, version: request.copiedFrom.source.version, anchor: request.copiedFrom.anchor } }),
     suggestedCollision: saved?.suggestedCollision ?? null,
@@ -517,8 +517,9 @@ export async function kindPanelView(
 }
 
 /** M33b: the cuts of an effect's 04 프레임 with their times (pictures with the effect layers, as the game shows them). */
-export async function effectFramesView(asset: AssetHandle, document: PixelDocument, loop: boolean): Promise<EffectFramesView> {
-  const anchor = document.finish?.kind === 'effect' ? document.finish.anchor : { x: Math.floor(document.width / 2), y: document.height }
+export async function effectFramesView(asset: AssetHandle, document: PixelDocument, loop: boolean, placement?: EffectPlacement): Promise<EffectFramesView> {
+  const anchor = document.finish?.kind === 'effect' ? document.finish.anchor
+    : effectAnchor(document.width, document.height, placement ?? 'rise', asset.meta.viewpoint)
   const cuts = (doc: PixelDocument) =>
     Promise.all(doc.frames.map(async ({ id, durationMs }) => {
       const image = await renderFrame(doc, asset, id, PREVIEW_KINDS, true)
@@ -530,5 +531,5 @@ export async function effectFramesView(asset: AssetHandle, document: PixelDocume
   const latest = await new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE).latestVersion()
   const compare = latest && latest.document !== document && hashJson(latest.document) !== hashJson(document)
     ? { version: latest.version, frames: await cuts(latest.document), width: latest.document.width, height: latest.document.height } : null
-  return { gameId: asset.meta.profile?.gameId, frames: await cuts(document), width: document.width, height: document.height, loop, anchor, latest: compare }
+  return { gameId: asset.meta.profile?.gameId, frames: await cuts(document), width: document.width, height: document.height, loop, placement, anchor, latest: compare }
 }

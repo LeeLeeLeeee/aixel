@@ -12,6 +12,7 @@ import { readKindRequest } from '../stages/kinds'
 import type { PreparedStageRun } from '../stages/runs'
 import { insideCanvas, measureStills, prepareStills, stillZoom, writeLook, type StillJob } from '../stages/stillDraw'
 import { betweenRedo, effectCutRedo, hasPixels } from './effectBetween'
+import { lockedTimes, readTiming } from './effectTiming'
 import { framePng } from './run'
 
 interface EffectCuts {
@@ -24,6 +25,7 @@ interface EffectCuts {
   guided: boolean
   /** The asset's own setting: it goes round, or plays once. */
   loop: boolean
+  suggest: boolean
 }
 
 async function effectCuts({ asset, task }: PreparedStageRun, document: PixelDocument, source: PixelDocument, cuts: string[] | null): Promise<EffectCuts> {
@@ -51,13 +53,15 @@ async function effectCuts({ asset, task }: PreparedStageRun, document: PixelDocu
   }
   const limit = insideCanvas(base, Math.max(base.height - 2, box.bottom), box)
   const kept = now.flatMap((image, index) => image && !drawn.includes(index) ? [painted(image)] : [])
+  const suggest = !!settings.effect.suggestTiming && !loop && !cuts && frames.length > 1
   const startOf = (index: number): number => frames.slice(0, index).reduce((ms, { durationMs }) => ms + durationMs, 0)
   return {
     from, drawn, now, guided: !!guides, loop,
+    suggest,
     job: {
       base, palette: fromId ? document.palette : source.palette, zoom,
       stills: drawn.map((index) => ({
-        id: frames[index].id, name: `${index + 1}번 컷(${startOf(index)}ms부터 ${frames[index].durationMs}ms 동안)`,
+        id: frames[index].id, name: suggest ? `${index + 1}번 컷` : `${index + 1}번 컷(${startOf(index)}ms부터 ${frames[index].durationMs}ms 동안)`,
         limit, floats: true, guide: guides?.[index] ?? resize(base, base.width * zoom, base.height * zoom, true),
         ...(!loop && frames.length > 2 && index === frames.length - 1 && { check: (image, results) => {
           const previous = results.slice(0, -1).flatMap(({ png }) => png ? [painted(decodePng(png))] : [])
@@ -90,7 +94,8 @@ export async function prepareEffectDrawing(
   prepared: PreparedStageRun, folder: string, document: PixelDocument, source: PixelDocument, cuts: string[] | null
 ) {
   const plan = await effectCuts(prepared, document, source, cuts)
-  const { job, from, drawn, now, guided, loop } = plan
+  const { job, from, drawn, now, guided, loop, suggest } = plan
+  const fixed = [...lockedTimes(prepared.draft?.document)].map(([i, ms]) => `${i + 1}번 ${ms}ms`)
   const near = neighbours(plan)
   for (const index of near) await writeLook(folder, `near-${index + 1}.png`, now[index]!, job.zoom)
   const redrawn = drawn.filter((index) => now[index])
@@ -101,11 +106,12 @@ export async function prepareEffectDrawing(
   return prepareStills(folder, job, prepared, {
     request: [
       prepared.prompt,
-      `전체 ${document.frames.length}컷, ${total}ms입니다. ${loop
+      `전체 ${document.frames.length}컷${suggest ? '' : `, ${total}ms`}입니다. ${loop
         ? '끊기지 않고 되풀이됩니다. 마지막 컷 다음에 1번 컷이 자연스럽게 이어져야 합니다.' : '한 번 재생하고 끝납니다.'}`,
+      suggest && fixed.length ? `잠긴 컷은 제안에도 이 시간 그대로 넣습니다. ${fixed.join(', ')}` : '',
       reason ? `다시 요청한 내용을 반영합니다. ${reason}` : ''
     ].filter(Boolean).join('\n\n'),
-    base: `이 이펙트의 ${from + 1}번 컷`, rules: ['이펙트 컷', loop ? '되풀이되는 이펙트' : '한 번 나는 이펙트'],
+    base: `이 이펙트의 ${from + 1}번 컷`, rules: ['이펙트 컷', loop ? '되풀이되는 이펙트' : '한 번 나는 이펙트', ...(suggest ? ['컷 시간 제안'] : [])],
     compare: '앞뒤 컷과 이어지지 않는 조각, 갑자기 달라진 크기와 밝기, 앞 컷과 거의 같은 컷, 옮겨 간 중심, 달라진 색',
     given: [
       guided
@@ -121,9 +127,14 @@ export async function prepareEffectDrawing(
 export async function readEffectDrawing(
   prepared: PreparedStageRun, folder: string, document: PixelDocument, source: PixelDocument, cuts: string[] | null, note?: (text: string) => void
 ): Promise<Buffer[]> {
-  const { job } = await effectCuts(prepared, document, source, cuts)
+  const { job, suggest } = await effectCuts(prepared, document, source, cuts)
   const measured = await measureStills(folder, job, prepared)
   if (measured.every(({ png }) => !png)) throw new Error(`그린 컷을 받지 못했습니다(${measured[0].wrong.join(', ')}). 다시 그려 주세요.`)
+  if (suggest) {
+    const timing = await readTiming(folder, document.frames.length, prepared.draft?.document)
+    if (timing) document.frames.forEach((frame, i) => { frame.durationMs = timing.durations[i] })
+    else note?.('컷 시간 제안이 없거나 범위를 벗어나 요청한 시간을 썼습니다.')
+  }
   return measured.map(({ png, wrong }, i) => {
     if (wrong.length) note?.(`${job.stills[i].name} · ${wrong.join(' / ')}. 확정하기 전에 봐 주세요.`)
     return png ?? encodePng(blankImage(job.base.width, job.base.height))

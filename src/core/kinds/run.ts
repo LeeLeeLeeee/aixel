@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { skipPatterns } from '../../shared/checkSettings'
-import { WEAPON_POSES, type HolderFacing, type HolderPicture, type KindFinish, type WeaponPose } from '../../shared/kinds'
+import { effectAnchor, WEAPON_POSES, type HolderFacing, type HolderPicture, type KindFinish, type WeaponPose } from '../../shared/kinds'
 import { directionPartsStage, type Direction } from '../../shared/rig'
 import type { CellPoint, Proposal, StageCheck } from '../../shared/stages'
 import { openAsset, type AssetHandle } from '../asset'
@@ -278,7 +278,7 @@ export async function runKindFinishing(prepared: PreparedStageRun, dir: string, 
     const request = await readKindRequest(asset)
     if (request?.settings.kind !== 'effect') throw new Error('이펙트의 제작 설정을 읽을 수 없습니다.')
     const finish: Extract<KindFinish, { kind: 'effect' }> = base.finish?.kind === 'effect' ? base.finish : {
-      kind: 'effect', anchor: { x: Math.floor(base.width / 2), y: Math.floor(base.height / 2) }, loop: request.settings.effect.loop
+      kind: 'effect', anchor: effectAnchor(base.width, base.height, request.settings.effect.placement, asset.meta.viewpoint), loop: request.settings.effect.loop
     }
     if (!check) document = { ...base, finish }
     const checksOff = await readCheckSettings(asset)

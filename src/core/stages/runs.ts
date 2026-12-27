@@ -65,7 +65,7 @@ import { gridFloor, gridPicture, usedColors } from './gridPicture'
 import { drawnOutlineRule, readKindPixelization } from './kindPixelization'
 import { validatePixelization } from './pixelization'
 import { readKindRequest, readTileDrawingRequest, readTileRequest, type KindArtifacts } from './kinds'
-import { effectOpening } from '../kinds/firstDraw'
+import { effectOpening, effectPlacementPrompt } from '../kinds/firstDraw'
 import { assertEffectBetween, betweenRedo, effectCutRedo, hasPixels, protectEffectCuts } from '../kinds/effectBetween'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
 import { prepareKindDraft } from '../kinds/draw'
@@ -343,8 +343,12 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     if (task.kind === 'stage' && task.design?.request !== undefined) {
       spec.request = await saveFirstDesignRequest(ctx, task.design.request)
     }
-    const effect = ctx.id === DESIGN && kindRequest?.settings.kind === 'effect' ? kindRequest.settings.effect : null
-    const promptSpec = effect && !effect.loop && effect.frameCount > 1 ? { ...spec, request: effectOpening(spec.request) } : spec
+    const effect = kindRequest?.settings.kind === 'effect' ? kindRequest.settings.effect : null
+    const opening = ctx.id === DESIGN && effect && !effect.loop && effect.frameCount > 1
+    const placement = effectPlacementPrompt(effect?.placement, ctx.asset.meta.viewpoint)
+    const promptSpec = opening || placement
+      ? { ...spec, request: [opening ? effectOpening(spec.request) : spec.request, placement].filter(Boolean).join('\n\n') }
+      : spec
     const prompt = stagePrompt(ctx, { guide, spec: promptSpec, tile, design, task, reason, rigScope })
     return {
       asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,

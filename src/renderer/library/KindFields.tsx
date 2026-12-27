@@ -1,5 +1,5 @@
 import {
-  EXIT_SIDES, EXIT_STATES, kindSettingsProblem, type ItemSize, type KindSettings, type M6aKind, type PropLightColor, type PropLightRange, type PropView
+  EXIT_SIDES, EXIT_STATES, kindSettingsProblem, type EffectPlacement, type ItemSize, type KindSettings, type M6aKind, type PropLightColor, type PropLightRange, type PropView
 } from '../../shared/kinds'
 import type { AssetViewpoint } from '../../shared/mannequin'
 import type { StageDefaults } from '../../shared/stages'
@@ -11,6 +11,7 @@ export interface KindForm {
   madeFor: string
   /** Empty: the game's viewpoint. A prop's own is `view`. */
   itemView: AssetViewpoint | ''
+  effectPlacement?: EffectPlacement
   effectView: AssetViewpoint | ''
   cols: string
   rows: string
@@ -32,12 +33,13 @@ export interface KindForm {
   frameCount: string
   durationMs: string
   loop: boolean
+  suggestTiming?: boolean
 }
 
 export const EMPTY_KIND_FORM: KindForm = {
   itemSize: 32, held: true, madeFor: '', itemView: '', effectView: '',
   cols: '1', rows: '1', heightAllowance: '1', tileSize: '', view: '', light: 'none', lightRange: 'medium', exitFrame: false, exitSide: '', exitState: '', exitSet: '', exitFloor: false,
-  frameWidth: '32', frameHeight: '32', frameCount: '6', durationMs: '100', loop: false
+  frameWidth: '32', frameHeight: '32', frameCount: '6', durationMs: '100', loop: false, suggestTiming: true
 }
 
 export const VIEW_NAMES: Record<PropView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
@@ -78,7 +80,9 @@ export function kindSettings(kind: M6aKind, form: KindForm, profile: StageDefaul
         }
       : {
           kind,
-          effect: { frameWidth: count(form.frameWidth), frameHeight: count(form.frameHeight), frameCount: count(form.frameCount), durationMs: count(form.durationMs), loop: form.loop }
+          effect: { frameWidth: count(form.frameWidth), frameHeight: count(form.frameHeight), frameCount: count(form.frameCount), durationMs: count(form.durationMs), loop: form.loop,
+            ...(form.effectPlacement && { placement: form.effectPlacement }),
+            ...(!form.loop && count(form.frameCount) > 1 && form.suggestTiming && { suggestTiming: true }) }
         }
   return { settings, why: kindSettingsProblem(settings) }
 }

@@ -9,6 +9,7 @@ import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { EFFECT_FRAMES_STAGE, PROP_STATES_STAGE } from '../../shared/kinds'
+import { readTiming } from '../../core/kinds/effectTiming'
 import { betweenRedo, effectBetweenChanges, effectCutChanges, effectCutCountChanges, effectCutRedo, effectCutMark, extendEffectCuts, protectEffectCuts } from '../../core/kinds/effectBetween'
 import { framePng } from '../../core/kinds/run'
 import { isTileKind } from '../../core/kinds/tileStages'
@@ -356,8 +357,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       const prepared = await preparedOf(l)
       const draft = requestedEffectDraft(prepared, draftHash)
       await bridge.verifyStageInputs?.(prepared)
-      const candidate = protectEffectCuts(draft, document)
       if (!l.record.fresh && view.worker.type !== 'app') {
+        const candidate = protectEffectCuts(draft, document)
         const underlayCut = l.record.request.editorSelection?.frameId ?? document.frames[0].id
         return {
           effectPreviews: await effectPreviews(asset, document, [...new Set(aiCells.map(({ frameId }) => frameId))]),
@@ -369,7 +370,15 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       if (settings?.kind !== 'effect') throw new Error('이펙트 요청을 읽을 수 없습니다.')
       // The first one-cut app run opens its input as the draft before it has a result to take.
       const initial = view.worker.type === 'app' && !l.record.request.seenDraftHash && document.frames.length === 1
-      return { effectDrawing: { view: await effectFramesView(asset, candidate.document, settings.effect.loop), blockedWhy: candidate.blockedWhy, initial } }
+      const { loop, suggestTiming, durationMs } = settings.effect
+      const suggest = suggestTiming && !loop && document.frames.length > 1 && view.worker.type === 'cli' &&
+        !(view.task.kind === 'redo' && view.task.redo.kind === 'cuts')
+      const timing = suggest ? await readTiming(l.workDir, document.frames.length, draft) : undefined
+      const candidate = protectEffectCuts(draft, document)
+      return { effectDrawing: {
+        view: await effectFramesView(asset, candidate.document, loop, settings.effect.placement), blockedWhy: candidate.blockedWhy, initial,
+        ...(suggest && { timing, uniformMs: durationMs })
+      } }
     } catch (error) {
       return { effectDrawing: { blockedWhy: error instanceof Error ? error.message : String(error) } }
     }
@@ -597,6 +606,12 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
     const hash = (await stage.hasDraft()) ? documentHash((await stage.readDraft()).document) : ''
     if (hash !== request.draftHash) return refuse('결과를 본 뒤 작업본이 바뀌었습니다. 결과를 다시 보고 받아들여 주세요', view)
+    const times = request.effectDurations
+    if (times !== undefined) {
+      if (!isEffectFrameRun(view) || asset.meta.kind !== 'effect' || !Array.isArray(times) || times.length !== ai.frames.length ||
+          times.some(ms => !Number.isInteger(ms) || ms < 20 || ms > 60000)) return refuse('컷 시간을 확인해 주세요.', view)
+      ai = { ...ai, frames: ai.frames.map((frame, i) => ({ ...frame, durationMs: times[i] })) }
+    }
     const skippedCuts = await bridge.acceptFreshDocument(prepared, ai, view.runId, guard)
     const answer = await decide(l, 'accepted', `실행 ${view.number}의 새 작업본을 받아들였습니다`)
     return answer.ok && skippedCuts ? { ...answer, skippedCuts } : answer

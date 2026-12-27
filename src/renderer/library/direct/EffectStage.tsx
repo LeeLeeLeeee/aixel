@@ -1,17 +1,23 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { SET_PHASE_LABELS, SET_PHASES, SET_TEMPLATE_LABELS, SET_TEMPLATES, type SetTemplateId } from '../../../shared/effectSets'
 import { templateSummary } from '../../../shared/effectTemplates'
+import { hitOffset } from '../../../shared/effectStage'
+import { effectAnchor, type EffectPlacement } from '../../../shared/kinds'
 import { assetViewpoint } from '../../../shared/mannequin'
 import { PAINT_EFFECT_EDGE, paintCutLimit } from '../../../shared/paint'
 import type { StageDefaults } from '../../../shared/stages'
 import { NumberField, type KindForm } from '../KindFields'
-import { PixelGrid } from './ItemStage'
+import type { GameScene } from '../../../shared/gameScene'
+import { heroLabel } from '../GameScene'
+import { PixelGrid, sceneHero } from './ItemStage'
+import { SceneBackdrop, sceneFrame } from './SceneBackdrop'
 import { Beside, Choices, clamp, DirectStage, Grip, near, Part, Tag, type Look, type Scene } from './stage'
-import { viewpointScene } from './viewpoint'
+import { VIEW_LABELS, viewpointScene } from './viewpoint'
 
 /** 끌면 가까이에서 붙는 캔버스 크기. */
 const SNAPS = [16, 24, 32, 48, 64, 96, 128, 256, 384, 512]
 const FILM = 640
+const PLACES = [['ground', '바닥에 깔림'], ['rise', '바닥에서 솟음'], ['hit', '맞은 자리']] as const
 const LOOPS = [['loop', '반복'], ['once', '한 번']] as const
 const drawn = (text: string, min: number, max: number): number => clamp(Math.round(Number(text)) || min, min, max)
 const numbers = (form: KindForm, edge: number) => ({ w: drawn(form.frameWidth, 8, edge), h: drawn(form.frameHeight, 8, edge), n: drawn(form.frameCount, 1, 64), ms: drawn(form.durationMs, 20, 60000) })
@@ -38,10 +44,13 @@ export function useCut(n: number, ms: number, loop: boolean): number {
   }, [n, ms, loop])
   return Math.min(cut, n - 1)
 }
-/** 견본 고리. 시점만큼 눌려 보입니다. */
-const Ring = ({ x, y, r, turn }: { x: number; y: number; r: number; turn: number }): React.JSX.Element =>
-  <ellipse className="new-fx" cx={x} cy={y} rx={r} ry={r * (0.15 + turn * 0.42)} />
-function Playing({ n, ms, loop, ring, cells }: { n: number; ms: number; loop: boolean; ring: { x: number; y: number; r: number; turn: number } | null; cells: { x: number; y: number; w: number } }): React.JSX.Element {
+interface RingProps { x: number; y: number; r: number; turn: number; placement?: EffectPlacement; bottom: number }
+function Ring({ x, y, r, turn, placement, bottom }: RingProps): React.JSX.Element {
+  if (placement === 'rise') return <path className="new-fx" d={`M${x-r} ${bottom}v${-r}a${r} ${r} 0 0 1 ${2*r} 0v${r}`} />
+  const ry = r * (placement === 'ground' ? [0.12, 0.5, 1][turn] : placement === 'hit' ? 1 : 0.15 + turn * 0.42)
+  return <ellipse className="new-fx" cx={x} cy={placement === 'ground' && turn === 0 ? bottom - ry : y} rx={r} ry={ry} />
+}
+function Playing({ n, ms, loop, ring, cells }: { n: number; ms: number; loop: boolean; ring: RingProps | null; cells: { x: number; y: number; w: number } }): React.JSX.Element {
   const now = useCut(n, ms, loop), { x, y, w } = cells
   return <>
     {ring ? <Ring {...ring} r={ring.r * (0.3 + (0.7 * (now + 1)) / n)} /> : null}
@@ -68,8 +77,9 @@ const effectView = (game: StageDefaults | null) => viewpointScene<KindForm>({
 })
 
 /** 새 이펙트의 그림과 레이어: 변과 모서리로 캔버스, 컷 띠의 끝으로 컷 수, 띠 위의 자로 한 컷 시간을 정합니다. */
-export function EffectStage({ value, onChange, sel, onSel, busy, game, layers, painting, picture, templatePanel, sizeNote, children }: Shared & {
+export function EffectStage({ value, onChange, sel, onSel, busy, game, gameScene, layers, painting, picture, templatePanel, sizeNote, children }: Shared & {
   game: StageDefaults | null
+  gameScene?: GameScene
   /** 레이어로 만들 때는 컷이 없습니다. */
   layers: boolean
   /** 2D 그림은 한 변 512까지이고, 게임이 읽는 시트 너비만큼만 컷을 늘립니다. */
@@ -81,46 +91,81 @@ export function EffectStage({ value, onChange, sel, onSel, busy, game, layers, p
   const viewpoint = effectView(game), low = layers ? 260 : 330, edge = painting ? PAINT_EFFECT_EDGE : 256
   const most = (w: number): number => (painting ? paintCutLimit(w) : 64)
   const place = ({ value: form, free, W, H }: Look<KindForm>) => {
-    const { w, h, n, ms } = numbers(form, edge), u = free?.u ?? Math.min(9, 560 / w, (H - low) / h), cut = free?.cut ?? cutOf(n)
-    const cy = layers ? H / 2 - 40 : (H - 170) / 2, film = free?.film ?? W / 2 - (cut * n) / 2 - 40
-    return { w, h, n, ms, u, cut, film, cy, x: W / 2 - (w * u) / 2, y: cy - (h * u) / 2, strip: H - 150 }
+    const { w, h, n, ms } = numbers(form, edge), cut = free?.cut ?? cutOf(n)
+    const strip = H - 130, foot = strip - 115
+    const placement = gameScene ? form.effectPlacement : undefined
+    const camera = placement === 'ground' ? assetViewpoint(game) : form.effectView || assetViewpoint(game)
+    const anchor = placement ? effectAnchor(w, h, placement, camera) : { x: w / 2, y: h }
+    const frame = gameScene && sceneFrame(gameScene, W, strip, 1.5)
+    const u = free?.u ?? (gameScene && frame
+      ? Math.min(frame.px * 2, 420 / w, (foot - 66) / Math.max(h, gameScene.snapshot.height), anchor.y < h ? 94 / h : Infinity)
+      : Math.min(9, 560 / w, (H - low) / h))
+    const target = placement === 'hit' && gameScene ? foot - hitOffset(null, gameScene.snapshot.height) * u : foot
+    const cy = frame ? target - (anchor.y - h / 2) * u : layers ? H / 2 - 40 : (H - 170) / 2
+    const film = free?.film ?? W / 2 - (cut * n) / 2 - 40
+    return { placement, camera, anchor, w, h, n, ms, u, cut, film, cy, x: W / 2 - (w * u) / 2, y: cy - (h * u) / 2, strip: frame ? strip : H - 150, foot }
   }
   const sized = (form: KindForm, w: number, h: number): KindForm => {
     const width = clamp(w, 8, edge)
     return { ...form, frameWidth: String(width), frameHeight: String(clamp(h, 8, edge)), ...(numbers(form, edge).n > most(width) ? { frameCount: String(most(width)) } : {}) }
   }
+  const timingChoice = (form: KindForm) => !painting && !layers && !form.loop && Number(form.frameCount) > 1
+  const suggests = (form: KindForm) => timingChoice(form) && form.suggestTiming
   const words = layers ? ['캔버스 가로', '캔버스 세로'] : ['가로', '세로']
 
   const scene: Scene<KindForm> = {
     draw(look) {
-      const { value: form, drag, W, H } = look, { w, h, n, ms, u, cut, film, cy, x, y, strip } = place(look)
-      const ring = { x: W / 2, y: cy, r: Math.min(w, h) * u * 0.42, turn: viewpoint.turnOf(look) }
+      const { value: form, drag, W, H } = look, { w, h, n, ms, u, cut, film, cy, x, y, strip, foot, placement, camera, anchor } = place(look)
+      const hero = gameScene && sceneHero(gameScene, camera, x - 125, foot, u)
+      const turn = placement === 'ground' ? { side: 0, quarter: 1, 'top-down': 2 }[camera] : viewpoint.turnOf(look)
+      const ring = { x: W / 2, y: cy, r: Math.min(w, h) * u * 0.42, turn, placement, bottom: foot }
       const cuts = sel === 'film' || sel === 'time', end = film + cut * n, ruler = rulerOf(ms), total = n * ms
-      const hots: [string, number, number][] = [['누르면 크기 손잡이', W / 2, y + h * u - 14], ['빈 곳을 끌면 시점', W / 2 + 380, H / 2 - 60]]
+      const hots: [string, number, number][] = [['누르면 크기 손잡이', W / 2, y + h * u + (gameScene ? 25 : -14)]]
+      if (placement !== 'ground') hots.push(['빈 곳을 끌면 시점', W / 2 + 380, H / 2 - 60])
+      if (!layers) hots.push(['끝을 끌면 컷 수', end + 40, strip + 64])
+      if (!layers && !suggests(form)) hots.push(['끌면 한 컷 시간', film + ruler / 2 - 30, strip - 52])
       return {
-        hots: layers ? hots : [...hots, ['끝을 끌면 컷 수', end + 40, strip + 64], ['끌면 한 컷 시간', film + ruler / 2 - 30, strip - 52]],
+        hots,
         svg: <>
-          <rect className="new-clear" data-d="turn" x={0} y={0} width={W} height={H} />
+          <rect className="new-clear" data-d={placement === 'ground' ? undefined : 'turn'} x={0} y={0} width={W} height={H} />
+          {gameScene && hero && <>
+            <svg width={W} height={strip - 54} overflow="hidden">
+              <SceneBackdrop key={gameScene.snapshot.background} scene={gameScene} W={W} foot={foot} px={u} />
+            </svg>
+            <image className="new-pixels" {...hero.image} pointerEvents="none" />
+            <Tag x={hero.body.x + hero.body.w / 2} y={hero.body.y - 20} text={heroLabel(gameScene)} />
+          </>}
           <Part id="canvas" label={`캔버스 ${w}×${h}px`} on={sel === 'canvas'} outline={<rect x={x} y={y} width={w * u} height={h * u} />}>
             {u > 3 ? <PixelGrid x={x} y={y} w={w * u} h={h * u} cols={w} rows={h} /> : <rect className="new-canvas" x={x} y={y} width={w * u} height={h * u} />}
             {picture ? <image className="new-pixels" href={picture} x={x} y={y} width={w * u} height={h * u} /> : layers ? <Ring {...ring} /> : null}
           </Part>
-          <Tag x={W / 2} y={y - 20} text={`${w}×${h}px`} tone={sel === 'canvas' ? 'hot' : ''} />
+          <Tag x={W / 2} y={y - 20} text={gameScene ? `${w}×${h}px · 기준 키의 ${Math.round(100 * h / gameScene.snapshot.height)}%` : `${w}×${h}px`} tone={sel === 'canvas' ? 'hot' : ''} />
           {sel === 'canvas' && drag !== 'turn' ? CORNERS.map(([id, sx, sy, word, cursor]) => <Grip key={id} drag={`canvas:${id}`} x={W / 2 + (sx * w * u) / 2} y={cy + (sy * h * u) / 2}
             label={`캔버스 ${word} 끌기`} text={`${w}×${h}px`} cursor={`${cursor}-resize`} />) : null}
-          {viewpoint.tag(look, W / 2 + (sel === 'canvas' ? 170 : 0), y + h * u + (sel === 'canvas' ? 32 : 24), onChange)}
+          {gameScene && <>
+            {placement && <circle cx={x + anchor.x * u} cy={y + anchor.y * u} r={4.5} fill="var(--new-hot)" stroke="white" pointerEvents="none" />}
+            <Choices x={Math.min(W - 165, x + w * u + (sel === 'canvas' ? 280 : 175))} y={cy} label="이펙트 자리" options={PLACES} now={placement ?? null}
+              onPick={(effectPlacement) => { if (!busy) onChange({ ...form, effectPlacement: effectPlacement === placement ? undefined : effectPlacement }) }} />
+          </>}
+          {placement === 'ground' ? <Tag x={210} y={foot + 32} text={`${VIEW_LABELS[camera]} · 게임`} />
+            : gameScene ? viewpoint.tag(look, 210, foot + 32, onChange)
+            : viewpoint.tag(look, W / 2 + (sel === 'canvas' ? 170 : 0), y + h * u + (sel === 'canvas' ? 32 : 24), onChange)}
           {layers ? null : <>
             <Part id="film" drag="film" label={`컷 ${n}개`} on={sel === 'film'} cursor="ew-resize" outline={<rect x={film - 3} y={strip - 4} width={cut * n + 6} height={54} rx={4} />}>
               <Playing n={n} ms={ms} loop={form.loop} ring={picture ? null : ring} cells={{ x: film, y: strip, w: cut }} />
             </Part>
-            <Tag x={film + (cut * n) / 2 + (cuts && !drag ? 70 : 0)} y={strip + 64} text={`${n}컷 · ${(total / 1000).toFixed(total < 1000 ? 2 : 1)}초`} tone={sel === 'film' ? 'hot' : ''} />
+            <Tag x={film + (cut * n) / 2 + (cuts && !drag ? 70 : 0)} y={strip + 64} text={suggests(form) ? `${n}컷` : `${n}컷 · ${(total / 1000).toFixed(total < 1000 ? 2 : 1)}초`} tone={sel === 'film' ? 'hot' : ''} />
             {sel === 'film' ? <Grip drag="film" x={end} y={strip + 23} label="컷 수 끌기" text={`${n}컷`} cursor="ew-resize" /> : null}
+            {timingChoice(form) && <Choices x={suggests(form) ? film + 70 : film - 90} y={strip - 30} label="컷 시간" options={[['ai', 'AI 제안'], ['even', '고르게']]} now={form.suggestTiming ? 'ai' : 'even'}
+              onPick={(id) => { if (!busy) onChange({ ...form, suggestTiming: id === 'ai' }) }} />}
+            {!suggests(form) && <>
             <Part id="time" drag="time" label={`한 컷 ${ms}ms`} on={sel === 'time'} cursor="ew-resize" outline={<path d={`M${film} ${strip - 30}h${ruler}`} />}>
               <rect className="new-clear" x={film - 4} y={strip - 43} width={ruler + 8} height={26} />
               <path className="new-ruler" d={`M${film} ${strip - 36}v12M${film} ${strip - 30}h${ruler}M${film + ruler} ${strip - 36}v12`} />
             </Part>
             {cuts && !drag ? null : <Tag x={film + ruler + 62} y={strip - 30} text={`한 컷 ${ms}ms`} tone={sel === 'time' ? 'hot' : ''} />}
             {sel === 'time' ? <Grip drag="time" x={film + ruler} y={strip - 30} label="한 컷 시간 끌기" text={`${ms}ms`} cursor="ew-resize" /> : null}
+            </>}
             <Choices x={end + 84} y={strip + 23} label="재생 고르기" options={LOOPS} now={form.loop ? 'loop' : 'once'} onPick={(id) => { if (!busy) onChange({ ...form, loop: id === 'loop' }) }} />
           </>}
         </>
@@ -136,7 +181,7 @@ export function EffectStage({ value, onChange, sel, onSel, busy, game, layers, p
       </>
       return <>
         <Beside of="film" x={film + (cut * n) / 2 - 54} y={strip + 64}><fieldset disabled={busy}><NumberField label="컷 수" value={form.frameCount} onChange={(frameCount) => set({ frameCount })} /></fieldset></Beside>
-        <Beside of="time" x={film + rulerOf(ms) + 84} y={strip - 30}><fieldset disabled={busy}><NumberField label="한 컷 (ms)" value={form.durationMs} onChange={(durationMs) => set({ durationMs })} /></fieldset></Beside>
+        {!suggests(form) && <Beside of="time" x={film + rulerOf(ms) + 84} y={strip - 30}><fieldset disabled={busy}><NumberField label="한 컷 (ms)" value={form.durationMs} onChange={(durationMs) => set({ durationMs })} /></fieldset></Beside>}
       </>
     },
     drags: {

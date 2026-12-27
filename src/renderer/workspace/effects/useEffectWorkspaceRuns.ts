@@ -74,8 +74,8 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
     return () => { live = false }
   }, [cutRun?.runId, cutRun?.decision, revision])
 
-  const accept = async (runId: string, value: RunResult) => {
-    const reply = await window.aixelRuns.acceptRun({ runId, aiHash: value.aiHash, draftHash: value.draftHash, picks: [] })
+  const accept = async (runId: string, value: RunResult, effectDurations?: number[]) => {
+    const reply = await window.aixelRuns.acceptRun({ runId, aiHash: value.aiHash, draftHash: value.draftHash, picks: [], effectDurations })
     if (!reply.ok) throw new Error(reply.error)
     update(reply.run)
     if (reply.stage) stage({ ok: true, stage: reply.stage, message: reply.message }, reply.stage.def.id)
@@ -143,7 +143,7 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
       })
       return started
     },
-    take: () => cutRun && result && once(async () => { await accept(cutRun.runId, result) }),
+    take: (times?: number[]) => cutRun && result && once(async () => { await accept(cutRun.runId, result, times) }),
     discard: (run: RunView) => once(async () => {
       const reply = await window.aixelRuns.discardRun(run.runId)
       if (!reply.ok) throw new Error(reply.error)

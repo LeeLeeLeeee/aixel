@@ -10,6 +10,7 @@ import type { AssetHandle } from '../../asset'
 import { exists, readJson, writeJsonAtomic } from '../../fsx'
 import type { DrawingMethod, MethodRunCompletionContext, MethodRunContext } from '../../method'
 import { blankImage, type Rgba } from '../../png'
+import { effectPlacementPrompt } from '../../kinds/firstDraw'
 import { isAssetInputRef } from '../../kinds/tileRegistry'
 import type { KindRequestFile } from '../../kinds/registry'
 import { StageStore } from '../../stage'
@@ -82,9 +83,10 @@ export async function designInputs(ctx: MethodRunContext, scope: DesignScope) {
     notes.push('source-candidate.png — 다시 그릴 시안')
   }
   const style = await readAssetStyleSnapshot(asset)
+  const placement = request?.settings.kind === 'effect' ? effectPlacementPrompt(request.settings.effect.placement, asset.meta.viewpoint) : ''
   const cuts = request ? cutWords(request.settings as PaintSettings) : null
   const prompt = [`2D 게임 에셋 「${asset.meta.name}」의 디자인 시안 ${scope.count}장을 그려 주세요.`,
-    request?.request, cuts, await backgroundWords(asset), scope.reason, ...notes,
+    request?.request, cuts, placement, await backgroundWords(asset), scope.reason, ...notes,
     '요청한 시안 장수 안에서만 고릅니다. 한 번에 여러 장을 그리면 그 장수만큼 셉니다. 마음에 들지 않거나 걸러 낸 그림도 한 장으로 세고 다시 그리지 않습니다. 후보가 모자라면 남은 것만 저장하고, 마지막 보고 첫 줄에 그 이유를 한국어로 적습니다.',
     '그림의 주요 형태가 잘 보이도록 그립니다.',
     style ? `화풍 「${style.name}」을 따릅니다. ${style.description}` : '반투명과 부드러운 경계를 사용할 수 있습니다.',

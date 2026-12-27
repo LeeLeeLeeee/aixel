@@ -4,6 +4,7 @@
  * 무대(`src/renderer/effects/EffectStage.tsx`)는 값 편집기(M33a), 프레임 그리기 단계, 스킬 그림 묶음의 이어 보기(M33c),
  * 경로 그리기(M33e)가 같이 씁니다. 이펙트는 프레임 시트로 주거나 「시각 t에 그리기」 콜백으로 줍니다.
  */
+import type { EffectPlacement } from './kinds'
 import type { CellPoint } from './stages'
 
 // ── 무대가 트는 것 ───────────────────────────────────────────
@@ -51,6 +52,7 @@ export interface StageCharacter {
 
 /** 무대에 까는 캐릭터 동작 하나의 컷들. `foot`은 발 자리(그림 칸), `heightCells`는 크기 알림에 쓰는 키. */
 export interface StageMotion {
+  hitCut?: number
   width: number
   height: number
   frames: StageFrame[]
@@ -78,12 +80,13 @@ export interface EffectBetween { leftId: string; rightId: string }
 
 /** 프레임 이펙트 단계(04 프레임) 화면의 컷들: 시간 막대, 이음새 보기, 무대가 씁니다. */
 export interface EffectFramesView {
+  placement?: EffectPlacement
   gameId?: string
-  frames: { id: string; durationMs: number; preview: string; blank: boolean; visibleDrawing: boolean; key: boolean; locked: boolean }[]
+  frames: { id: string; durationMs: number; preview: string; blank: boolean; visibleDrawing: boolean; key: boolean; locked: boolean; pictureOnly?: true }[]
   width: number
   height: number
   loop: boolean
-  /** 마무리의 기준점, 없으면 프레임 가운데 아래. */
+  /** 마무리의 기준점, 없으면 요청한 자리의 기준점. 이전 요청은 가운데 아래. */
   anchor: CellPoint
   /** 무대 판 비교용: 가장 최근 확정 판의 컷들. 없거나 지금과 같으면 null. */
   latest?: { version: number; frames: { id: string; durationMs: number; preview: string }[]; width: number; height: number } | null
@@ -214,4 +217,11 @@ export interface AixelEffectStageApi {
   scene(root: string, assetId?: string): Promise<StageReply<{ characters: StageCharacter[]; tilesets: StageTileset[]; tileSize: number }>>
   /** 캐릭터 동작의 컷들(가장 최근 확정 판, 없으면 작업본). */
   motion(root: string, assetId: string, stageId: string): Promise<StageReply<StageMotion>>
+}
+
+export interface EffectTiming {
+  durations: number[]
+  /** One-based cut number. No recommendation when the peak is ambiguous. */
+  peak: number | null
+  reasons: string[]
 }

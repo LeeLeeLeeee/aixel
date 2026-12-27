@@ -2,7 +2,8 @@
  * W174: the first picture of an item, a prop, an effect or a portrait. The AI paints it on the asset's own grid from the
  * 시안, which is not shrunk; the app moves the answer to its place on the canvas and never scales it.
  */
-import { itemMargin } from '../../shared/kinds'
+import { itemMargin, type EffectPlacement } from '../../shared/kinds'
+import type { AssetViewpoint } from '../../shared/mannequin'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import type { RunWorker } from '../../shared/runs'
 import type { KindPixelizationSize } from '../../shared/styles'
@@ -25,6 +26,15 @@ const KINDS: Record<KindPixelizationSize['kind'], { name: string; compare: strin
   prop: { name: '소품', sized: true, floor: 0, compare: '무엇인지 바로 알아보이는지, 비율, 남길 특징, 빛의 방향, 울퉁불퉁하거나 끊긴 선, 뜻 없는 한 칸' },
   effect: { name: '이펙트', compare: '무엇인지 바로 알아보이는지, 흐름의 방향, 밝은 속에서 가장자리로 가는 색의 차례, 떨어진 조각의 자리와 크기, 울퉁불퉁하거나 끊긴 선' },
   character: { name: '초상', floor: 1, compare: '누구인지 바로 알아보이는지, 머리와 어깨의 비율, 빛의 방향, 끊긴 선, 뜻 없는 한 칸' }
+}
+
+export function effectPlacementPrompt(placement?: EffectPlacement, view?: AssetViewpoint): string {
+  if (!placement) return ''
+  if (placement === 'rise') return '바닥에서 솟음. 첫 컷은 아래 가운데의 바닥 선에서 시작하고 위로 솟습니다. 기준점은 아래 가운데입니다.'
+  if (placement === 'hit') return '맞은 자리. 첫 컷부터 각 컷의 한가운데를 맞은 점으로 삼아 그립니다. 기준점은 가운데입니다.'
+  if (view === 'side') return '바닥에 깔림. 첫 컷부터 아래 가운데의 바닥 선 바로 위에 가로로 납작하게 그립니다. 기준점은 아래 가운데입니다.'
+  const shape = view === 'quarter' ? '가로가 세로의 두 배인 타원' : '위에서 본 원'
+  return `바닥에 깔림. 첫 컷부터 바닥에 누운 ${shape}으로 그립니다. 기준점은 가운데입니다.`
 }
 
 export function effectOpening(request: string): string {

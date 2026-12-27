@@ -153,7 +153,10 @@ export async function stageMotion(root: string, assetId: string, stageId: string
   })))
   const first = pictures[0].rgba
   const box = opaqueBox(first)
+  const hit = found.settings.plan.rig?.hit
+  const hitCut = hit ? (found.settings.model?.cutIds ?? doc.frames.map(({ id }) => id)).indexOf(hit.cutId) + 1 : 0
   return {
+    ...(hitCut && hitCut <= pictures.length && { hitCut }),
     width: first.width,
     height: first.height,
     frames: pictures.map(({ durationMs, rgba }) => ({ durationMs, image: pngUrl(encodePng(rgba)) })),
