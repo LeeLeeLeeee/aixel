@@ -201,7 +201,7 @@ export function usePoseWork(p: {
     }
   }
   const takePlan = () => job('새 몸 틀 판 받는 중', async () => {
-    const model = await prepareModelDraft({ root, assetId })
+    const model = await prepareModelDraft({ root, assetId }, !poseTask)
     if (!model.ok) throw new Error(model.error)
     const r = await window.aixelMannequin.act({ root, assetId, stageId: MANNEQUIN_STAGE }, { type: 'takePlan', hash: model.stage.draft!.documentHash })
     if (!r.ok) throw new Error(r.error)
@@ -209,7 +209,7 @@ export function usePoseWork(p: {
     return `몸 틀 ${r.value.plan.version}판 받음`
   }, '새 판 받기 실패')
   const sendFit = () => job('모형 맞추기 보내는 중', async () => {
-    const r = await sendAiFit({ root, assetId }, runChoice.choice, fitAsk?.words)
+    const r = await sendAiFit({ root, assetId }, runChoice.choice, fitAsk?.words, !poseTask)
     if (!r.ok) throw new Error(r.error)
     setFitAsk(null)
     await p.reload(false)
@@ -244,14 +244,14 @@ export function usePoseWork(p: {
   // ── 모형만 확정 (W132) ──
   const modelStage = stage(MANNEQUIN_STAGE)
   const hasParts = !!stage('06-parts')?.versions.length
-  const needsModel = p.modelPlace && !busy && !p.reading && pose?.status === 'fit' && !!modelStage && !modelStage.draft &&
+  const needsModel = p.modelPlace && !busy && !p.reading && (!poseTask || pose?.status === 'fit') && !!modelStage && !modelStage.draft &&
     !modelStage.versions.length && !!stage('04-touch')?.versions.length
   const placed = useRef(false)
   useEffect(() => {
     if (!needsModel || placed.current) return
     placed.current = true
     void job('모형 맞추는 중', async () => {
-      const r = await prepareModelDraft({ root, assetId })
+      const r = await prepareModelDraft({ root, assetId }, !poseTask)
       if (!r.ok) throw new Error(r.error)
       await p.reload(false)
       return null
@@ -300,7 +300,7 @@ export function usePoseWork(p: {
   const fitButton = () => { setFailed(null); setFitAsk({ words: '' }) }
   const modelWhy = busy ?? (modelRun || waiting ? '모형 맞추기 결과 먼저 확인' : blocksHold ? '덩어리 결과 먼저 확인' : null)
   const openModel = () => void job('모형 여는 중', async () => {
-    const result = await prepareModelDraft({ root, assetId })
+    const result = await prepareModelDraft({ root, assetId }, !poseTask)
     if (!result.ok) throw new Error(result.error)
     p.onModel()
     return null
@@ -312,7 +312,7 @@ export function usePoseWork(p: {
       title={modelWhy ?? undefined} onClick={fitButton} />
   </>
   const modelMenu: WorkspaceCommand[] = [
-    { ...asIs, disabledWhy: modelWhy ?? asIs.disabledWhy },
+    ...(poseTask ? [{ ...asIs, disabledWhy: modelWhy ?? asIs.disabledWhy }] : []),
     ...(planLabel ? [{ id: 'body-plan', label: planLabel, run: () => undefined, disabledWhy: '모형에서 쓰는 몸 틀' }] : []),
     ...(newer ? [{ id: 'take-plan', label: `새 판 받기 · ${newer}판`, disabledWhy: modelWhy, run: () => void takePlan() }] : []),
     ...(shownPlan ? [{ id: 'open-plan', label: '몸 틀 열기', run: () => p.onBody(shownPlan.id) }] : [])

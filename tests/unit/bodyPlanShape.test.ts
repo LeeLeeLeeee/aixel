@@ -142,3 +142,14 @@ describe('M31 부위 모양 바꾸기', () => {
   })
 })
 
+it('부위를 빼면 그 부위에만 쓰던 값이 사라지고 공으로 바꾼 등 짐의 크기에는 새 이름이 붙는다', () => {
+  const noTail = edit(example('fish'), { type: 'removePart', part: 'tail_fin', children: false })
+  expect(values(noTail)).not.toHaveProperty('tail')
+  const named = edit(noTail, { type: 'partDetails', part: 'dorsal', label: '실타래' })
+  const ball = edit(named, { type: 'shape', part: 'dorsal', shape: 'sphere' })
+  const fin = (doc: Raw) => readBodyPlan(doc, '사본').body.find(({ id }) => id === 'fin')
+  expect(fin(ball)?.label).toBe('지느러미 크기')
+  const one = edit(ball, { type: 'removePart', part: 'fin_l', children: false })
+  expect(fin(one)).toEqual({ ...fin(ball), label: '실타래 크기' })
+  expect(fin(edit(one, { type: 'partDetails', part: 'dorsal', label: '등 짐' }))?.label).toBe('등 짐 크기')
+})

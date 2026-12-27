@@ -33,6 +33,18 @@ export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef, { le
   const mirror = (poses: MannequinPose[]) => [...poses, ...poses.map((pose) => flipPose(ref, pose))]
   const available = new Set(poseKeys(body).map(({ key }) => key))
   const supported = (pose: MannequinPose) => Object.fromEntries(Object.entries(pose).filter(([key]) => available.has(key)))
+  if (available.has('belly_front.z') && available.has('belly_back.z') && body.parts.some(({ id }) => id === 'belly_mid')) {
+    // The two ends slide on the floor. Lowering both lifts the middle, with the load following half a beat later.
+    const crawl = [
+      [0, 0, 0], [0.07, -0.02, 0], [0.13, -0.04, 0.01], [0.08, -0.06, 0.05],
+      [0.02, -0.02, 0.1], [-0.04, 0.06, 0.11], [-0.06, 0.12, 0.07], [-0.03, 0.06, 0.03]
+    ]
+    const poses = crawl.map(([front, back, rise], i) => supported({
+      'belly_front.z': front, 'belly_back.z': back, 'belly_front.y': -rise, 'belly_back.y': -rise,
+      'pack.y': crawl[(i + crawl.length - 1) % crawl.length][2] - rise
+    }))
+    return [add('crawl', '기어가기', crawl.map(() => 100), poses, { ground: 'floor', travel: 0.04 })]
+  }
   const wings = chains.filter((chain): chain is Extract<ChainSpec, { kind: 'wing' }> => chain.kind === 'wing' && chain.parts.length >= 2)
   if (wings.length) {
     const flap = (amount: number, fold: number): MannequinPose => Object.fromEntries(wings.flatMap(({ parts }) => [

@@ -23,7 +23,13 @@ export type PoseUpstreamChoice = Extract<PosePrepareRequest, { kind: 'upstream' 
  * a draft. Reading the task makes none (계획 2.1), so preparePose({ kind: 'model' }) registers the draft for the task,
  * making it only when it is missing.
  */
-export async function prepareModelDraft(target: Omit<StageTarget, 'stageId'>): Promise<{ ok: true; stage: StageView } | { ok: false; error: string }> {
+export async function prepareModelDraft(target: Omit<StageTarget, 'stageId'>, modelOnly = false): Promise<{ ok: true; stage: StageView } | { ok: false; error: string }> {
+  if (modelOnly) {
+    const r = await window.aixelStages.openStage({ ...target, stageId: MANNEQUIN_STAGE })
+    if (!r.ok) return { ok: false, error: r.error }
+    if (!r.stage.draft) return { ok: false, error: '모형 작업본 없음 · 픽셀 손질 확정 확인' }
+    return { ok: true, stage: r.stage }
+  }
   const r = await window.aixelStages.preparePose({ ...target, taskId: 'pose' }, { kind: 'model' })
   if (!r.ok) return { ok: false, error: r.error }
   const stage = r.view.stages.find(({ def }) => def.id === MANNEQUIN_STAGE)
@@ -44,8 +50,8 @@ export function calculateWithInitialModel(target: Omit<StageTarget, 'stageId'>):
  * hidden leg goes back to its 그리기 자세 first, and when its legs then lie on the picture nothing is sent. A model
  * whose checks pass gets the first fit's request. The result waits to be compared and taken; nothing is put in here.
  */
-export async function sendAiFit(target: Omit<StageTarget, 'stageId'>, choice: RunChoice, words?: string): Promise<Answer> {
-  const prepared = await prepareModelDraft(target)
+export async function sendAiFit(target: Omit<StageTarget, 'stageId'>, choice: RunChoice, words?: string, modelOnly = false): Promise<Answer> {
+  const prepared = await prepareModelDraft(target, modelOnly)
   if (!prepared.ok) return prepared
   const model = { ...target, stageId: MANNEQUIN_STAGE }
   const { stage } = prepared

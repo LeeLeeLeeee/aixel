@@ -51,7 +51,7 @@ export interface CharacterStageProps {
   onSel: (sel: string | null) => void
   busy: boolean
   context: CharacterContext & { body: BodyCard }
-  /** 앞의 네 칸(사람형, 네발, 물고기, 탈것)과 「더 보기」에 놓을 나머지. */
+  /** 앞에 보일 몸 틀과 「더 보기」에 놓을 나머지. */
   primary: readonly (BodyCard | undefined)[]
   others: readonly BodyCard[]
   onBody: (value: string) => void
@@ -636,7 +636,7 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
     <div className="new-strip" role="group" aria-label="몸 틀 모양">
       {primary.map((card, i) => <button key={i} type="button" aria-label={card?.label} aria-pressed={card?.value === body.value} disabled={busy || !card}
         onClick={() => card && onBody(card.value)}>
-        {card?.plan ? <BodyPlanThumb id={card.plan.id} version={card.plan.version} label={card.label} /> : null}<span>{['사람형', '네발', '물고기', '탈것'][i]}</span>
+        {card?.plan ? <BodyPlanThumb id={card.plan.id} version={card.plan.version} label={card.label} /> : null}<span>{['사람형', '네발'][i] ?? card?.label}</span>
       </button>)}
       <button type="button" aria-pressed={!primary.some((card) => card?.value === body.value)} disabled={busy} onClick={() => onSel(sel === 'body' ? null : 'body')}>
         {body.plan && !primary.some((card) => card?.value === body.value) ? <BodyPlanThumb id={body.plan.id} version={body.plan.version} label={body.label} example={body.example} /> : <b aria-hidden="true">⋯</b>}<span>더 보기</span>

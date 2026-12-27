@@ -86,7 +86,7 @@ type Screen =
   | { kind: 'motionBoard'; settings?: MotionBoardSettings }
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; fromBoard?: MotionBoardSettings }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
-  | { kind: 'bodyPlan'; id: string; from?: { assetId: string; stageId: string; classic?: boolean; fromTask?: string; afterTouch?: PixelConfirmNext } }
+  | { kind: 'bodyPlan'; id: string; attachTo?: string; from?: { assetId: string; stageId: string; classic?: boolean; fromTask?: string; afterTouch?: PixelConfirmNext } }
   /** M26 「라이브러리 › 팔레트 › 이름」. */
   | { kind: 'palette'; id: string }
   /** M33e 경로 그리기. `back`: 연 화면(붙이거나 「돌아가기」를 누르면 그리로). */
@@ -463,6 +463,7 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
   if (library && screen.kind === 'bodyPlan') {
     const from = screen.from
     const editor = <BodyPlanEditor key={screen.id} root={library.root} id={screen.id} onChanged={bodies.reload}
+      attachTo={screen.attachTo}
       libraryBack={from ? undefined : toLibrary}
       onBack={() => { bodies.reload(); if (from) setScreen({ kind: 'stage', ...from, note: null }); else toLibraryTab('bodies') }}
       onSketch={(sketchId) => { bodies.reload(); setScreen({ kind: 'library', sketchId }) }}
@@ -616,6 +617,7 @@ function ScreenOf({ result, setResult, reads, screen, setScreen, onWorkPlace, pa
         stageVisit.current++
         setScreen(editorFrom({ kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, afterTouch: 'blocks', fromBatch }, MANNEQUIN_STAGE))
       }}
+      onBodyCopy={(id) => setScreen({ kind: 'bodyPlan', id, attachTo: assetId, from: { assetId, stageId: '04-touch' } })}
       onBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId: PARTS_STAGE, afterTouch: stageId === PARTS_STAGE ? 'pose' : 'blocks' } })}
       onEditBody={(stageId, method, note, start) => {
         stageVisit.current++

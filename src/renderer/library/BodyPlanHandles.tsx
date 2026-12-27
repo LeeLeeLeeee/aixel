@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { Vector2, Vector3 } from 'three'
 import { SIZE_RANGE } from '../../shared/bodyPlan'
 import { acrossAxis, REACH_WORDS, WAY, type Reach } from '../../shared/bodyPlanEdit'
-import type { Expr, MannequinFit, MannequinPose, PartBuild } from '../../shared/mannequin'
+import type { MannequinFit, MannequinPose } from '../../shared/mannequin'
 import type { BodyPlanEdit } from '../../shared/mannequinLibrary'
 import { cameraFor, straightPrim, toScreen, type PosedModel } from '../../shared/mannequinModel'
 import { bendPoint } from '../../shared/partCurl'
@@ -12,25 +12,6 @@ import { createMannequinReach, reachParts } from '../../shared/mannequinReach'
 
 export type DimensionEdit = Extract<BodyPlanEdit, { type: 'size' | 'place' | 'body' }>
 type Dimension = 'length' | 'thick' | 'depth'
-
-export function partBindings(document: Record<string, unknown>, id: string): Set<string> {
-  const part = (document.parts as (PartBuild & { id: string })[]).find((entry) => entry.id === id)
-  const keys = new Set<string>()
-  if (!part) return keys
-  const add = (...values: Expr[]): void => {
-    for (const value of values) if (typeof value === 'object') {
-      Object.keys(value).forEach((key) => { if (key !== '1' && value[key]) keys.add(key) })
-    }
-  }
-  add(...Object.values(part.joint), ...Object.values(part.tip))
-  for (const shape of part.shapes) {
-    if (shape.kind === 'box') add(...Object.values(shape.center), ...Object.values(shape.size))
-    else if (shape.kind === 'flat') add(shape.thick, ...shape.points.flatMap((point) => Object.values(point)))
-    else if (shape.kind === 'sphere') add(shape.r, ...Object.values(shape.center))
-    else add(shape.r, ...Object.values(shape.a), ...Object.values(shape.b))
-  }
-  return keys
-}
 
 interface Point { x: number; y: number }
 interface Drag {

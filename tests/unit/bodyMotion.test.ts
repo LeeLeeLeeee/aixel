@@ -343,3 +343,35 @@ describe('keptPose', () => {
     expect(keptPose({ 'arm_l_up.x': 0.03 }, { 'arm_l_up.x': 0.03 }, {}, ['arm_l_up.x', 'arm_l_up.y', 'arm_l_up.z'], null).pose).toEqual({})
   })
 })
+
+describe('기어가는 몸', () => {
+  const crawl = builtInMotion('crawler')
+  const fit = modelFit('crawler', 270)
+
+  it('앞을 뻗고 가운데를 들고 뒤를 당기며, 등 짐은 한 컷 뒤에 솟는다', () => {
+    expect(crawl.name).toBe('기어가기')
+    const models = crawl.cuts.map((_, i) => posedModel(fit, motionPose(fit, crawl, i), 'floor'))
+    const peak = (id: string, axis: number) => {
+      const values = models.map((model) => model.world.get(id)!.elements[axis])
+      return values.indexOf(Math.max(...values))
+    }
+    expect(peak('belly_front', 14)).toBeLessThan(peak('belly_mid', 13))
+    expect(peak('belly_mid', 13)).toBeLessThan(peak('belly_back', 14))
+    expect(peak('pack', 13)).toBe(peak('belly_mid', 13) + 1)
+    for (const model of models) {
+      expect(partLowest(model, 'belly_front')).toBeCloseTo(0)
+      expect(partLowest(model, 'belly_back')).toBeCloseTo(0)
+    }
+  })
+
+  it('등 짐을 떼어도 나머지 부위로 기어간다', () => {
+    const { document } = editStructure(builtInBodyPlanSource('crawler', 1)!, { type: 'removePart', part: 'pack', children: false })
+    const bare = readBodyPlan({ ...document, id: 'bare-crawler' }, '민몸')
+    expect(bare.body.some(({ id }) => id === 'load')).toBe(false)
+    registerBodyPlans([bare])
+    const bareCrawl = builtInMotion(bare.id)
+    expect(bareCrawl.cuts).toEqual(crawl.cuts)
+    expect(cutPose(bareCrawl, 4)).not.toHaveProperty(['pack.y'])
+    expect(cutPose(bareCrawl, 4)['belly_front.y']).toBe(-0.1)
+  })
+})

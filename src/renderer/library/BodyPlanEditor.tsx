@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type React
 import { Vector3 } from 'three'
 import { bodyPlan, readBodyPlan, registerBodyPlans, SIZE_RANGE } from '../../shared/bodyPlan'
 import {
-  CHAIN_WORDS, CONTACT_WORDS, JOINT_WORDS, PART_SHAPES, REACH_WORDS, SHAPE_WORDS, WAY, editStructure, resizeBodyPart, partShape, testPoses, toParts, writtenChildren,
+  CHAIN_WORDS, CONTACT_WORDS, JOINT_WORDS, PART_SHAPES, REACH_WORDS, SHAPE_WORDS, WAY, editStructure, resizeBodyPart, partBindings, partShape, testPoses, toParts, writtenChildren,
   type NewChain, type NewPart, type PartShape, type Reach
 } from '../../shared/bodyPlanEdit'
 import {
@@ -16,7 +16,7 @@ import { EditorHeader } from '../editor/Editor'
 import { SelectionInspector } from '../common/SelectionInspector'
 import { createMannequinView } from '../mannequin/mannequinView'
 import { LibraryEditorFrame } from './LibraryEditorFrame'
-import { BodyPlanHandles, HandleButtons, partBindings, placeHidden, type DimensionEdit, type Handle } from './BodyPlanHandles'
+import { BodyPlanHandles, HandleButtons, placeHidden, type DimensionEdit, type Handle } from './BodyPlanHandles'
 import { OnOff } from '../scene/SceneFields'
 import { HandleTags, TagValue, type HandleTag } from '../workspace/effects/HandleTags'
 import { BodyValueGauges, GameSizeStage, PartOutlines } from './BodyPlanDirect'
@@ -122,9 +122,10 @@ const EMPTY_CHAIN: NewChain = { kind: 'segments', name: '', parts: [], web: [], 
  * under it, chains, controls made from the pose shown, and the guide of a test pose at 1× and 4× in a fixed place.
  * Each change is one step of the draft's 편집 기록; 확정 makes a version and leaves the characters on the one they read.
  */
-export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUsed, onSketch, onNewCharacter }: {
+export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, attachTo, onUsed, onSketch, onNewCharacter }: {
   root: string; id: string; onBack: () => void; onChanged: () => void
   libraryBack?: () => void
+  attachTo?: string
   /** M12d: after 「확정하고 캐릭터에 쓰기」, with the character and the message to show on its 모형 stage. */
   onUsed?: (assetId: string, message: string) => void
   onSketch: (sketchId: string) => void
@@ -345,6 +346,15 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
   const openCharacter = (confirmed: BodyPlanView): void => {
     if (confirmed.version === null || !four.current) return
     onNewCharacter({ bodyPlan: { id, version: confirmed.version }, name: confirmed.draft.label, request: source?.request || confirmed.draft.label })
+  }
+  const attach = (confirmed: BodyPlanView): void => {
+    if (!attachTo || confirmed.version === null) return
+    setBusy(true)
+    void window.aixelStages.addMannequin({ root, assetId: attachTo }, { id, version: confirmed.version }).then((r) => {
+      setBusy(false)
+      if (!r.ok) return setError(r.error)
+      onUsed?.(attachTo, `${confirmed.draft.label} ${confirmed.version}판으로 모형을 더했습니다.`)
+    })
   }
   const alreadyConfirmed = view.version !== null && view.confirmWhy !== null
   const confirmWhy = view.confirmWhy
@@ -615,7 +625,11 @@ export function BodyPlanEditor({ root, id, onBack, libraryBack, onChanged, onUse
         <button type="button" className="ed-btn-sm" disabled={busy || !view.undoReason} title={view.undoReason ? `되돌리기: ${view.undoReason}` : undefined} onClick={() => send({ type: 'undo' })}>되돌리기</button>
         <button type="button" className="ed-btn-sm" disabled={busy || !view.redoReason} title={view.redoReason ? `다시 하기: ${view.redoReason}` : undefined} onClick={() => send({ type: 'redo' })}>다시 하기</button>
         <span className="ed-state">{state}</span>
-        <button type="button" className={view.forAsset || sketchId ? 'ed-btn-sm' : 'ed-commit'} disabled={busy || confirmWhy !== null} title={confirmWhy ?? undefined} onClick={() => send({ type: 'confirm' })}>판 확정</button>
+        <button type="button" className={view.forAsset || attachTo || sketchId ? 'ed-btn-sm' : 'ed-commit'} disabled={busy || confirmWhy !== null} title={confirmWhy ?? undefined} onClick={() => send({ type: 'confirm' })}>판 확정</button>
+        {attachTo && <button type="button" className="ed-commit" disabled={busy || newCharacterWhy !== null} title={newCharacterWhy ?? undefined}
+          onClick={() => alreadyConfirmed ? attach(view) : send({ type: 'confirm' }, attach)}>
+          {alreadyConfirmed ? '이 캐릭터에 붙이기' : '확정하고 이 캐릭터에 붙이기'}
+        </button>}
         {view.forAsset ? <button type="button" className="ed-commit" disabled={busy} onClick={() => use(view.forAsset!.assetId)}>확정하고 캐릭터에 쓰기</button> : null}
         {sketchId ? <button type="button" className="ed-commit" disabled={busy || source === undefined || newCharacterWhy !== null} title={newCharacterWhy ?? undefined}
           onClick={() => alreadyConfirmed ? openCharacter(view) : send({ type: 'confirm' }, openCharacter)}>

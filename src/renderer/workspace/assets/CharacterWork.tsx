@@ -193,7 +193,7 @@ export function CharacterWork(props: Omit<Parameters<typeof CharacterWorkSurface
   </>
 }
 
-function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onPortrait, onStage, onOld, onInspect, onRecut, onWorkPlace, onSendDetails, onModel, onBody, onEditBody }: {
+function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onPortrait, onStage, onOld, onInspect, onRecut, onWorkPlace, onSendDetails, onModel, onBody, onBodyCopy, onEditBody }: {
   root: string
   assetId: string
   want: CharacterWant
@@ -208,6 +208,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   onSendDetails: (confirmOld: boolean) => void
   onModel: () => void
   onBody: (id: string, stageId?: string) => void
+  onBodyCopy: (id: string) => void
   onEditBody: React.ComponentProps<typeof import('../../stage/tasks/PoseParts').PoseParts>['onEditor']
   /** A task the work screen does not draw yet (디자인, 픽셀): its own screen. */
   onInspect: (stageId: string, fromTask: string) => void
@@ -1211,7 +1212,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       : place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined
     return { tasks: [], basis, asset: { root, assetId, view: tasks, name: assetName, runs, game, checkFocus,
       onTodo: todo => onTodo(todo, mapped, directStage ?? (blocks === 'blocks' ? MANNEQUIN_STAGE : editorStage)),
-      onStage: openStage, onSend: () => setSendOpen(true), inspect: onInspect,
+      onBodyCopy, onStage: openStage, onSend: () => setSendOpen(true), inspect: onInspect,
       stageId: directStage ?? (blocks === 'blocks' ? MANNEQUIN_STAGE : editorStage),
       reload: () => { void load(); game.reload() }
     }, goal: { value: goal, set: async (value) => {

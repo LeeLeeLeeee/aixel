@@ -9,7 +9,7 @@
 import { readBodyPlan, rightName } from './bodyPlan'
 import {
   CHAIN_KINDS, CONTACT_WAYS, CURL_NAMES, JOINT_KINDS, controlKey, partDef, partTurns, plainGeometry, resolvePose, writtenGeometry,
-  type ChainSpec, type ContactWay, type Expr, type JointKind, type MannequinPose, type MannequinTemplate, type ShapeSpec, type Vec3Expr
+  type ChainSpec, type ContactWay, type Expr, type JointKind, type PartBuild, type MannequinPose, type MannequinTemplate, type ShapeSpec, type Vec3Expr
 } from './mannequin'
 import { bodyValues, exprValue, rawGeometry, type SolidPrim } from './mannequinModel'
 import { chainLabel, partLabel } from './partNames'
@@ -299,6 +299,43 @@ function sizeMap(part: Raw, values: Record<string, number>, inverse: boolean): (
     const axis = (c: Expr, k: number): Expr => addExpr(scaleExpr(c, T), scaleExpr(dot, along * k))
     return { x: axis(e.x, d[0]), y: axis(e.y, d[1]), z: axis(e.z, d[2]) }
   }
+}
+
+export function partBindings(document: Raw, id: string): Set<string> {
+  const part = (document.parts as (PartBuild & { id: string })[]).find((entry) => entry.id === id)
+  const keys = new Set<string>()
+  if (!part) return keys
+  const add = (...values: Expr[]): void => {
+    for (const value of values) if (typeof value === 'object') {
+      Object.keys(value).forEach((key) => { if (key !== '1') keys.add(key) })
+    }
+  }
+  add(...Object.values(part.joint), ...Object.values(part.tip))
+  for (const shape of part.shapes) {
+    if (shape.kind === 'box') add(...Object.values(shape.center), ...Object.values(shape.size))
+    else if (shape.kind === 'flat') add(shape.thick, ...shape.points.flatMap((point) => Object.values(point)))
+    else if (shape.kind === 'sphere') add(shape.r, ...Object.values(shape.center))
+    else add(shape.r, ...Object.values(shape.a), ...Object.values(shape.b))
+  }
+  return keys
+}
+
+// A shared size belongs to the remaining part only after the others have gone.
+function updateBodyValues(before: Raw, after: Raw, changed: string): void {
+  const owners = (doc: Raw) => (doc.parts as Raw[]).map(({ id, label }) => ({
+    id, label, keys: partBindings(doc, String(id))
+  }))
+  const old = owners(toParts(before))
+  const parts = owners(after)
+  after.body = (after.body as Raw[]).flatMap((value) => {
+    const key = String(value.id)
+    const kept = parts.filter(({ keys }) => keys.has(key))
+    const previous = old.filter(({ keys }) => keys.has(key))
+    if (!kept.length && previous.length) return []
+    if (kept.length !== 1 || !String(value.label).endsWith(' 크기')) return [value]
+    if (kept[0].id !== changed && previous.length === 1) return [value]
+    return [{ ...value, label: `${kept[0].label} 크기` }]
+  })
 }
 
 function removePart(document: Raw, partId: string, children: boolean): Edited {
@@ -785,6 +822,9 @@ export function editStructure(document: Raw, edit: BodyPlanStructureEdit): Edite
         case 'curl': return setCurl(document, plan, edit.part, edit.on)
       }
     })()
+    if (edit.type === 'removePart' || edit.type === 'shape' || (edit.type === 'partDetails' && edit.label !== undefined)) {
+      updateBodyValues(document, result.document, edit.part)
+    }
     result.document.geometry = writtenGeometry(plainGeometry(result.document.geometry), (result.document.parts as Raw[]).some((p) => p.curl))
     readBodyPlan(result.document, '고친 몸 틀')
     return result

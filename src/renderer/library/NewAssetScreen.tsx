@@ -204,8 +204,8 @@ function choicePlan(choice: BodyChoice): { id: string; version: number | null } 
   return null
 }
 
-/** 몸 틀 띠의 앞 네 칸. */
-const PRIMARY_BODIES = ['biped', 'quadruped', 'fish', 'vehicle'] as const
+/** 몸 틀 띠에 먼저 보이는 틀. */
+const PRIMARY_BODIES = ['biped', 'quadruped', 'fish', 'vehicle', 'crawler'] as const
 const VIEW_WORDS: Record<SceneView, string> = { 'top-down': '탑다운', quarter: '쿼터뷰', side: '옆모습' }
 
 /** W65: a character's profile line names its height; every other kind the cell size and the view it is drawn for. */

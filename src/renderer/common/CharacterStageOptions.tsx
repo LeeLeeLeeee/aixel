@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { BodyPlanThumb } from '../library/BodyPlanThumb'
 import type { BodyPlanItem } from '../../shared/mannequinLibrary'
 import { DIRECTION_SET_LABELS, type DirectionSetName } from '../../shared/rig'
 
@@ -53,7 +54,7 @@ function modelBodies(items: BodyPlanItem[]): ModelBody[] {
  * 「모형 단계 더하기」: puts the 모형 stage after 04. A character without a part rig picks the 모형's body here;
  * only `meta.bodyPlan` changes, so 04, its motions and its export stay as they are.
  */
-export function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+export function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; name?: string; onCopy?: (id: string) => void; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
   const [adding, setAdding] = useState(false)
   const [bodies, setBodies] = useState<ModelBody[] | null>(null)
   const [chosen, setChosen] = useState('')
@@ -70,6 +71,13 @@ export function AddMannequin(p: { root: string; assetId: string; needsBody: bool
     })
     return () => { active = false }
   }, [p.root, p.needsBody])
+  const copy = async (item: ModelBody): Promise<void> => {
+    setAdding(true)
+    const r = await window.aixelMannequinLibrary.startBody(p.root, { plan: item.plan }, `${p.name} 몸`)
+    setAdding(false)
+    if (!r.ok) return p.setMessage(r.error)
+    p.onCopy?.(r.value)
+  }
   const body = bodies?.find(({ value }) => value === chosen) ?? null
   const add = async (): Promise<void> => {
     if (p.needsBody && !body) return
@@ -92,6 +100,10 @@ export function AddMannequin(p: { root: string; assetId: string; needsBody: bool
         </label>
       ) : null}
       <button type="button" className="btn btn-sm" disabled={adding || (p.needsBody && !body)} onClick={() => void add()}>모형 단계 더하기</button>
+      {body && p.onCopy && <span className="ws-body-copy">
+        <BodyPlanThumb id={body.plan.id} version={body.plan.version} label={body.label} />
+        <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void copy(body)}>이 캐릭터용으로 복사해 고치기</button>
+      </span>}
       {adding ? ' 더하는 중…' : null}
       {readWhy ? ` ${readWhy}` : null}
     </span>

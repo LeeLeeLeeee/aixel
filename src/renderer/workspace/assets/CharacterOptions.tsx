@@ -79,7 +79,7 @@ export function CharacterAdd({ asset, step, close }: { asset: CharacterAsset; st
   const props = { root, assetId, setMessage, onAdded }
   return <div className="ws-menu ws-character-add" role="dialog" aria-label={mapWords.addStage} data-ws-menu>
     {step === 'directions' ? <AddDirections {...props} sets={graph.directionSetsToAdd ?? []} blocked={graph.directionSetsBlocked ?? []} />
-      : step === 'blocks' ? <AddMannequin {...props} needsBody={!!graph.mannequinNeedsBody} />
+      : step === 'blocks' ? <AddMannequin {...props} name={asset.name} onCopy={asset.onBodyCopy} needsBody={!!graph.mannequinNeedsBody} />
         : <AddPartRig {...props} custom={!!graph.mannequinAddable} />}
     {message && <p role="status">{message}</p>}
     <button type="button" className="ws-btn" onClick={close}>{mapWords.close}</button>

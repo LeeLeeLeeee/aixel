@@ -1,0 +1,54 @@
+{
+  "kind": "body", "id": "crawler", "label": "기어가는 몸", "version": 1, "geometry": "parts", "from": null,
+  "ground": "floor", "gameSize": { "measure": "length", "times": 0.75 },
+  "body": [
+    { "id": "length", "label": "몸길이", "min": 0.75, "max": 1.5, "value": 1 },
+    { "id": "belly", "label": "배발 두께", "min": 0.1, "max": 0.22, "value": 0.13 },
+    { "id": "headSize", "label": "머리 크기", "min": 0.1, "max": 0.25, "value": 0.16 },
+    { "id": "load", "label": "등 짐 크기", "min": 0.12, "max": 0.42, "value": 0.29 }
+  ],
+  "parts": [
+    {
+      "id": "belly_mid", "label": "배발 가운데", "parent": null, "kind": "spine",
+      "joint": { "x": 0, "y": 0, "z": 0 }, "tip": { "x": 0, "y": 0, "z": { "length": 0.15 } },
+      "shapes": [
+        { "kind": "capsule", "a": { "x": 0, "y": 0, "z": { "length": -0.15 } }, "b": { "x": 0, "y": 0, "z": { "length": 0.15 } }, "r": { "belly": 1 } }
+      ]
+    },
+    {
+      "id": "belly_front", "label": "배발 앞", "parent": "belly_mid", "kind": "spine", "move": 0.15,
+      "joint": { "x": 0, "y": 0, "z": { "length": 0.29 } }, "tip": { "x": 0, "y": 0, "z": { "length": 0.14 } },
+      "shapes": [
+        { "kind": "capsule", "a": { "x": 0, "y": 0, "z": { "length": -0.14 } }, "b": { "x": 0, "y": 0, "z": { "length": 0.14 } }, "r": { "belly": 1 } }
+      ]
+    },
+    {
+      "id": "belly_back", "label": "배발 뒤", "parent": "belly_mid", "kind": "spine", "move": 0.15,
+      "joint": { "x": 0, "y": 0, "z": { "length": -0.29 } }, "tip": { "x": 0, "y": 0, "z": { "length": -0.14 } },
+      "shapes": [
+        { "kind": "capsule", "a": { "x": 0, "y": 0, "z": { "length": -0.14 } }, "b": { "x": 0, "y": 0, "z": { "length": 0.14 } }, "r": { "belly": 1 } }
+      ]
+    },
+    {
+      "id": "head", "label": "머리", "parent": "belly_front", "kind": "head",
+      "joint": { "x": 0, "y": 0, "z": { "length": 0.15 } }, "tip": { "x": 0, "y": { "headSize": 1 }, "z": 0.05 },
+      "shapes": [
+        { "kind": "sphere", "center": { "x": 0, "y": { "headSize": 1 }, "z": 0.05 }, "r": { "headSize": 1 } },
+        { "kind": "sphere", "center": { "x": 0, "y": { "headSize": 1 }, "z": { "1": 0.05, "headSize": 1 } }, "r": { "headSize": 0.24 }, "mark": true }
+      ]
+    },
+    {
+      "id": "pack", "label": "등 짐", "parent": "belly_mid", "kind": "ball", "move": 0.15,
+      "joint": { "x": 0, "y": { "belly": 0.55 }, "z": { "length": -0.06 } }, "tip": { "x": 0, "y": { "load": 1 }, "z": 0 },
+      "shapes": [
+        { "kind": "sphere", "center": { "x": 0, "y": { "load": 1 }, "z": 0 }, "r": { "load": 1 } }
+      ]
+    }
+  ],
+  "chains": [],
+  "contacts": [
+    { "part": "belly_front", "way": "slide" },
+    { "part": "belly_mid", "way": "slide" },
+    { "part": "belly_back", "way": "slide" }
+  ]
+}
