@@ -5,12 +5,16 @@ import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
+import { duplicateFrame, setFrameDurations } from '../../src/core/methods/pixel/frameChanges'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { previewMotionGif } from '../../src/core/methods/pixel/exportGif'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { versionRef } from '../../src/core/stages/state'
 import { importMotion } from '../../src/core/stages/motionImport'
 import { motionStageId, openMotion } from '../../src/core/stages/motions'
 import { openTaskMotion } from './stageScreen'
 import { prepareTaskFixture } from './taskFixture'
-import { button, launchTaskApp, openPage, spiritImage, workDir } from './w74Tasks'
+import { button, launchTaskApp, openPage, spirit, spiritImage, workDir } from './w74Tasks'
 
 test('PNG 컷을 끌어 순서를 바꾸고 재생한 뒤 이름을 고쳐 확정한다', async ({}, testInfo) => {
   registerBuiltinMethods()
@@ -161,6 +165,78 @@ test('W203: 동작의 GIF 구간을 끌어서 고르고 4배로 저장한다', a
       const gif = await readFile(output)
       expect(gif.toString('ascii', 0, 6)).toBe('GIF89a')
       expect([gif.readUInt16LE(6), gif.readUInt16LE(8)]).toEqual([frame.width * 4, frame.height * 4])
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('동작의 확정판을 바꾸면 같은 시각의 컷과 그 판의 시간표를 보여 준다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('확정판 시간표')
+  try {
+    const { asset } = await spirit(fixture.library.root, '시험 정령', 'biped')
+    const pixel = await new StageStore<PixelDocument>(asset, '02-pixel').commitVersion('human')
+    const source = versionRef(asset, pixel)
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(pixel.document, 'human', { inputs: [source], startedFrom: source })
+    await touch.commitVersion('human')
+    const target = { assetId: asset.meta.assetId, root: fixture.library.root }
+    const files = [1, 2, 3].map(i => {
+      const image = spiritImage()
+      for (let x = 15; x < 33; x++) for (let y = 18; y >= 18 - 4 * i; y--) setPixel(image, x, y, '#2a7ace')
+      return { name: `솟기-${i}.png`, bytes: Uint8Array.from(encodePng(image)).buffer }
+    })
+    const stageId = await importMotion(target, { files, reordered: false, smooth: false })
+    const stage = new StageStore<PixelDocument>(asset, stageId)
+    const one = await stage.readVersion(1)
+    const first = one.document.frames[0].id
+    const last = one.document.frames[2].id
+    const extra = duplicateFrame(one.document, first, 2)
+    await stage.applyEdit({ author: 'human', baseHash: one.documentHash, changes: extra.changes })
+    const doc = (await stage.readDraft()).document
+    await stage.applyEdit({ author: 'human', baseHash: documentHash(doc), changes: setFrameDurations(doc, { [extra.frameId]: 40, [last]: 60 }) })
+    const two = await stage.commitVersion('human', one.inputs)
+    const expected = await previewMotionGif({ target: { ...target, stageId }, hash: one.documentHash, version: 1 })
+    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    try {
+      const page = await openPage(app, 1280, 800)
+      await button(page, '시험 정령').first().click()
+      await openTaskMotion(page, '솟기')
+      const version = async (name: string) => {
+        await button(page, /^판 ·/).click()
+        await page.getByRole('group', { name: '판', exact: true }).getByRole('button', { name, exact: true }).click()
+      }
+      const cuts = page.locator('.wt-cut')
+      const times = page.locator('.wt-column .wt-ms')
+      const large = page.locator('img.ed-ws-archived')
+      const small = page.getByRole('complementary', { name: '게임 크기' }).locator('figure img').first()
+      await cuts.nth(3).click()
+      await expect(cuts.nth(3)).toHaveAttribute('aria-pressed', 'true')
+      await version('1판')
+      await expect(large).toBeVisible()
+      await expect(times).toHaveText(['100ms', '100ms', '100ms'])
+      await expect(cuts.nth(2)).toHaveAttribute('aria-pressed', 'true')
+      await expect(large).toHaveAttribute('src', expected.frames[2].picture)
+      await expect(small).toHaveAttribute('src', expected.frames[2].picture)
+      await version('2판')
+      await expect(times).toHaveText(['100ms', '100ms', '40ms', '60ms'])
+      await expect(cuts.nth(3)).toHaveAttribute('aria-pressed', 'true')
+      await cuts.nth(1).click()
+      await expect(large).toHaveAttribute('src', expected.frames[1].picture)
+      await expect(small).toHaveAttribute('src', expected.frames[1].picture)
+      await page.keyboard.press('.')
+      await expect(cuts.nth(2)).toHaveAttribute('aria-pressed', 'true')
+      await expect(large).toHaveAttribute('src', expected.frames[0].picture)
+      const game = page.getByRole('complementary', { name: '게임 크기' })
+      await game.getByRole('button', { name: '재생' }).click()
+      await expect(large).toHaveAttribute('src', expected.frames[1].picture)
+      await game.getByRole('button', { name: '멈춤' }).click()
+      await version('작업본')
+      await expect(cuts.nth(3)).toHaveAttribute('aria-pressed', 'true')
+      expect(documentHash((await stage.readDraft()).document)).toBe(two.documentHash)
     } finally {
       await app.close()
     }

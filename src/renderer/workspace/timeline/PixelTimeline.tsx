@@ -1,11 +1,11 @@
 import { Fragment, useLayoutEffect, useMemo, useState } from 'react'
 import type { EditorAction, EditorView } from '../../../shared/editor'
-import type { MotionGifSource } from '../../../shared/motionGif'
+import type { MotionGifPreview, MotionGifSource } from '../../../shared/motionGif'
 import { isMotionStage } from '../../../shared/motions'
 import { MotionGifAction } from './MotionGif'
 import { playRange } from '../../editor/Timeline'
 import { WorkspaceTimeline } from './WorkspaceTimeline'
-import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './playback'
+import { timelineFrameIndex, timelineSpans, timelineTimeText, useTimelinePlayback } from './playback'
 import type { TimelineColumn, TimelineCommand, TimelineRow } from './types'
 
 /** A group's row is named apart from the layers' ids. */
@@ -138,4 +138,44 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
     draftHash={view.docHash} playback={playback} headAction={<>{headAction}{gifSource && (range.tag || (gifSource.target.stageId && isMotionStage(gifSource.target.stageId)))
       && <MotionGifAction source={gifSource} />}</>} columnsEnd={columnsEnd} onCommand={command} onNote={onNote}
     naming={naming} rowMenu={onLayerMenu && { has: (id) => id.startsWith(GROUP_ROW) || view.layers.some((layer) => layer.id === id), open: onLayerMenu }} />
+}
+
+export function motionVersion(source: MotionGifSource, preview: MotionGifPreview, ms: number) {
+  const columns = preview.frames.map(frame => ({ id: frame.id, label: `컷 ${frame.number}`, durationMs: frame.ms }))
+  const spans = timelineSpans(columns)
+  const selected = timelineFrameIndex(spans, ms)
+  // Keep the exact time when comparing a split cut with its earlier, longer version.
+  return { source, preview, columns, spans, ms, selected: selected < 0 ? spans.length - 1 : selected }
+}
+
+export type MotionVersion = ReturnType<typeof motionVersion>
+
+export function MotionVersionTimeline({ version, onSelect, playing, onPlaying, onPlayFrame, clock }: {
+  version: MotionVersion
+  onSelect(index: number): void
+  playing: boolean
+  onPlaying(playing: boolean): void
+  onPlayFrame(frameId: string | null): void
+  clock: React.RefObject<number>
+}): React.JSX.Element {
+  const { columns, spans, selected, source, preview, ms } = version
+  const [repeat, setRepeat] = useState(true)
+  const endMs = spans.at(-1)!.endMs
+  const playback = useTimelinePlayback({
+    startMs: 0, endMs: spans.length > 1 ? endMs : 0, selectedMs: ms < endMs ? ms : spans[selected].startMs,
+    playing, setPlaying: onPlaying, repeat, setRepeat
+  })
+  const playingId = playback.playing ? columns[timelineFrameIndex(spans, playback.sceneMs)]?.id ?? null : null
+  useLayoutEffect(() => onPlayFrame(playingId), [onPlayFrame, playingId])
+  useLayoutEffect(() => { clock.current = playback.sceneMs }, [clock, playback.sceneMs])
+  const cells = useMemo(() => Object.fromEntries(preview.frames.map(frame => [frame.id, <img src={frame.picture} alt="" />])), [preview])
+  const name = `${source.version}판`
+  const control = <div className="wt-row-text"><div className="wt-row-label"><span className="wt-row-name">{name} · 보기 전용</span></div>
+    <span className="wt-row-time" aria-label="시간">{timelineTimeText(playback.sceneMs)}</span>
+  </div>
+  return <WorkspaceTimeline axis={{ kind: 'columns', columns }} rows={[{ id: 'version', name, cells, control }]}
+    selection={{ rowId: 'version', cutId: columns[selected].id }} playback={playback} headAction={<MotionGifAction source={source} />}
+    onCommand={command => {
+      if (command.type === 'selectCut' || command.type === 'selectCell') onSelect(columns.findIndex(({ id }) => id === command.cutId))
+    }} />
 }
