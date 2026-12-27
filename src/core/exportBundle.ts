@@ -1,3 +1,5 @@
+import { portraitBounds, type FaceValues } from '../shared/face'
+import { faceSnapshot, motionHash, readBook } from './stages/faceStore'
 import { initialPoseBase, isPortrait } from '../shared/initialPose'
 import { CodedError } from './errorCauses'
 import { SendCheckError } from './sendCheckError'
@@ -273,11 +275,34 @@ async function bundleBase(asset: AssetHandle, version: VersionFile<unknown>): Pr
 type SourceStatus = Pick<ExportPreviewRow, 'source' | 'latestSource' | 'olderSource'>
 
 type BundleMotion = Awaited<ReturnType<typeof sentMotions>>[number] & SourceStatus & {
+  hold?: number
   exclusion?: ExportPreviewExclusion
 }
 
 function motionLayoutSettings({ request: { loop }, dir, of }: MotionSettings) {
   return { loop, ...(dir && of && { of, dir }) }
+}
+
+async function portraitOf(asset: AssetHandle, motions: BundleMotion[], doc: PixelDocument, base: VersionFile<unknown>) {
+  if (!isPortrait(asset.meta.composition)) return {}
+  const { source, rest, expressions } = await readBook(asset)
+  if (!rest) return {}
+  if (source?.version !== base.version || source.stageId !== base.stageId || source.hash !== base.documentHash)
+    return { note: '지금 손질 판에서 얼굴 자리를 읽지 않아 초상 위치와 멈출 컷은 보내지 않습니다.' }
+  if (!rest.confirmed) return {}
+  const frames: FaceValues[] = []
+  for (const item of motions) {
+    if (item.exclusion || !item.latest) continue
+    const expression = expressions.find(e => e.name === item.settings.request.name)
+    const motion = expression?.motion
+    if (!motion || motion.confirmed?.version !== item.latest.version) continue
+    const snapshot = motion.confirmed.snapshot ?? (expression?.peak && motion.confirmed.hash === motionHash(motion, expression.peak.file)
+      ? faceSnapshot(motion) : undefined)
+    if (!snapshot || snapshot.values.length !== item.latest.document.frames.length) continue
+    item.hold = snapshot.hold
+    frames.push(...snapshot.values)
+  }
+  return { portrait: portraitBounds(doc.width, doc.height, rest.values, frames) }
 }
 
 /** The pixel writer and the send screen pick their stages through the same read-only path. */
@@ -380,7 +405,8 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   const rig = (rigDoc ?? doc).layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
   const held = rig ? asset.meta.heldArm ?? (await heldArmOf(asset, rig))?.arm ?? null : (await modelHeldArm(asset))?.arm ?? null
   const finish = finishOn(asset.meta.finish) ? asset.meta.finish : null
-  const motionSettings = motions.filter(({ exclusion }) => !exclusion).map(({ stage, settings, latest }) => [stage.stageId, {
+  const { portrait, note } = await portraitOf(asset, motions, doc, baseSource)
+  const motionSettings = motions.filter(({ exclusion }) => !exclusion).map(({ stage, settings, latest, hold }) => [stage.stageId, { hold,
     name: settings.request.name, drawn: drawnVersion(settings, latest!.document), ...motionLayoutSettings(settings), ...(settings.strides && { strides: settings.strides })
   }])
   const omittedPriorMotions = asset.meta.rigConfigurations ? await previouslySentMotionsMissing(asset, names, target) : []
@@ -388,9 +414,9 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
     baseStageId: version.stageId, stages,
     sources: Object.fromEntries([...latestByStage].filter(([id]) => id !== version.stageId)
       .map(([id, source]) => [id, source?.version ?? null])),
-    settingsHash: hashJson({ ...(asset.meta.rigConfigurations && { rigConfiguration: rigConfigurationNumber(asset.meta), rigRevision: rigConfigurationRevision(asset.meta), omittedPriorMotions }), finish, held, motions: Object.fromEntries(motionSettings) })
+    settingsHash: hashJson({ ...(asset.meta.rigConfigurations && { rigConfiguration: rigConfigurationNumber(asset.meta), rigRevision: rigConfigurationRevision(asset.meta), omittedPriorMotions }), finish, held, portrait, motions: Object.fromEntries(motionSettings) })
   }
-  return { version, baseSource, doc, rigDoc, baseId, tagged, directions, trail, trailNotes, motions, expectedVersions, blockers, baseChange, held, omittedPriorMotions, standNote }
+  return { version, baseSource, doc, rigDoc, baseId, tagged, directions, trail, trailNotes, motions, portrait, expectedVersions, blockers, baseChange, held, omittedPriorMotions, standNote: note ?? standNote }
 }
 
 export async function selectExportPreview(asset: AssetHandle, version: VersionFile<unknown>, target?: string | null) {
@@ -616,28 +642,27 @@ export async function samePublishedBundle(asset: AssetHandle, version: VersionFi
   if (!sameVersions(current, Object.fromEntries(previous.map(({ stageId, version }) => [stageId, version])))) return null
   const motions = selection.motions.filter(({ exclusion }) => !exclusion)
   try {
+    const out = rendered ?? await renderPixelExport(asset, selection, { blobs: asset.blobs })
     // The same confirmed art can be sent again if its direction grounding is missing or stale.
-    if (motions.length || selection.directions?.document.directions) {
-      const bytes = await publishedFile(published, 'asset.json')
-      const metadata = asRecord(JSON.parse(bytes.toString()), 'asset.json')
-      if (selection.directions?.document.directions) {
-        const directions = asRecord(metadata.directions, 'asset.json directions')
-        const ground = asRecord(directions.groundY, 'asset.json directions groundY')
-        const base = selection.directions.document.directions.base
-        const rigGround = selection.rigDoc ? rigGroundY(selection.rigDoc) : undefined
-        if (rigGround !== undefined && ground[base] !== rigGround) return null
-      }
-      const layout = asRecord(metadata.motions, 'asset.json motions')
-      for (const { stage, settings, latest } of motions) {
-        const { loop, dir, of, strides, grounded } = asRecord(layout[settings.request.name], 'asset.json motion')
-        const expected = motionLayoutSettings(settings)
-        if (loop !== expected.loop || dir !== expected.dir || of !== expected.of) return null
-        // W201: distances corrected on the same art go out again.
-        if (hashJson({ strides, grounded }) !== hashJson(await strideFields(asset, stage, settings, latest!))) return null
-      }
+    const bytes = await publishedFile(published, 'asset.json')
+    const metadata = asRecord(JSON.parse(bytes.toString()), 'asset.json')
+    if (hashJson({ portrait: metadata.portrait }) !== hashJson({ portrait: out.assetJson.portrait })) return null
+    if (selection.directions?.document.directions) {
+      const directions = asRecord(metadata.directions, 'asset.json directions')
+      const ground = asRecord(directions.groundY, 'asset.json directions groundY')
+      const base = selection.directions.document.directions.base
+      const rigGround = selection.rigDoc ? rigGroundY(selection.rigDoc) : undefined
+      if (rigGround !== undefined && ground[base] !== rigGround) return null
+    }
+    const layout = asRecord(metadata.motions, 'asset.json motions')
+    for (const { stage, settings, latest, hold } of motions) {
+      const { loop, dir, of, strides, grounded, hold: sentHold } = asRecord(layout[settings.request.name], 'asset.json motion')
+      const expected = motionLayoutSettings(settings)
+      if (hold !== sentHold || loop !== expected.loop || dir !== expected.dir || of !== expected.of) return null
+      // W201: distances corrected on the same art go out again.
+      if (hashJson({ strides, grounded }) !== hashJson(await strideFields(asset, stage, settings, latest!))) return null
     }
     // The confirmed versions can match even when the renderer now produces different sheets.
-    const out = rendered ?? await renderPixelExport(asset, selection, { blobs: asset.blobs })
     const pictures = out.files.filter(({ path }) => path.endsWith('.png'))
     if (pictures.length !== Object.keys(files).filter((path) => path.endsWith('.png')).length ||
         pictures.some(({ path, bytes }) => files[path.normalize('NFC')] !== sha256(bytes))) return null
@@ -803,6 +828,22 @@ export async function renderPixelExport(asset: AssetHandle, selection: Awaited<R
   for (const { settings, latest, exclusion } of motions) {
     if (!latest || exclusion) continue
     out.files.push({ path: `${settings.request.name}.png`, bytes: encodePng(await motionSheet(asset, latest.document, ctx, settings.imported)) })
+  }
+  if (selection.portrait) {
+    const { width, height } = doc
+    let bottom = height - 1
+    const sheets = new Set([BASE_PICTURE, ...selection.motions.filter(m => m.hold !== undefined).map(m => m.settings.request.name)])
+    for (const file of out.files) {
+      if (!file.path.endsWith('.png') || !sheets.has(file.path.slice(0, -4))) continue
+      const sheet = decodePng(file.bytes)
+      for (let x = 0; x < sheet.width; x += width) {
+        let y = height - 1
+        while (y >= 0 && !sheet.data.subarray((y * sheet.width + x) * 4, (y * sheet.width + x + width) * 4)
+          .some((value, i) => i % 4 === 3 && value > 0)) y--
+        if (y >= 0) bottom = Math.min(bottom, y)
+      }
+    }
+    out.assetJson.portrait = { ...selection.portrait, bottom }
   }
   if (trail) {
     const made = await trailBundleFiles(asset, trail)
@@ -1010,7 +1051,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     }
     const baseRow = await baseGroundY(asset, selection, out)
     if (baseRow !== undefined) asRecord(layout[BASE_PICTURE], 'asset.json motion').directionGroundY = baseRow
-    for (const { stage, settings, latest, exclusion, olderSource } of selection.motions) {
+    for (const { stage, settings, latest, exclusion, olderSource, hold } of selection.motions) {
       if (!latest || exclusion) continue
       const { name } = settings.request
       if (olderSource) olderSourceMotions.push(name)
@@ -1022,6 +1063,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       const groundY = settings.imported?.anchor.y ?? await plannedGroundY(asset, settings, latest) ?? (rigFields.partRig ? undefined : await modelGroundY(asset, settings, document, rigDoc))
       layout[name] = {
         ...rigFields,
+        ...(hold !== undefined && { hold }),
         ...(groundY !== undefined && { directionGroundY: groundY }),
         frameWidth: document.width, frameHeight: document.height,
         frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs),

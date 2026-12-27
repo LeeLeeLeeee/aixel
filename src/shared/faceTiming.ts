@@ -267,7 +267,8 @@ export function dropCut<T extends Made>(motion: T, id: string): T {
     }
     delete values[id]
   }
-  const hold = motion.hold.map((end, i) => end === id ? cuts[i ? index - 1 : index].id : end) as FaceMotion['hold']
+  const peaks = cuts.filter(cut => drawnCut(cut) === motion.peak)
+  const hold = motion.hold.map((end, i) => end === id ? peaks[i ? peaks.length - 1 : 0].id : end) as FaceMotion['hold']
   return { ...motion, cuts, values, hold }
 }
 

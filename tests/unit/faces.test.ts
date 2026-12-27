@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { openAsset, type AssetHandle } from '../../src/core/asset'
+import { motionIdFor, saveAssetMeta, openAsset, type AssetHandle } from '../../src/core/asset'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { writeExportBundle } from '../../src/core/exportBundle'
@@ -12,6 +12,7 @@ import { StageStore } from '../../src/core/stage'
 import { characterGraph, createCharacter, TOUCH } from '../../src/core/stages/character'
 import { faceColors, faceProblems, movedPicture } from '../../src/core/stages/facePicture'
 import { completeFaceRun, prepareFaceCli } from '../../src/core/stages/faceRun'
+import { changeBook } from '../../src/core/stages/faceStore'
 import { faceAction } from '../../src/core/stages/faces'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { prepareStageRun } from '../../src/core/stages/runs'
@@ -145,6 +146,23 @@ describe('W245 표정', () => {
     expect(asked).toContain('왼쪽 귀만 다시')
     expect((await peak({ type: 'open' })).edited).toBeUndefined()
   })
+  it('동작이 아직 없는 묶음도 얼굴 자리만 바뀌면 다시 보내고, 손질 판이 다르면 자리를 빼고 알린다', async () => {
+    motionIdFor(asset.meta, '작업 중')
+    await saveAssetMeta(asset)
+    await writeExportBundle(lib, asset.meta.assetId)
+    await changeBook(asset, book => { book.rest!.values.nose[0] = SIZE - 1 })
+    expect((await readExportPreview(lib, asset.meta.assetId)).blockers).toEqual([])
+    await changeBook(asset, book => { book.source!.version++ })
+    expect((await readExportPreview(lib, asset.meta.assetId)).standNote).toContain('손질 판')
+    const { dir } = await writeExportBundle(lib, asset.meta.assetId)
+    expect(JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8'))).not.toHaveProperty('portrait')
+  })
+  it('끝 정점을 빼도 정점에서 멈춘다', async () => {
+    await run({ type: 'peak', id: 'e-angry' }, peakAi())
+    const current = (await act({ type: 'peaks-confirm', ids: ['e-angry'] })).expressions.find(e => e.id === 'e-angry')!.motion!
+    const next = (await act({ type: 'cut-remove', id: 'e-angry', cut: current.hold[1] })).expressions.find(e => e.id === 'e-angry')!.motion!
+    expect(next.hold[1]).toBe(next.cuts.filter(c => (c.same ?? c.id) === next.peak).at(-1)?.id)
+  })
   it('모두 그린 표정을 확정하면 재생 순서대로 펼친 동작이 묶음에 들어가고, 첫 컷과 마지막 컷이 평온과 같다', async () => {
     await expect(writeExportBundle(lib, asset.meta.assetId)).rejects.toThrow('PNG로')
     await run({ type: 'peak', id: 'e-angry' }, peakAi())
@@ -156,6 +174,9 @@ describe('W245 표정', () => {
     expect((await readExportPreview(lib, asset.meta.assetId)).blockers).toEqual([])
     const { dir } = await writeExportBundle(lib, asset.meta.assetId)
     const json = JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8')) as { motions: Record<string, object> }
+    expect(json).toHaveProperty('portrait.face')
+    expect(json.motions.화남).toHaveProperty('hold', motion!.cuts.findIndex(c => c.id === motion!.hold[1]))
+    expect((await readExportPreview(lib, asset.meta.assetId)).blockers.join(' ')).toContain('이미 게임에 보냈습니다')
     expect(json.motions).toMatchObject({ 기준그림: { frameCount: 1 }, 화남: { durations: motion!.cuts.map(({ ms }) => ms), loop: false } })
     const sheet = decodePng(await readFile(join(dir, '화남.png'))), base = decodePng(await readFile(join(dir, '기준그림.png')))
     expect(sheet.width).toBe(SIZE * motion!.cuts.length)
@@ -167,6 +188,8 @@ describe('W245 표정', () => {
     expect((await act({ type: 'motions-confirm', ids: ['e-angry'] })).expressions.find(({ id }) => id === 'e-angry')!.motion!.version).toBe(1)
     const cuts = moveEdge(motion!.cuts, 0, motion!.cuts[0].ms - 20)
     expect((await act({ type: 'cuts-save', id: 'e-angry', cuts })).expressions.find(({ id }) => id === 'e-angry')!.motion!.confirmed).toBe(false)
+    // An unconfirmed timing edit must not change the exported hold or face.
+    expect((await readExportPreview(lib, asset.meta.assetId)).blockers.join(' ')).toContain('이미 게임에 보냈습니다')
     expect((await act({ type: 'motions-confirm', ids: ['e-angry'] })).expressions.find(({ id }) => id === 'e-angry')!.motion).toMatchObject({ confirmed: true, version: 2 })
   })
   it('컷의 선을 바꾸면 그림이 빠지고, 되돌리면 앞 그림이 돌아온다', async () => {

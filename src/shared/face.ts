@@ -82,8 +82,22 @@ export interface FaceMotion {
   cuts: FaceCut[]
   /** By drawn cut. */
   values: Record<string, FaceValues>
-  /** The first and the last cut of the stretch the expression is held for. Not sent. */
+  /** The first and the last cut of the stretch the expression is held for. The bundle stores the index of the last one. */
   hold: [string, string]
+}
+
+/** Bounds of the face without ears, with one cell around the confirmed guides. */
+export function portraitBounds(width: number, height: number, rest: FaceValues, frames: FaceValues[]) {
+  const points = [rest, ...frames].flatMap(v => [
+    ...v.eyes.flatMap(e => [...e.upper, ...e.lower, ...e.brow]), v.chin, v.nose, ...v.jaw.flat(), ...v.mouth.flat(),
+    ...v.cheeks.flatMap(([x, y, w, h]): FacePoint[] => [[x - w, y - h], [x + w, y + h]])
+  ])
+  const xs = points.map(p => p[0]), ys = points.map(p => p[1])
+  const x = Math.max(0, Math.floor(Math.min(...xs)) - 1), y = Math.max(0, Math.floor(Math.min(...ys)) - 1)
+  const right = Math.min(width, Math.ceil(Math.max(...xs)) + 1), bottom = Math.min(height, Math.ceil(Math.max(...ys)) + 1)
+  if (right <= x || bottom <= y) return
+  const offset = rest.nose[0] - (rest.axis[0][0] + rest.axis[1][0]) / 2
+  return { face: [x, y, right - x, bottom - y], facing: Math.abs(offset) <= 1 ? 'front' : offset < 0 ? 'left' : 'right' }
 }
 
 export interface FaceCheck { level: 'block' | 'notice'; text: string; /** The drawn cut it is about. */ cut?: string }

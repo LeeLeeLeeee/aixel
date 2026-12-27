@@ -13,6 +13,8 @@ import { FACE_STARTERS, type FaceEye, type FaceLine, type FaceMotion, type FaceN
 import type { FaceSize } from '../../shared/faceShape'
 import { asArray, asRecord } from '../../shared/json'
 import { configurationRoot, type AssetHandle } from '../asset'
+import { drawnCut } from '../../shared/faceTiming'
+import { hashJson } from '../hash'
 import { exists, makeFolder, readJson, writeFileAtomic, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, encodePng, type Rgba } from '../png'
@@ -30,8 +32,17 @@ export interface BookMotion extends Pick<FaceMotion, 'cuts' | 'values' | 'peak' 
   /** The peak's picture the moved cuts were made from. */
   from?: string
   /** What was confirmed (`hash`), and the motion's 판 it became. */
-  confirmed?: { hash: string; version: number }
+  confirmed?: { hash: string; version: number; snapshot?: ReturnType<typeof faceSnapshot> }
 }
+export function faceSnapshot({ cuts, peak, hold, values }: Pick<BookMotion, 'cuts' | 'peak' | 'hold' | 'values'>) {
+  const peaks = cuts.flatMap((cut, i) => drawnCut(cut) === peak ? [i] : [])
+  const end = peaks.find(i => cuts[i].id === hold[1]) ?? peaks.at(-1)
+  return { hold: end, values: cuts.map(cut => values[drawnCut(cut)]) }
+}
+
+export const motionHash = ({ cuts, drawn, values, peak }: BookMotion, peakFile: string): string =>
+  hashJson({ cuts: cuts.map(({ id, ms, same }) => [same ?? id, ms]), pictures: Object.keys(values).map((id) => [id, id === peak ? peakFile : drawn[id]?.file ?? '']) })
+
 export interface BookExpression {
   id: string
   name: string

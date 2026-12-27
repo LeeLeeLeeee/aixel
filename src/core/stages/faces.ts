@@ -14,7 +14,7 @@ import { withStageLock } from '../stageLock'
 import { stageAsset } from './character'
 import { asChecks, areaPicture, cheekRed, eyeNotices, faceColors, pictureArea, sameLines } from './facePicture'
 import { makeMovedCuts, waitingCuts } from './faceRun'
-import { calmOf, changeBook, expressionOf, newExpression, openPicture, parseValues, readBook, readPicture, type BookExpression, type BookMotion, type BookPeak, type Calm, type FaceBook } from './faceStore'
+import { calmOf, changeBook, faceSnapshot, motionHash, expressionOf, newExpression, openPicture, parseValues, readBook, readPicture, type BookExpression, type BookMotion, type BookPeak, type Calm, type FaceBook } from './faceStore'
 import { motionStageId, settingsPath, type MotionSettings } from './motions'
 import { pngUrl } from './pictures'
 
@@ -46,8 +46,6 @@ async function peakView(asset: AssetHandle, rest: Face, calm: string, peak: Book
 }
 
 /** What is confirmed: the cuts as they play and their pictures. */
-const motionHash = ({ cuts, drawn, values, peak }: BookMotion, peakFile: string): string =>
-  hashJson({ cuts: cuts.map(({ id, ms, same }) => [same ?? id, ms]), pictures: Object.keys(values).map((id) => [id, id === peak ? peakFile : drawn[id]?.file ?? '']) })
 
 async function motionView(asset: AssetHandle, rest: Face, calm: string, peak: BookPeak, motion: BookMotion): Promise<FaceMotionView> {
   const { cuts, values, hold, drawn } = motion, first = cuts[0].id
@@ -126,7 +124,7 @@ function checkCuts(motion: BookMotion, cuts: FaceCut[]): FaceCut[] {
 /** The motion of a confirmed peak: made anew when the peak's lines changed, with the pictures that still fit kept. */
 async function setMotion(asset: AssetHandle, calm: Rgba, rest: FaceValues, one: BookExpression): Promise<void> {
   const peak = one.peak!, old = one.motion
-  if (!old || !sameLines(old.values[old.peak], peak.values)) one.motion = { ...faceMotion(rest, peak.values, one.timing, calm), drawn: old?.drawn ?? {} }
+  if (!old || !sameLines(old.values[old.peak], peak.values)) one.motion = { ...faceMotion(rest, peak.values, one.timing, calm), drawn: old?.drawn ?? {}, confirmed: old?.confirmed }
   if (one.motion!.from === peak.file) return
   one.motion!.from = peak.file
   await makeMovedCuts(asset, one.motion!, { image: calm, values: rest }, { image: await openPicture(asset, peak.file), values: peak.values })
@@ -155,7 +153,7 @@ async function confirmMotion(asset: AssetHandle, calm: Calm, { name, request }: 
   await stage.replaceDraft(document, 'human', { inputs: [ref], startedFrom: null }, await stage.hasDraft() ? await stage.readDraft() : null)
   const { version } = await stage.commitVersion('human', [ref])
   await saveAssetMeta(asset)
-  motion.confirmed = { hash, version }
+  motion.confirmed = { hash, version, snapshot: faceSnapshot(motion) }
 }
 
 async function act(asset: AssetHandle, book: FaceBook, action: Exclude<FaceAction, { type: 'open' }>): Promise<void> {
@@ -231,7 +229,7 @@ async function act(asset: AssetHandle, book: FaceBook, action: Exclude<FaceActio
       if (!FACE_TIMINGS.includes(action.timing)) throw new Error('모르는 박자입니다')
       one.timing = action.timing
       if (one.motion && one.peak && book.rest) {
-        one.motion = { ...faceMotion(book.rest.values, one.peak.values, one.timing, picture), drawn: {} }
+        one.motion = { ...faceMotion(book.rest.values, one.peak.values, one.timing, picture), drawn: {}, confirmed: one.motion.confirmed }
         await setMotion(asset, picture, book.rest.values, one)
       }
     }
