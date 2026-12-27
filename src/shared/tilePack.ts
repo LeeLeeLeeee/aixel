@@ -32,11 +32,11 @@ const deepPieces: TilePackPart[] = [1, 2, 3].map(width => ({
 /** Extra depth tiles of a new continuous pack. The last deep one is a rare detail. Older packs keep their single tiles. */
 export const DEPTH_VARIANTS: readonly TilePackPart[] = [
   ...['b', 'c'].map((letter, i) => ({ id: `near-${letter}`, name: `경계 가까운 속 ${i + 2}`, rule: { place: 'near', weight: 1 } as const })),
-  ...['b', 'c', 'd'].map((letter, i) => ({ id: `deep-${letter}`, name: `깊은 속 ${i + 2}`, rule: { place: 'deep', weight: letter === 'd' ? 1 : 5 } as const }))
+  ...['b', 'c', 'd'].map((letter, i) => ({ id: `deep-${letter}`, name: `깊은 속 ${i + 2}`, rule: { place: 'deep', weight: letter === 'd' ? 1 : 13 } as const }))
 ]
 export const TILE_PACK_ALL_PARTS = [...TILE_PACK_PARTS, ...deepPieces, ...DEPTH_VARIANTS]
 export type TilePackLayout = 'assembled' | 'continuous' | 'single-depth'
-const continuousParts = [...TILE_PACK_PARTS.map(part => part.id === 'deep' ? { ...part, rule: { place: 'deep', weight: 5 } as const } : part), ...DEPTH_VARIANTS]
+const continuousParts = [...TILE_PACK_PARTS.map(part => part.id === 'deep' ? { ...part, rule: { place: 'deep', weight: 13 } as const } : part), ...DEPTH_VARIANTS]
 export function tilePackParts(layout: TilePackLayout): readonly TilePackPart[] {
   if (layout === 'single-depth') return TILE_PACK_PARTS
   if (layout === 'continuous') return continuousParts
@@ -64,7 +64,7 @@ export function tilePackRoomBase(x: number, y: number, varied = false): string {
   const pick = (x * 5 + y * 3 + Math.floor(x / 4)) % 7
   if (y === 6) return varied ? ['near', 'near-b', 'near-c'][pick % 3] : 'near'
   if (!varied) return 'deep'
-  return (x * 7 + y * 5) % 16 === 3 ? 'deep-d' : ['deep', 'deep-b', 'deep-c'][pick % 3]
+  return x === 9 && y === 7 ? 'deep-d' : ['deep', 'deep-b', 'deep-c'][pick % 3]
 }
 
 // Keep the stagger on long rows and use wide stones in the gaps left at their ends.

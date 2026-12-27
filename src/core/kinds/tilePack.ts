@@ -85,6 +85,21 @@ interface TilePairReview { seam: number; nearby: number; repeated: boolean }
 
 /** Compare boundary contrast to the parallel lines just inside each tile. A visible edge is a review cue, since a
  * drawn mortar line may intentionally be stronger than the shading beside it. */
+/** 두 바탕의 안쪽 차이. same은 마무리(kinds_tileset.py variant_rows)가 막는 기준이고, faint는 옅어서 알리기만 한다. */
+export function tilePackLikeness(base: Rgba, variant: Rgba): 'same' | 'faint' | null {
+  let inside = 0, any = 0, clear = 0
+  for (let y = 2; y < base.height - 2; y++) for (let x = 2; x < base.width - 2; x++) {
+    const at = (y * base.width + x) * 4
+    const gap = Math.max(...[0, 1, 2].map(channel => Math.abs(base.data[at + channel] - variant.data[at + channel])))
+    inside++
+    if (gap > 0) any++
+    if (gap >= 8) clear++
+  }
+  const minimum = Math.max(4, Math.ceil(inside * .015))
+  if (any < minimum) return 'same'
+  return clear < minimum ? 'faint' : null
+}
+
 export function reviewTilePair(a: Rgba, b: Rgba, axis: 'x' | 'y'): TilePairReview {
   const width = axis === 'x' ? a.width : a.height
   const length = axis === 'x' ? a.height : a.width

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkTilePackPicture, readTilePackPicture, reviewTilePair, tilePackRoom } from '../../src/core/kinds/tilePack'
+import { checkTilePackPicture, readTilePackPicture, reviewTilePair, tilePackRoom, tilePackLikeness } from '../../src/core/kinds/tilePack'
 import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { fittedRoomParts, fittedSurfaceVariant, fittedSurfaceWidth, TILE_PACK_PARTS, TILE_PACK_ROOM, tilePackLimit, tilePackParts, tilePackRoomBase } from '../../src/shared/tilePack'
 
@@ -59,6 +59,16 @@ describe('W169 AI 타일 한 벌', () => {
     expect(pixelAt(room, 3, 257)).toBe('#222034')
   })
 
+  it('몇 칸만 다른 바탕은 막고, 옅게 다른 바탕은 알리기만 한다', () => {
+    const base = blankImage(16, 16)
+    const drawn = (cells: number, gap: number) => {
+      const image = blankImage(16, 16)
+      for (let x = 0; x < cells; x++) image.data[(8 * 16 + 4 + x) * 4] = gap
+      return image
+    }
+    expect([base, drawn(3, 40), drawn(4, 2), drawn(4, 8)].map(image => tilePackLikeness(base, image))).toEqual(['same', 'same', 'faint', null])
+  })
+
   it('이어지는 땅의 윗면은 맨 위 색으로 칸 끝까지 메운다', () => {
     const base = filled(32, 32, '#222034'), top = filled(64, 32, '#75828a')
     for (let x = 0; x < 64; x++) for (let y = 0; y < (x === 5 ? 10 : 2); y++) setPixel(top, x, y, null)
@@ -75,7 +85,7 @@ describe('W169 AI 타일 한 벌', () => {
   it('새 이어지는 땅은 속 그림을 섞고, 옛 한 벌과 쌓는 재질은 한 장씩 쓴다', () => {
     const depths = (layout: Parameters<typeof tilePackParts>[0]) => tilePackParts(layout)
       .flatMap(({ id, rule }) => rule && 'weight' in rule ? [[id, rule.weight]] : [])
-    expect(depths('continuous')).toEqual([['near', 1], ['deep', 5], ['near-b', 1], ['near-c', 1], ['deep-b', 5], ['deep-c', 5], ['deep-d', 1]])
+    expect(depths('continuous')).toEqual([['near', 1], ['deep', 13], ['near-b', 1], ['near-c', 1], ['deep-b', 13], ['deep-c', 13], ['deep-d', 1]])
     expect(depths('single-depth')).toEqual([['near', 1], ['deep', 1]])
     expect(depths('assembled')).toEqual([['near', 1], ['deep', 1]])
     const cells = (varied: boolean) => Array.from({ length: TILE_PACK_ROOM.cols * 3 }, (_, i) =>

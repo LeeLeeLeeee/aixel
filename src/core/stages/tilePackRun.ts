@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { deepPair, DEPTH_VARIANTS, fittedRoomParts, TILE_PACK_ALL_PARTS, TILE_PACK_BASES, TILE_PACK_ROOM, TILE_PACK_ROOM_PARTS, tilePackLimit, tilePackParts, tilePackRoomBase, type TilePackLayout } from '../../shared/tilePack'
 import type { StageCheck } from '../../shared/stages'
 import { usedColors } from '../kinds/firstDraw'
-import { checkTilePackPicture, copyTilePackBorder, readTilePackPicture, reviewTilePair, tilePackBorderDiff, tilePackHasFixedBorder } from '../kinds/tilePack'
+import { checkTilePackPicture, copyTilePackBorder, readTilePackPicture, reviewTilePair, tilePackBorderDiff, tilePackHasFixedBorder, tilePackLikeness } from '../kinds/tilePack'
 import { crop } from '../methods/paint/runPixels'
 import { framePng } from '../kinds/run'
 import { decodePng, encodePng, type Rgba } from '../png'
@@ -254,13 +254,13 @@ Classify the material before drawing. On a full run write out/layout.json with {
 
 Assembled. Each surface-N, inside-N and trim-N is one fitted unit. Fill one row at its assembledSize, with a 1–2px transparent half-joint on all four edges and individually bevelled corners. Keep a broad quiet face, keep the light on the upper left, and draw no second unit inside a piece. The placement staggers horizontal joints between rows. Use base-1–4, near and deep as quiet, opaque bedding or mortar, one cell each, with no unit drawn in them. Derive deep-N from inside-N by copying it and remapping its existing RGB colors one or two steps darker in the same material ramp. Keep identical pixels of coverage, soften or merge outline shades and keep broad planes. Use derivedFrom or its previous PNG as the source. Break each surface stone corner in a different shape. Divide the face into a broad bright upper plane and a broad darker lower plane. Where moss belongs, let it cover the upper plane and hang over the front in two or three places across the surface set. Vary width, bevels and related shades. Use isolated cracks sparingly.
 
-Continuous. Base and depth tiles fill exactly one cell. Keep the same edge profile across all four bases so no contour stops abruptly or color jumps when two tiles meet horizontally or vertically. Near and deep repeat the same forms with less contrast. Keep strong lines and recognizable features out of the repeated base and depth tiles.${varied ? ' Draw near, near-b and near-c as three tiles of one mass, and deep, deep-b and deep-c the same way. The game mixes the tiles of a set at random, so use the same edge profile on all four sides. Inside that edge give every tile two or three broad, irregular rock forms, each a quarter to a half of the cell wide and one shade apart from the ground, in a different arrangement per tile. The set should read as one uneven mass at 1×, without a dot or dash repeating at the same spot in each cell. Deep-d is a rare tile that appears about once in sixteen. Build it like the other deep tiles with one small irregular cluster that suits the material, such as broken crystal or pebbles, off center and clear of the edges. Avoid symmetric marks such as a plus or a star.' : ''} Carry the material through the joins. Taper exposed banks and let embedded details merge into the mass. Where surface transitions to the interior, vary the lower edge in irregular runs of 2–6 pixels. Use a darker shade from the same material ramp at that boundary, then shade gradually into the deeper interior. Keep nearby interior close to the surface hue and avoid a straight stripe or a sudden hue shift. Larger forms can span multi-cell pieces and may extend up to their limit in tiles.json. If any pixels exceed the area, redraw them.
+Continuous. Base and depth tiles fill exactly one cell. Keep the same edge profile across all four bases so no contour stops abruptly or color jumps when two tiles meet horizontally or vertically. Near and deep repeat the same forms with less contrast. Keep strong lines and recognizable features out of the repeated base and depth tiles.${varied ? ' Keep the forms different in each of the four bases, even when the ground is calm. Depth is background. It must stay calmer and lower in contrast than the surface and any character standing on it. Draw deep, deep-b and deep-c as one mass that the game mixes at random. Use a ground shade and at most two neighbors of it in the same ramp and hue. Leave two of the three almost empty, each with only a short faint break of its own, so they still differ. Give the third one or two faint planes of clearly different sizes. Shade a plane along one side only and let the other sides fade into the ground. Never draw an outline around a plane, because closed outlines join into an evenly spaced net when the tiles repeat. Allow at most one thin broken crack in a tile. All deep tiles share one edge profile, but no side may have a line or a tone running along it. Do not scatter dots, ovals or small marks, because the mix turns them into a polka-dot pattern. Draw near, near-b and near-c by the same rules, one step closer to the surface hue. The game lays near one cell deep below floors, beside walls and above ceilings, so it borders the deep tiles on any side and also repeats up and down. Give it no top, bottom or direction. Break the near tone and the deep ground shade into uneven interlocking patches over the whole tile, about half each, with both shades reaching all four edges. A row or a column of near tiles must not form a straight line, a stripe or saw teeth. Keep inside pieces in the upper part of their cell and let their lower outline sink into the same dark shade, so no straight line marks where the deep rows begin. Deep-d is a very rare tile. Take another deep tile and add one small, lopsided clump of three to five touching fragments of unequal size, taken from the requested material, off center and one shade lighter than its ground. It must read as part of the rock and never as an icon, a star, a plus or a sparkle.' : ''} Carry the material through the joins. Taper exposed banks and let embedded details merge into the mass. Where surface transitions to the interior, vary the lower edge in irregular runs of 2–6 pixels. Use a darker shade from the same material ramp at that boundary, then shade gradually into the deeper interior. Keep nearby interior close to the surface hue and avoid a straight stripe or a sudden hue shift. Larger forms can span multi-cell pieces and may extend up to their limit in tiles.json. If any pixels exceed the area, redraw them.
 
 Use upper-left lighting and shade each material within a coherent family. These ramps run from dark to light:
 ${rampText || 'Choose cohesive same-hue shades from tiles.json.'}
 When the material calls for it, add an uneven 2–5px lip to trim, with thickness and occasional droops. Trim replaces a surface piece and needs a complete upper face. Start hanging decorations at the top of their own cell.
 
-Run this exact command: ${commandText(command)}. Open view/room.png, view/parts.png and view/seams.png at 2×. Make one visual revision. On assembled materials check individual units, corners and narrow joints at all widths, stagger and deep rows. On continuous materials check recurring motifs, visible grid seams and platform ends. Run the same command after revising and leave the finished PNGs in out/.`
+Run this exact command: ${commandText(command)}. Open view/room.png, view/parts.png and view/seams.png at 2×.${varied ? ' For continuous materials also open view/depth.png, a wide random mix of the depth tiles around a floor and a pit, as the game lays them. Redraw them if you can count a repeated mark, see the cell grid or see a straight line, a stripe or saw teeth along the near tiles below the floor or beside the pit walls.' : ''} Make one visual revision. On assembled materials check individual units, corners and narrow joints at all widths, stagger and deep rows. On continuous materials check recurring motifs, visible grid seams and platform ends. Run the same command after revising and leave the finished PNGs in out/.`
   await writeFile(join(folder, 'request.txt'), prompt)
   return { prompt, command, direct: true as const, write: true as const, followUp: async () => {
     const { problems, notices } = await tilePackOutputs(prepared, folder, true)
@@ -274,12 +274,12 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
   if (task.kind !== 'stage' || !task.tilePack || !doc) throw new Error('타일 제작 실행을 다시 열어 주세요.')
   const only = task.tilePack.part
   const images = new Map<string, Rgba>()
-  const problems: string[] = [], notices: string[] = []
+  const problems: string[] = [], notices: string[] = [], faint: string[] = []
   const size = doc.width
   const colors = new Set(doc.palette)
   const base = doc.finish?.kind === 'material' ? doc.finish.terrainPack : undefined
   if (!(await lstat(join(folder, 'out')).catch(() => null))?.isDirectory()) {
-    return { images, problems: ['out 폴더에서 타일 그림을 읽을 수 없습니다.'], notices, layout: savedLayout(doc) }
+    return { images, problems: ['out 폴더에서 타일 그림을 읽을 수 없습니다.'], notices, faint, layout: savedLayout(doc) }
   }
   let pack = savedLayout(doc)
   if (!only) {
@@ -290,7 +290,7 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
       try { layout = JSON.parse(await readFile(file, 'utf8'))?.layout } catch { /* reported below */ }
     }
     if (layout !== 'assembled' && layout !== 'continuous') {
-      return { images, problems: ['out/layout.json에 assembled 또는 continuous를 적어 주세요.'], notices, layout: pack }
+      return { images, problems: ['out/layout.json에 assembled 또는 continuous를 적어 주세요.'], notices, faint, layout: pack }
     }
     pack = layout
   }
@@ -333,6 +333,14 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
       }
     }
   }
+  if (!assembled && !only && main) {
+    for (const [id, image] of bases.slice(1)) {
+      if (image?.width !== main.width || image.height !== main.height) continue
+      const likeness = tilePackLikeness(main, image)
+      if (likeness === 'same') problems.push(`${id} · base-1과 거의 같습니다. 안쪽 무늬를 다르게 그려 주세요.`)
+      if (likeness === 'faint') faint.push(`${id}와 base-1의 차이가 옅습니다.`)
+    }
+  }
   for (const [index, [id, image]] of bases.entries()) {
     if (!image) continue
     for (const [neighborIndex, [other, neighbor]] of bases.entries()) {
@@ -354,14 +362,14 @@ async function tilePackOutputs(prepared: PreparedStageRun, folder: string, selec
       notices.push(id === other ? `${id} 무늬의 반복 경계가 두드러집니다.` : `${id} → ${other}의 경계가 주변보다 두드러집니다.`)
     }
   }
-  return { images, problems, notices, layout: pack }
+  return { images, problems, notices, faint, layout: pack }
 }
 
 export async function completeTilePackCli(prepared: PreparedStageRun, folder: string) {
   const { task, asset } = prepared
   if (task.kind !== 'stage' || !task.tilePack || !prepared.baseDocument) throw new Error('타일 제작 실행을 다시 열어 주세요.')
   const { width, palette } = prepared.baseDocument
-  const { images, problems, notices, layout } = await tilePackOutputs(prepared, folder)
+  const { images, problems, notices, faint, layout } = await tilePackOutputs(prepared, folder)
   const assembled = layout === 'assembled'
   if (problems.length) throw new Error(problems.join('\n'))
   const only = task.tilePack.part
@@ -395,7 +403,7 @@ export async function completeTilePackCli(prepared: PreparedStageRun, folder: st
     }
   }
   document.finish = { kind: 'material', route: 'drafts', swatch: null, terrainPack: { weights: only && keep ? keep.weights : [25, 25, 25, 25], pictures } }
-  return { document, checks: tilePackChecks(notices, document.frames[0].id) }
+  return { document, checks: tilePackChecks([...notices, ...faint], document.frames[0].id) }
 }
 
 export function tilePackChecks(notices: string[], frameId: string): StageCheck[] {

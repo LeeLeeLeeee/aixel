@@ -78,7 +78,7 @@ it.skipIf(!pythonPath)('AI 마루의 새 바탕, 부분 재시도, 예전 확정
   if (pack?.kind !== 'material' || !pack.terrainPack) throw new Error('AI 타일 한 벌이 없습니다.')
   const places = (doc: typeof full.document) => doc.finish?.kind === 'material'
     ? doc.finish.terrainPack?.pictures.flatMap(({ id, rule }) => 'weight' in rule ? [`${id}:${rule.weight}`] : []) : []
-  expect(places(full.document)).toEqual(['near:1', 'deep:5', 'near-b:1', 'near-c:1', 'deep-b:5', 'deep-c:5', 'deep-d:1'])
+  expect(places(full.document)).toEqual(['near:1', 'deep:13', 'near-b:1', 'near-c:1', 'deep-b:13', 'deep-c:13', 'deep-d:1'])
   const single = structuredClone(old)
   single.finish = { ...pack, terrainPack: { ...pack.terrainPack, pictures: pack.terrainPack.pictures.filter(({ id }) => !/^(near|deep)-[bcd]$/.test(id))
     .map(picture => picture.id === 'deep' ? { ...picture, rule: { place: 'deep', weight: 1 } } : picture) } }
