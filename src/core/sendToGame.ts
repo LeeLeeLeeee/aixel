@@ -1,5 +1,8 @@
 import { isPortrait } from '../shared/initialPose'
-import { stat } from 'node:fs/promises'
+import { parsePaintDocument } from './methods/paint/document'
+import { exportPaintFiles } from './methods/paint/export'
+import { sha256 } from './hash'
+import { readFile, stat } from 'node:fs/promises'
 import { doorCellId, doorSentMark } from './kinds/doorExport'
 import { join } from 'node:path'
 import { sameFinish } from '../shared/finish'
@@ -114,6 +117,20 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
   const { lib, meta } = stage.asset
   const sent = await exportedAs(stage, version, selected)
   if (sent === null) return null
+  if (meta.kind === 'background' && meta.method === 'paint') {
+    const doc = parsePaintDocument((await stage.readVersion(version)).document)
+    if (doc.schemaVersion === 1) return sent
+    const published = await readPublishedBundle(stage.asset, selected)
+    if (!published || published.exportJson.exportVersion !== sent) return null
+    const output = await exportPaintFiles(doc, { blobs: stage.asset.blobs, stage: { asset: stage.asset, id: stage.stageId } })
+    try {
+      if (JSON.stringify(JSON.parse((await publishedFile(published, 'asset.json')).toString())) !== JSON.stringify(output.assetJson)) return null
+      for (const file of output.files) {
+        if (sha256(await readFile(join(published.dir, file.path))) !== sha256(file.bytes)) return null
+      }
+      return sent
+    } catch { return null }
+  }
   if (meta.kind === 'effect') {
     const published = await readPublishedBundle(stage.asset, selected)
     if (!published || published.exportJson.exportVersion !== sent) return null

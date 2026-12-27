@@ -8,7 +8,7 @@ import { BROKEN_PARTS_CHECK, PART_REACH_CHECK } from '../../shared/rig'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
-import { CLEANUP_RULE_LABELS, type CleanRule, type CleanupFocus, type cleanupGroups } from './stageModel'
+import { CLEANUP_RULE_LABELS, isDepthRun, type CleanRule, type CleanupFocus, type cleanupGroups } from './stageModel'
 import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, generationMessage, josa, marksPoints, pickedDots, poseCuts, queueWaitText, ro, runFailureDetail, takesCuts, type RedoForm, type RedoKind } from './words'
 import { groupCuts, type CutRow } from './cutChecks'
 
@@ -482,7 +482,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           실행 {run.number} {script ? '스크립트 결과' : '결과'} <StateChip chip={{ text: CHIP_WORDS.mine, tone: 'mine' }} />
         </h3>
         {!script && result && directionCount !== null ? <span className="hint">방향 그림 {directionCount}장</span> : null}
-        {!script && result && directionCount === null && !model ? (
+        {!script && result && directionCount === null && !model && !isDepthRun(run.task) ? (
           <span className="hint">
             바뀐 픽셀 {changed}개{painted ? ` · 고른 곳 밖 ${result.outsidePainted.length}개` : ''}
           </span>
@@ -542,7 +542,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
       ) : null}
       {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>{model ? '바뀐 값' : '관절과 부위'} · {result.rig.summary}{rigBlocked ? ` · ${rigBlocked.split('.')[0]}` : ''}</p> : null}
       {result?.finish ? <p className={finishBlocked ? 'hint hint-warn' : 'hint'}>마무리 값 · {result.finish.text}{finishBlocked ? ` · ${finishBlocked.split('.')[0]}` : ''}</p> : null}
-      {!script && result && result.overlaps.length === 0 && directionCount === null && !model ? (
+      {!script && result && result.overlaps.length === 0 && directionCount === null && !model && !isDepthRun(run.task) ? (
         <p className="hint">겹친 픽셀 없음{result.mineCount > 0 ? ` · 내가 고친 픽셀 ${result.mineCount}개 유지` : ''}</p>
       ) : null}
       {buttonsAbove ? null : (

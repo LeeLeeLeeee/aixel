@@ -3,7 +3,7 @@ import type { BlobStore } from '../../blobs'
 import { canonicalJson } from '../../hash'
 import { asArray, asInt, asRecord, asString } from '../../../shared/json'
 import {
-  PAINT_MAX_LAYERS, parseLayer, parseLayerSettings, parsePaintLayout, parseRect, parseRedrawMask, parseTiles, pngRef, tileKey, tileRows
+  PAINT_MAX_LAYERS, parsePaintDocument, parseLayer, parseLayerSettings, parsePaintLayout, parseRect, parseRedrawMask, parseTiles, pngRef, tileKey, tileRows
 } from './document'
 import { validatePaintTiles } from './tiles'
 
@@ -31,6 +31,14 @@ export async function applyPaintChange(doc: PaintDocument, value: unknown, blobs
   const { canvas } = doc
 
   switch (raw.type) {
+    case 'paint-background': {
+      const recorded = { type: raw.type, before: parsePaintDocument(raw.before), after: parsePaintDocument(raw.after) } as const
+      requireCurrent(doc, from(recorded))
+      const next = to(recorded)
+      for (const layer of next.layers) await validatePaintTiles(blobs, next.canvas, layer.tiles)
+      for (const tiles of Object.values(next.exposed ?? {})) await validatePaintTiles(blobs, next.canvas, tiles)
+      return { doc: next, recorded }
+    }
     case 'paint-tiles': {
       const layerId = asString(raw.layerId, '레이어 ID')
       const layer = doc.layers.find(({ id }) => id === layerId)

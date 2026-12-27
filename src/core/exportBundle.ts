@@ -1132,6 +1132,10 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     for (const [path, hash] of Object.entries(hashes)) {
       if (sha256(await readFile(join(tmpDir, path))) !== hash) throw new Error(`다시 읽은 파일의 해시가 다릅니다: ${path}`)
     }
+    // Older v2 readers accept only asset.json and background.png in files.
+    if (asset.meta.kind === 'background') {
+      for (const path of Object.keys(hashes)) if (path.startsWith('layer-')) delete hashes[path]
+    }
     const exportJson: ExportJson = {
       version: options?.modelPose ? 3 : trail ? TRAIL_BUNDLE_VERSION : ('bundleVersion' in out ? out.bundleVersion : undefined) ?? (asset.meta.method === 'pixel' ? EXPORT_BUNDLE_VERSION : 1),
       libraryId: lib.info.libraryId,

@@ -4,6 +4,8 @@ import type { BlobStore } from '../../blobs'
 import type { CheckMark } from '../../method'
 import type { Rgba } from '../../png'
 import { compositePaint } from './composite'
+import { seamProblem } from './pixelBackground'
+import { backgroundSize } from './backgroundLayers'
 import { crop } from './runPixels'
 import { paintFitSize, paintSheetSize } from './settings'
 import { validatePaintTiles } from './tiles'
@@ -63,7 +65,7 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
   const { stageId, settings, clipped = doc.clipped, skipEdge, onEdgeSkipped } = options ?? {}
   if (stageId && stageId !== '04-fit' && doc.layout !== null) block('paint-layout-stage', '종류별 배치는 크기 맞춤에서 정해 주세요.')
   if (settings?.kind === 'background') {
-    const { width, height } = settings.background.size
+    const { width, height } = doc.schemaVersion === 2 ? backgroundSize(settings.background.size) : settings.background.size
     if (doc.canvas.width !== width || doc.canvas.height !== height) {
       block('paint-size', settings.background.pixel && stageId === '01-design'
         ? '시안은 참고 그림입니다. 「도트로 그리기」로 받은 그림을 골라 주세요.' : `출력 크기를 ${width}×${height}px로 맞춰 주세요.`)
@@ -71,6 +73,7 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
     if (!doc.layers.some((layer) => layer.visible && layer.opacity > 0 && layer.tiles.length)) {
       block('paint-empty', '보이는 그림이 모두 투명합니다.')
     }
+    if (doc.schemaVersion === 2) checks.push(...await checkDepth(doc, blobs))
     return checks
   }
   if (stageId !== '04-fit' && stageId !== '03-remove-background') return checks
@@ -118,6 +121,50 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
     if (layout) block('paint-layout-kind', '아이템의 종류별 배치 값은 비워 주세요.')
   } else {
     block('paint-layout-kind', '이 종류에 맞는 기준점과 배치를 정해 주세요.')
+  }
+  return checks
+}
+
+export async function checkDepth(doc: PaintDocument, blobs: BlobStore) {
+  const checks: PaintCheck[] = []
+  const tones: { speed: number; contrast: number; saturation: number }[] = []
+  for (const [i, layer] of doc.layers.entries()) {
+    const depth = layer.depth!
+    const add = (id: string, text: string, marks: CheckMark[] = [], level: PaintCheck['level'] = 'block') =>
+      checks.push({ id: id + '-' + layer.id, level, marks, text: layer.name + ' · ' + text })
+    const image = await compositePaint({ ...doc, layers: [layer] }, blobs)
+    const { data, width, height } = image
+    const tiles = doc.exposed?.[layer.id]
+    const mask = tiles && await compositePaint({ ...doc, layers: [{ ...layer, tiles }] }, blobs)
+    const holes: CheckMark[] = []
+    let top = height, low = 255, high = 0, saturation = 0, count = 0
+    for (let x = 0; x < width; x++) {
+      let started = i === 0
+      for (let y = 0; y < height; y++) {
+        const k = (y * width + x) * 4
+        const alpha = data[k + 3]
+        if ((mask?.data[k + 3] || started && depth.repeat && !depth.front) && alpha < 255 && holes.length < 50) holes.push({ x, y, width: 1, height: 1 })
+        if (!alpha) continue
+        started = true
+        top = Math.min(top, y)
+        const r = data[k], g = data[k + 1], b = data[k + 2]
+        const value = (r * 3 + g * 6 + b) / 10
+        low = Math.min(low, value)
+        high = Math.max(high, value)
+        saturation += Math.max(r, g, b) - Math.min(r, g, b)
+        count++
+      }
+    }
+    if (!count) add('empty', '겹 전체가 비어 있습니다.')
+    if (holes.length) add('holes', mask ? '앞 겹이 바뀌며 드러난 빈자리를 채워 주세요.' : i ? '보이는 곳부터 맨 아랫줄까지 채워 주세요.' : '맨 뒤 겹을 빈틈없이 채워 주세요.', holes)
+    if (depth.repeat) for (const error of seamProblem(image, doc.source?.precise ?? !!doc.pixel)) add('seam', error)
+    if (depth.front && top < height * 0.85) add('high', '화면 아래 15%를 넘어 주인공을 가릴 수 있습니다.', [], 'warn')
+    if (!i || !count) continue
+    const tone = { speed: depth.speed, contrast: high - low, saturation: saturation / count }
+    if (tones.some(t => t.speed < tone.speed && (t.contrast > tone.contrast || t.saturation > tone.saturation))) {
+      add('tone', '이 겹보다 먼 겹에서 밝기 차이나 채도가 더 큽니다.', [], 'warn')
+    }
+    tones.push(tone)
   }
   return checks
 }

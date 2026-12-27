@@ -29,13 +29,15 @@ async function view(stage: StageStore<PaintDocument>): Promise<PaintEditorView> 
     ...(doc.clipped?.length ? [{ text: '캔버스 밖에서 잘린 그림이 있습니다.', marks: doc.clipped }] : []),
     ...await stage.method.stageChecks?.(doc, { blobs: stage.asset.blobs, stage: { asset: stage.asset, id: stage.stageId } }) ?? []
   ]
+  const settings = await readPaintSettings(stage.asset)
   return {
-    name: stage.asset.meta.name, ...(stage.asset.meta.kind === 'background' ? { background: true } : {}), document: doc, hash: documentHash(doc),
-    cuts: paintCuts(await readPaintSettings(stage.asset)),
+    name: stage.asset.meta.name, ...(settings.kind === 'background' ? { background: true as const, pixel: !!settings.background.pixel || !!doc.pixel,
+      design: !undoId && !!draft.origin?.startedFrom && !await stage.latestVersion() } : {}), document: doc, hash: documentHash(doc),
+    cuts: paintCuts(settings),
     version: (await stage.listVersions()).at(-1) ?? null,
     undoId, redoId: draft.history.undone.at(-1) ?? null,
     lastEdit: last && { reason: last.reason, author: last.author },
-    checks: checks.map(({ text, marks }) => ({ text, marks }))
+    checks: checks.map(({ text, marks, ...rest }) => ({ text, marks, ...rest }))
   }
 }
 
@@ -111,7 +113,7 @@ export function registerPaintEditorIpc(): void {
     const stage = await store(target)
     const { document } = await stage.readDraft()
     if (documentHash(document) !== hash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.')
-    const allowed = new Set([...document.layers.flatMap(({ tiles }) => tiles), ...(document.selection ?? []), ...(document.redrawMask?.tiles ?? [])].map(({ png }) => png.hash))
+    const allowed = new Set([...document.layers.flatMap(({ tiles }) => tiles), ...(document.source?.tiles ?? []), ...(document.selection ?? []), ...(document.redrawMask?.tiles ?? [])].map(({ png }) => png.hash))
     if (!Array.isArray(refs) || refs.length > 32 || refs.some((ref) => !allowed.has(ref))) throw new Error('작업본에 있는 타일을 골라 주세요.')
     return Object.fromEntries(await Promise.all(refs.map(async (ref) => [ref, await stage.asset.blobs.get({ hash: ref, ext: 'png' })])))
   }))

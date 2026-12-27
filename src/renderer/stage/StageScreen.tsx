@@ -438,7 +438,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     && (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))).sort((a, b) => b.number - a.number)[0]?.task : undefined
   const wallTone = wallToneChoice ?? (lastWallTask?.kind === 'stage' || lastWallTask?.kind === 'redo' ? lastWallTask.wallTone : undefined) ?? 'auto'
   const situation = stageSituation(stage, graph, stages, runs, labels, p.todoRunId)
-  const { traits, batch, run, going, waiting, scriptWaiting, stopped, sideRun, firstRun, latest, next, isLatest, sameAsLatest, upstreamShown, sendable } = situation
+  const { traits, batch, run, going, waiting, reviewEdit, scriptWaiting, stopped, sideRun, firstRun, latest, next, isLatest, sameAsLatest, upstreamShown, sendable } = situation
   const internalUpstream = situation.upstream
   const cleanupStage = stage.def.id === '03-clean' && graph.kind === 'character' && graph.method === 'pixel'
   // 정리 draws the missing outline cells too, so an item or a prop has the choice beside the picture it changes.
@@ -907,10 +907,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
 
   // W175: a pixel background is painted on the game's grid from the picked 시안.
   const dotsWhy = p.busy ? '보내는 중입니다…' : going || waiting ? '실행 중' : workerWhy
-  const drawDots = async (fromCandidate: string): Promise<void> => {
+  const drawDots = async (fromCandidate: string, action?: 'draw' | 'split'): Promise<void> => {
     if (dotsWhy) return
     await once(async () => {
-      const task = { kind: 'method', payload: { kind: 'paint-design', count: 1, fromCandidate } } satisfies PaintDesignRunTask
+      const task = action ? { kind: 'method' as const, payload: { kind: 'paint-depth', action } }
+        : { kind: 'method', payload: { kind: 'paint-design', count: 1, fromCandidate } } satisfies PaintDesignRunTask
       const started = await window.aixelRuns.startRun({ target, task, worker, seenDraftHash: stage.draft?.documentHash ?? null })
       p.setMessage(started.ok ? started.message : started.error)
     })
@@ -1301,7 +1302,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const inReview = waiting && !!result?.afterPreview
   const scenePlayer = sceneRenderStage && !inReview && !upstreamShown
   const splitOnly = stripShown && !(mapped && directionStage) || scenePlayer || upstreamShown
-  const hasPair = !stage.def.candidates && !picking && (stripShown
+  const hasPair = (!stage.def.candidates || reviewEdit) && !picking && (stripShown
     ? !!comparedPictures && (waiting || !sameVersion)
     : scenePlayer ? !!comparedScene : inReview || upstreamShown || ordinaryPair)
   const mode = compareMode === '1x' && (!pixel02 || splitOnly) || compareMode === 'wipe' && splitOnly ? 'split' : compareMode
@@ -1457,10 +1458,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (archive) return <Single src={archive.preview} label={`${archive.version}판`} marks={[]} backdrop={backdrop} paint={null} />
 
-    if (stage.def.candidates) {
+    if (stage.def.candidates && !reviewEdit) {
       return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy || kindDesign.why !== null} />
     }
-    if (paintRefine && waiting && result?.afterPreview) {
+    if ((paintRefine || paintDesign) && reviewEdit && result?.afterPreview) {
       return pair({ before: result.beforePreview, after: result.afterPreview, beforeLabel: 'AI가 받은 그림',
         afterLabel: 'AI가 다시 그린 그림', marks: [] })
     }
@@ -1585,7 +1586,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         : c.note ?? (c.resized ? `${name} ${c.used.version}판과 ${c.latest.version}판은 크기가 다름(${c.resized.from.width}×${c.resized.from.height} → ${c.resized.to.width}×${c.resized.to.height})`
           : `${name} ${c.used.version}판과 ${c.latest.version}판이 다른 칸 ${c.changedCells.length.toLocaleString()}개`) + (times ? ` · ${times}` : '')
     }
-    if (stage.def.candidates) {
+    if (stage.def.candidates && !reviewEdit) {
       const list = stage.design?.candidates ?? []
       const first = list.filter((c) => !c.fromCandidate && !(c.runId && designRedos.has(c.runId))).length
       return list.length ? `시안 ${list.length}장 · 첫 요청 ${first}장${list.length - first ? `, 다시 요청 ${list.length - first}장` : ''}` : ''
@@ -1600,7 +1601,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (cleanupResult?.cleaned && cleanup.length === 0) {
       return cleanedWords(cleanupResult.cleaned, cleanupResult.cleanupReview?.plan.source.from === 'draft') ?? ''
     }
-    if (waiting && result) return scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
+    if (waiting && result) return paintDesign && reviewEdit ? '배경 겹 비교' : scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 픽셀 ${run.task.redo.cells.length}개 요청`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
     const count = cellCount
@@ -2037,7 +2038,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       <SceneResultCard run={run} scope={runScope(run)} result={result} error={resultError} target={target} busy={p.busy}
         onReload={review.reload} onAccept={(detail) => void accept(false, detail)} onDiscard={() => void discard()} />
     )
-    if (run && waiting && !stage.def.candidates) {
+    if (run && reviewEdit) {
       if (cleanupReview) return null
       return (
         <ResultCard
@@ -2229,7 +2230,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       id: 'repair', label: '문제 칸 손질', run: () => void repairTile({ kind: 'open' }),
       disabledWhy: p.busy || review.reading ? '처리하는 중' : null
     }
-    else if (waiting && !stage.def.candidates) command = { id: 'accept', label: '받기', run: () => void accept(false),
+    else if (reviewEdit) command = { id: 'accept', label: '받기', run: () => void accept(false),
       disabledWhy: p.busy || review.reading || !result ? '결과 읽는 중' : blocks.length ? '막힌 칸을 먼저 고쳐 주세요.' : picksMissing ? '겹친 칸을 골라 주세요.' : null }
     else if (designFailed && designStage && !stage.draft && stage.state !== 'confirmed') command = { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) }
     else if (first && (!nativeTileset || stage.def.id !== MATERIAL_FINISH_STAGE)) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
@@ -2857,7 +2858,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             </section>
           ) : null}
           </div>
-          {directionTodo ? null : sendable ? (step?.kind === 'send' ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
+          {directionTodo || paintDesign && reviewEdit ? null : sendable ? (step?.kind === 'send' ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
             <ConfirmCard
               text={`${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
               label={sentHere(sendable.exportVersion) ? '보냄' : '게임에 보내기'}
@@ -2892,9 +2893,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           ) : stage.gridRedraw && !going && !waiting ? (
             <ConfirmCard text={stage.gridRedraw.text} label={stage.gridRedraw.label} why={pickedWorker.why} busy={p.busy}
               onConfirm={redrawOnGrid} onEdit={null} editLabel="" />
-          ) : pickedDesign?.pixel === 'design' ? (
+          ) : pickedDesign?.pixel === 'design' && !stage.draft?.layered ? (<>
+            <button className="btn btn-primary" disabled={!!dotsWhy || p.busy} onClick={() => void drawDots(pickedDesign.id, 'draw')}>겹마다 그리기</button>
+            <button className="btn" disabled={!!dotsWhy || p.busy} onClick={() => void drawDots(pickedDesign.id, 'split')}>겹으로 나누기</button>
             <ConfirmCard text={`시안 ${pickedDesign.number}의 장면을 게임 화면 크기에 도트로 새로 그립니다. 몇 분 걸립니다.`} label="도트로 그리기"
-              why={dotsWhy} busy={p.busy} onConfirm={() => void drawDots(pickedDesign.id)} onEdit={null} editLabel="" />
+              why={dotsWhy} busy={p.busy} onConfirm={() => void drawDots(pickedDesign.id)} onEdit={null} editLabel="" /></>
           ) : (
             <ConfirmCard
               text={confirmWords}
