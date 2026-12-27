@@ -27,7 +27,7 @@ const drawings = [1, 2, 3].map((i) => resolve(`tests/fixtures/m2-design/cand${i}
 const styleButton = (page: Page) => page.locator('#new-style')
 const nameField = (page: Page) => page.locator('#new-name')
 const requestField = (page: Page) => page.locator('#new-request')
-const make = (page: Page) => button(page, /^(에셋 만들기|시안 요청 · AI$)/)
+const make = (page: Page) => button(page, /^(에셋 만들기|시안 요청 · Codex$)/)
 const outcome = (page: Page, name: string) => page.getByRole('region', { name: '한꺼번에 만든 결과' }).getByRole('listitem').filter({ hasText: name })
 
 async function setupStyles(lib: Library) {

@@ -41,6 +41,12 @@ export function stageRuns(stage: StageView, runs: RunView[]): RunView[] {
     .sort((a, b) => b.number - a.number)
 }
 
+export function soleDesignCandidate(stage: StageView, locked: boolean): string | null {
+  const design = stage.design
+  if (locked || stage.activeRunId || stage.versions.length || design?.pickedId || design?.candidates.length !== 1) return null
+  return design.candidates[0].id
+}
+
 /** The run that belongs on a stage now: going, or done with a result that waits. Newest first. */
 export function stageRun(stage: StageView, runs: RunView[]): RunView | null {
   if (stage.activeRunId) {

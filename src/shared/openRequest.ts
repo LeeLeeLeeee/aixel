@@ -1,3 +1,5 @@
+import { propSettingsProblem, type PropView } from './kinds'
+
 /**
  * M36a 「aixel에서 열기」: another app (game-workbench) asks aixel to open one screen of a library.
  *
@@ -26,7 +28,8 @@ export interface NewAssetRequest {
   request: string
   /** A game of this library's profiles; left out keeps the form's own pick. */
   gameId?: string
-  plan: PlannedAs
+  plan?: PlannedAs
+  room?: { game: string; name: string; form: { cols: number; rows: number; heightAllowance: number; tileSize: number; view: PropView } }
 }
 
 export type OpenRequest = ScreenRequest | NewAssetRequest
@@ -82,6 +85,16 @@ function newAssetRequest(v: Record<string, unknown>): NewAssetRequest | string {
   const request = typeof v.request === 'string' ? v.request.trim() : null
   if (request === null || [...request].length > PLANNED_REQUEST_MAX || /[^\P{Cc}\n\r\t]/u.test(request)) return `요청 글은 ${PLANNED_REQUEST_MAX}자까지`
   if (gameId !== undefined && (typeof gameId !== 'string' || !/^[\w-]+$/.test(gameId))) return '게임 ID가 올바르지 않음'
+  if (v.room !== undefined) {
+    const room = v.room as Partial<NonNullable<NewAssetRequest['room']>> | null
+    if (known !== 'prop' || !gameId || plan !== undefined || !isId(room?.game) || !isId(room?.name) || !room.form) return '게임 이름과 방 이름, 소품 크기 필요'
+    const { cols, rows, heightAllowance, tileSize, view } = room.form
+    if (view !== 'side' && view !== 'top-down' && view !== 'quarter') return '방의 시점이 올바르지 않음'
+    const problem = propSettingsProblem({ footprint: { cols, rows }, heightAllowance, tileSize, view, light: null, exitFrame: false })
+    if (problem) return problem
+    return { library, screen: 'new-asset', kind: known, name, request, gameId,
+      room: { game: room.game, name: room.name, form: { cols, rows, heightAllowance, tileSize, view } } }
+  }
   if (!isPlannedAs(plan)) return '기획과 조각의 ID 필요'
   return { library, screen: 'new-asset', kind: known, name, request, ...(gameId === undefined ? {} : { gameId }), plan: { id: plan.id, piece: plan.piece } }
 }

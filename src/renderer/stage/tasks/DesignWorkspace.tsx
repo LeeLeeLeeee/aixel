@@ -15,7 +15,7 @@ import type { CanvasBarProps } from '../../workspace/CanvasBar'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../../workspace/WorkspaceFrame'
 import { RUN_END_WORDS } from '../../workspace/runEndWords'
 import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
-import { canvasWords, designBatch, designNotice, isEnded, ro, runFailureDetail, withGenerationNotice, workerLabel } from '../words'
+import { canvasWords, designBatch, designNotice, isEnded, ro, runFailureDetail, soleDesignCandidate, withGenerationNotice, workerLabel } from '../words'
 import { ErrorDetail, SideBySideToggle, styleWord } from './DesignRedraw'
 import type { useDesignImprove } from './DesignImprove'
 import { improveStateWord, pixelizeStateWord, type StepPicture } from './DesignPixelize'
@@ -46,7 +46,7 @@ export interface DesignWorkspaceProps {
   busy: boolean
   onLibrary: () => void
   onClassic: () => void
-  onPick: (id: string) => void
+  onPick: (id: string, automatic?: boolean) => void
   request: {
     first: boolean
     count: number
@@ -177,18 +177,19 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   }, [latest?.runId])
   const running = active.length > 0
   const choose = (id: string): void => {
-    if (id === picked?.id) return
+    if (id === picked?.id && !stage.design?.autoPicked) return
     setOtherId(picked?.id ?? null)
     p.onPick(id)
   }
   const locked = p.busy || running || flow.redrawing || flow.pixelizing || !!flow.edit
-  const sole = !picked && !stage.versions.length && candidates.length === 1 ? candidates[0].id : null
+  const sole = soleDesignCandidate(stage, locked)
   const autoPicked = useRef<string | null>(null)
   useEffect(() => {
-    if (!sole || locked || autoPicked.current === sole) return
+    if (running || stage.activeRunId) autoPicked.current = null
+    if (!sole || autoPicked.current === sole) return
     autoPicked.current = sole
-    p.onPick(sole)
-  }, [sole, locked, p.onPick])
+    p.onPick(sole, true)
+  }, [sole, running, stage.activeRunId, p.onPick])
   const resultWoke = improve.state.kind === 'ready' ? flow.record?.last?.runId : pixel.state.kind === 'ready' ? pixel.shown?.runId : null
   useEffect(() => {
     if (!resultWoke || navigated.current) return

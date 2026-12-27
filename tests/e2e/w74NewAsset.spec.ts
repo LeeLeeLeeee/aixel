@@ -19,7 +19,7 @@ import { inPanel, openNewAsset, openPart, openStart, pickIn, pickMethod, pickOth
 import { waitForTaskScreen } from './stageScreen'
 import { backToLibrary, button, chooseFile, expectHitHeight, lnFixture, rows } from './w74LnFixture'
 
-const make = (page: Page) => button(page, /^(에셋 만들기|시안 요청 · AI$)/)
+const make = (page: Page) => button(page, /^(에셋 만들기|시안 요청 · Codex$)/)
 const request = (page: Page) => page.locator('#new-request')
 const namedRow = (page: Page, name: string) => rows(page).filter({ has: button(page, name) })
 const workspacePicture = (page: Page) => page.getByRole('region', { name: '그림', exact: true })

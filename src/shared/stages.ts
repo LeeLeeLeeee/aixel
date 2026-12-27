@@ -292,6 +292,7 @@ export interface DesignCandidates {
   candidates: DesignCandidate[]
   /** The candidate the person is looking at to confirm, or null. Picking does not confirm. */
   pickedId: string | null
+  autoPicked?: true
   draftSavedAt?: string
   /** Candidate ids per confirmed 01 version. */
   confirmed: { version: number; candidateId: string }[]
@@ -642,7 +643,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   addDesignRender(target: StageTarget, version: InputVersionRef, pick: PictureSetPick): Promise<StageResult>
   /** W90 토리 ①: the 시안 `fromId` (picture `seenBlob`) with the cells `erased` (1 byte a cell) cleared, as a new 시안 beside it. */
   addErasedCandidate(target: StageTarget, fromId: string, seenBlob: string, erased: Uint8Array): Promise<StageResult>
-  pickCandidate(target: StageTarget, candidateId: string): Promise<StageResult>
+  pickCandidate(target: StageTarget, candidateId: string, automatic?: boolean): Promise<StageResult>
   /** Locks the draft (or the picked candidate) as the next version. `documentHash` is what the person saw. */
   confirmStage(target: StageTarget, documentHash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake, testMapRevision?: number): Promise<StageResult>
   /** W66 U14 「정리 없이 넘기기」: the confirmed 픽셀 판 becomes the 정리 판 as it is. */

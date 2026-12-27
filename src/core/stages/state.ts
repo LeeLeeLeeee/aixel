@@ -346,7 +346,8 @@ export async function appendCandidates(ctx: StageContext, inputs: CandidateInput
   await refuseHeld(ctx.asset.dir, 'edit')
   guard?.()
   const candidates = await readCandidates(ctx.asset)
-  const defaultInputs = (await readDraft(ctx))?.origin?.inputs ?? await initialDesignInputs(ctx)
+  const draft = await readDraft(ctx)
+  const defaultInputs = draft?.origin?.inputs ?? await initialDesignInputs(ctx)
   const tile = await readTileRequest(ctx.asset)
   const fit = tile?.settings.kind === 'door' && tile.settings.door.leafWords ? 'tile'
     : tile?.fit ?? (await readKindRequest(ctx.asset))?.fit ?? 'stand'
@@ -376,6 +377,8 @@ export async function appendCandidates(ctx: StageContext, inputs: CandidateInput
   await verify?.()
   guard?.()
   await writeJsonAtomic(candidateFile(ctx.asset), [...candidates, ...added])
+  // An automatic pick only holds while there is one choice, even if the screen was closed.
+  if (added.length && draft?.origin?.autoPicked && !await store(ctx).latestVersion()) await store(ctx).archiveDraft(draft)
   return Promise.all(added.map((candidate) => candidateView(ctx.asset, candidate)))
 }
 
@@ -465,11 +468,12 @@ export async function pickStartingCandidate(ctx: StageContext, candidateId: stri
 }
 
 /** Makes a candidate the 디자인 draft; the caller holds the graph lock. */
-async function pickInLock(ctx: StageContext, candidate: CandidateRecord): Promise<void> {
+async function pickInLock(ctx: StageContext, candidate: CandidateRecord, automatic = false): Promise<void> {
   const old = await readDraft(ctx)
   // W66 리뷰 7: the confirmed 시안 picked again puts the confirmed 판 back as it was and marks the 시안 there are now as
   // seen, so the stage is 확정 again, also after newer 시안 were looked at.
   const latest = await store(ctx).latestVersion()
+  if (automatic && (latest || old?.origin?.candidateId)) return
   if (latest?.candidateId === candidate.id) {
     const seen = (await readCandidates(ctx.asset)).at(-1)?.number ?? candidate.number
     if (old && documentHash(old.document) === latest.documentHash && old.origin?.candidateId === candidate.id && old.origin.candidatesSeen === seen) return
@@ -478,15 +482,20 @@ async function pickInLock(ctx: StageContext, candidate: CandidateRecord): Promis
     }, old)
     return
   }
-  if (old?.origin?.candidateId === candidate.id) return
+  if (old?.origin?.candidateId === candidate.id) {
+    if (!old.origin.autoPicked) return
+    const { autoPicked, ...origin } = old.origin
+    return store(ctx).updateOrigin(old.origin, origin)
+  }
   const doc = pixelDocument(candidate.width, candidate.height, [])
   doc.layers = [reference('design', `시안 ${candidate.number}`, { hash: candidate.blob, ext: 'png' })]
   await store(ctx).replaceDraft(doc, 'human', {
+    ...(automatic && { autoPicked: true as const }),
     inputs: candidate.inputs ?? [], startedFrom: null, candidateId: candidate.id, ...(candidate.runId ? { runId: candidate.runId } : {})
   }, old)
 }
 
-export async function pickCandidate(target: StageTarget, candidateId: string): Promise<StageView> {
+export async function pickCandidate(target: StageTarget, candidateId: string, automatic = false): Promise<StageView> {
   const owned = await ownMethodStage(target)
   if (owned) {
     const { asset, def } = owned
@@ -498,9 +507,11 @@ export async function pickCandidate(target: StageTarget, candidateId: string): P
   const ctx = await stageContext(target)
   if (ctx.id !== DESIGN) throw new Error('디자인 단계에서 시안을 고를 수 있습니다')
   await graphLock(ctx.asset, async () => {
-    const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === candidateId)
+    const candidates = await readCandidates(ctx.asset)
+    if (automatic && candidates.length !== 1) return
+    const candidate = candidates.find(({ id }) => id === candidateId)
     if (!candidate) throw new Error('선택한 시안을 찾을 수 없습니다')
-    await pickInLock(ctx, candidate)
+    await pickInLock(ctx, candidate, automatic)
   })
   return viewStage(ctx)
 }
@@ -1195,6 +1206,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     ...ctx.id === PARTS ? { partIds: subject ? subject.layers.flatMap((layer) => layer.kind === 'rig-part' ? layer.parts.flatMap(({ id, role }) => role === 'fx' ? [] : [id]) : []) : [] } : {},
     upstream, restartPending: !!restart, assetInputs, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
+      ...(origin?.autoPicked && { autoPicked: true as const }),
       draftSavedAt: picked && ready ? await stage.draftSavedAt() : undefined,
       confirmed: versions.flatMap((version) => version.candidateId ? [{
         version: version.version, candidateId: version.candidateId

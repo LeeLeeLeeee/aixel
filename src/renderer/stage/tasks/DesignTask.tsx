@@ -77,10 +77,12 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const { redraw, record, redrawing, pixelizing, edit, useRedraw, usedRunId, asIsWhy } = improve
   const locked = !!busy || refreshing || redrawing || pixelizing || edit !== null
 
-  const choose = async (candidateId: string): Promise<void> => {
+  const choose = async (candidateId: string, automatic?: boolean): Promise<void> => {
     setBusy(true)
     try {
-      const r = candidateId === picked ? await window.aixelStages.unpickCandidate(target, candidateId) : await window.aixelStages.pickCandidate(target, candidateId)
+      const r = candidateId === picked && !stage.design?.autoPicked && !automatic
+        ? await window.aixelStages.unpickCandidate(target, candidateId)
+        : await window.aixelStages.pickCandidate(target, candidateId, automatic)
       if (!r.ok) setMessage(r.error)
       reload()
     } catch (e) {
@@ -125,6 +127,9 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
 
   // ── 시안 받기와 다시 요청 ──
   const [form, setForm] = useState<RedoForm>(EMPTY_FORM)
+  useEffect(() => {
+    setForm(current => ({ ...current, kind: stage.design?.autoPicked ? 'restart' : 'reason' }))
+  }, [stage.design?.autoPicked])
   const lastChoice = [...runs].filter((r) => r.worker.type === 'cli' && r.task.kind !== 'check' && !r.companionOf)
     .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id) || b.number - a.number)
     .map((r) => r.worker.type === 'cli' ? r.worker.choice : null)[0] ?? null
@@ -188,7 +193,7 @@ export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
 }): React.JSX.Element {
   const d = useDesignTask(p)
   return <DesignWorkspace {...p.workspace} root={p.root} assetId={p.assetId} stage={p.stage} runs={p.runs}
-    flow={d.improve} busy={d.locked} onPick={(id) => void d.choose(id)} handoff={p.onPixel}
+    flow={d.improve} busy={d.locked} onPick={d.choose} handoff={p.onPixel}
     request={{ first: d.firstRun, count: d.form.count, setCount: (count) => d.setForm({ ...d.form, count }),
       text: d.firstRun ? d.form.designRequest ?? p.stage.designRequest ?? '' : d.form.reason,
       setText: (text) => d.setForm({ ...d.form, [d.firstRun ? 'designRequest' : 'reason']: text }),

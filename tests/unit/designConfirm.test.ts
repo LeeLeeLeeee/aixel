@@ -13,7 +13,7 @@ import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
 import { StageStore, documentHash } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { actPixelTask, confirmPixelTask } from '../../src/core/stages/taskCleanup'
-import { confirmStage, unpickCandidate } from '../../src/core/stages/state'
+import { confirmStage, openStageReadOnly, unpickCandidate } from '../../src/core/stages/state'
 import { PIXEL_CHARACTER_BASE } from '../../src/shared/stages'
 import { tempDir, tempLibrary } from './helpers'
 import { requirePrereqs } from '../testPrereqs'
@@ -42,6 +42,34 @@ const pixelHash = async (asset: Awaited<ReturnType<typeof fixture>>['asset']) =>
 }
 
 describe('고른 시안 확정과 인계', () => {
+  it('늦게 온 후보는 자동 선택을 풀고, 두 장이 된 뒤 도착한 자동 선택 요청은 무시한다', async () => {
+    const { asset, design, candidate } = await fixture()
+    const first = await pickCandidate(design, candidate.id, true)
+    expect(first.design?.pickedId).toBe(candidate.id)
+    await appendDesignCandidates(design, [{ bytes: await asset.blobs.get({ hash: candidate.blob, ext: 'png' }) }])
+    expect((await openStageReadOnly(design)).design?.pickedId).toBeNull()
+    expect((await pickCandidate(design, candidate.id, true)).design?.pickedId).toBeNull()
+  })
+
+  it('자동으로 고른 그림을 사람이 직접 누르면 후보가 늘어도 선택이 남는다', async () => {
+    const { asset, design, candidate } = await fixture()
+    await pickCandidate(design, candidate.id, true)
+    await pickCandidate(design, candidate.id)
+    await pickCandidate(design, candidate.id, true)
+    await appendDesignCandidates(design, [{ bytes: await asset.blobs.get({ hash: candidate.blob, ext: 'png' }) }])
+    expect((await openStageReadOnly(design)).design?.pickedId).toBe(candidate.id)
+  })
+
+  it('자동 선택 뒤 확정한 판은 새 후보가 와도 유지한다', async () => {
+    const { asset, design, candidate } = await fixture()
+    const first = await pickCandidate(design, candidate.id, true)
+    await confirmStage(design, first.draft!.documentHash)
+    await appendDesignCandidates(design, [{ bytes: await asset.blobs.get({ hash: candidate.blob, ext: 'png' }) }])
+    const stage = await openStageReadOnly(design)
+    expect(stage.design?.pickedId).toBe(candidate.id)
+    expect(stage.versions).toHaveLength(1)
+  })
+
   it('아이템 크기는 게임 프로필을 다시 쓰거나 지워도 에셋에 저장된 게임 칸을 쓴다', async () => {
     const lib = await tempLibrary()
     const profileFile = join(libraryPaths.profiles(lib.root), 'side.json')

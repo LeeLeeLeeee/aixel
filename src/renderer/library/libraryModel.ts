@@ -78,7 +78,7 @@ export const losesText = (drafts: PickDrafts, planned: NewAssetRequest): boolean
 
 /** Once a piece's asset is made, its text goes from every way it was filled in. */
 export const withoutPlan = (drafts: PickDrafts, plan: PlannedAs): PickDrafts => Object.fromEntries(Object.entries(drafts)
-  .filter(([, { planned }]) => planned?.plan.id !== plan.id || planned.plan.piece !== plan.piece))
+  .filter(([, { planned }]) => planned?.plan?.id !== plan.id || planned.plan.piece !== plan.piece))
 
 /** The new-asset form kept while the path editor is open (「선으로 모양 그리기」), read back once by the form on 「돌아가기」. */
 export const BACK_FORM_KEY = 'aixel.newAsset.backForm'

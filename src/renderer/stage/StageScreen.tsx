@@ -1278,8 +1278,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
-  const pickCandidate = async (id: string): Promise<void> => {
-    p.applyStage(await window.aixelStages.pickCandidate(target, id), stage.def.id)
+  const pickCandidate = async (id: string, automatic?: boolean): Promise<void> => {
+    p.applyStage(await window.aixelStages.pickCandidate(target, id, automatic), stage.def.id)
   }
 
   // ── 글 ──
@@ -2230,7 +2230,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     <div ref={stagePage} className="app" data-method={graph.method}>
       <DesignWorkspace root={root} assetId={assetId} assetName={p.assetName} stage={stage} runs={runs}
         flow={kindDesign.improve} busy={p.busy} onLibrary={p.onLibrary} onClassic={() => p.onClassic?.(stage.def.id)}
-        onPick={(id) => void pickCandidate(id)} handoff={() => p.onStage('02-pixel')}
+        onPick={pickCandidate} handoff={() => p.onStage('02-pixel')}
         request={{ first: firstRun, count: form.count, setCount: (count) => setForm({ ...form, count }),
           text: firstRun ? form.designRequest ?? stage.designRequest ?? '' : form.reason,
           setText: (text) => setForm({ ...form, [firstRun ? 'designRequest' : 'reason']: text }),
@@ -2365,7 +2365,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       })}>타일셋 만들기 그만두기</button> : null}</>} busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
       message={withGenerationNotice(tileSendError ?? stageMessage, generationNotice ?? (going ? run?.progress.referenceNotice : undefined)) ?? coverWords ?? (legacyTilesetRun ? LEGACY_TILESET_REMAKE : null) ?? (going || waiting ? null : stage.gridRedraw?.text ?? null)} onLibrary={p.onLibrary} onStage={p.onStage}
       onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}
-      onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
+      onPick={pickCandidate} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,
         ...(kind === 'wall' && run?.worker.type === 'app' && result.tileChecks?.some(({ id, ok }) => id === 'alpha' && !ok) && {
           onFillHoles: (cut: string) => void repairTile({ kind: 'fill-holes', cut })
