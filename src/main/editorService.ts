@@ -51,7 +51,7 @@ import { MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
 import { guideChoices, type GuideContext, type PartGuideEdit } from '../shared/partGuides'
 import { partsStageDirection, RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { jointLabel, partLabel } from '../core/methods/pixel/rigNames'
-import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, setFrameDurations, tagsOf, translateFrame } from '../core/methods/pixel/frameChanges'
+import { addFrame, addTag, appendReturnCuts, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, setFrameDurations, tagsOf, translateFrame } from '../core/methods/pixel/frameChanges'
 import { resize } from '../core/methods/paint/runPixels'
 import { celOverdraw } from '../core/methods/pixel/celOverdraw'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
@@ -971,7 +971,7 @@ export class EditorSession {
       throw new Error('고칠 수 없는 레이어입니다.')
     }
     const cut = (id: string): string => `컷 ${cutIndex(doc, id) + 1}`
-    const structure = ['addFrame', 'duplicateFrame', 'deleteFrame', 'moveFrame'].includes(action.type)
+    const structure = ['addFrame', 'duplicateFrame', 'appendReturnCuts', 'deleteFrame', 'moveFrame'].includes(action.type)
     if (structure && this.partRig() && findRigLayer(doc) && rigStageKind(this.stage.stageId) === 'motion') throw new Error(RIG_STRUCTURE_WHY)
     if (structure && this.stage.stageId === ITEM_POSES_STAGE) throw new Error(POSE_CUTS_WHY)
     if (structure && this.stage.stageId === PROP_STATES_STAGE) throw new Error(STATE_CUTS_WHY)
@@ -1015,6 +1015,8 @@ export class EditorSession {
         const made = duplicateFrame(doc, action.frameId)
         return { changes: keepCutMarks(made.changes), reason: `${cut(action.frameId)} 복제`, select: made.frameId }
       }
+      case 'appendReturnCuts':
+        return { changes: appendReturnCuts(doc, action.name), reason: `「${action.name}」 돌아오는 컷 붙이기` }
       case 'deleteFrame': {
         const at = cutIndex(doc, action.frameId)
         const next = doc.frames[at + 1] ?? doc.frames[at - 1]

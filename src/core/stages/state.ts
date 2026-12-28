@@ -50,7 +50,7 @@ import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readCoverPlan, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { wallFloorJudged } from './wallRoom'
-import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameChanges, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
+import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameChanges, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview, touchChanges } from './pictures'
 import { kindPixelizationTake, redrawRunning } from './designRedraw'
 import { drawnOutlineRule, itemDefaults, type KindPixelizationPin } from './kindPixelization'
 import { regionReference } from './regionReference'
@@ -974,6 +974,7 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
 
 /** M26 C 리뷰 2: draft start previews, by stage folder and draft creation (a new attempt gets a new time). */
 const startPreviews = new Map<string, string>()
+const cutComparisons = new Map<string, Awaited<ReturnType<typeof touchChanges>>>()
 
 /** The draft as it started, before every edit in its history. */
 export async function draftStart(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>): Promise<PixelDocument | null> {
@@ -1111,11 +1112,25 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??
     (latest ? versionRef(ctx.asset, latest) : null)
   const sheet = FRAME_SHEET_STAGES.includes(ctx.id)
+  const compareCuts = async (base: PixelDocument, baseHash: string) => {
+    if (ctx.id !== TOUCH || !subject || (base.frames.length === 1 && subject.frames.length === 1)) return
+    const key = `${baseHash}/${hash ?? latest?.documentHash}`
+    const known = cutComparisons.get(key)
+    if (known) return known
+    const comparison = await touchChanges(ctx.asset, base, subject)
+    if (cutComparisons.size >= 128) cutComparisons.delete(cutComparisons.keys().next().value!)
+    cutComparisons.set(key, comparison)
+    return comparison
+  }
   const draftChanges = async () => {
     if (!ready || ctx.id === DESIGN) return { changedCells: 0 }
     const base = activeTaskBase ?? poseSource?.touch.document ?? (startedFrom && startedFrom.stageId !== DESIGN ? await pinnedDocument(startedFrom) : null)
     if (lostInput && !base) return { changedCells: 0 }
-    if (sheet) {
+    if (ctx.id === TOUCH && base && (base.frames.length > 1 || ready.document.frames.length > 1)) {
+      const comparison = await compareCuts(base, documentHash(base))
+      if (comparison) return comparison
+    }
+    if (sheet || (ctx.id === TOUCH && !base && ready.document.frames.length > 1)) {
       const { changedCells, cuts } = await frameChanges(ctx.asset, base, ready.document)
       return { changedCells, changedFrames: cuts.length }
     }
@@ -1200,6 +1215,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
         ...(version.checksOff ? { checksOff: offRowsOf(version.checksOff) } : {}),
         exported: exportVersion !== null, exportVersion,
         preview: await picture(version.document), ...jointRig(version.document),
+        cutChanges: (await compareCuts(version.document, version.documentHash))?.cutChanges,
         ...(version.document.finish?.kind === 'prop' ? { propFinish: version.document.finish } : {}),
         directionPictures: ctx.id === DIRECTIONS_STAGE
           ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? await pinnedDocument(version.inputs[0]) : null, version.inputs[0]?.version) : null

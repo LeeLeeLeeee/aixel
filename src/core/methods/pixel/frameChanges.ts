@@ -207,6 +207,26 @@ export function duplicateFrame(doc: PixelDocument, frameId: string, at?: number)
   return { changes: listChanges(doc, { frames, tags, layers }), frameId: copyId }
 }
 
+/** Append only the interior in reverse, keeping both turning points single on a loop. */
+export function appendReturnCuts(doc: PixelDocument, name: string): EditChange[] {
+  const index = tagIndex(doc, name)
+  const tag = doc.tags[index]
+  const start = cutIndex(doc, tag.from)
+  const end = cutIndex(doc, tag.to)
+  if (end - start < 2) throw new Error('돌아오는 컷을 붙이려면 구간에 3컷 이상 필요합니다.')
+  let layers = doc.layers
+  const copies = doc.frames.slice(start + 1, end).reverse().map(({ id, durationMs }) => {
+    const copy = newCutId()
+    const content = cutContent(doc, id)
+    layers = withCut(layers, copy, content.cels, content.rig)
+    return { id: copy, durationMs }
+  })
+  const frames = [...doc.frames.slice(0, end + 1), ...copies, ...doc.frames.slice(end + 1)]
+  const tags = [...doc.tags]
+  tags[index] = { ...tag, to: copies[copies.length - 1].id }
+  return listChanges(doc, { frames, layers, tags })
+}
+
 /** Deletes a cut with its cels and rig placements. Tags shrink; a tag with no cut left goes. The last cut stays. */
 export function deleteFrame(doc: PixelDocument, frameId: string): ValueChange[] {
   const at = cutIndex(doc, frameId)

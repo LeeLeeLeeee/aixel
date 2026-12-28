@@ -141,6 +141,7 @@ export interface InputVersionRef {
 
 /** One confirmed version of a stage (`versions/v<N>.json`), as the screens list it. Versions are never removed. */
 export interface StageVersionRow {
+  cutChanges?: string
   /** W66 리뷰 10: 05 관절 only: the joints the screen draws over `preview`. */
   rig?: RunRigSnapshot | null
   outputChange?: UpstreamChange['outputChange']
@@ -560,6 +561,7 @@ export interface StageView {
     /** Cells changed since it started (고친 칸 5개 · 확정 전). */
     changedCells: number
     changedFrames?: number
+    cutChanges?: string
     preview: string | null
     /**
      * M26 C 리뷰 2: 02 started from 01 and edited since: the preview of the draft as it started (the 02 script's

@@ -583,7 +583,7 @@ export function Editor({
   const act = useCallback((action: EditorAction, settled?: () => void) => {
     if (editingLocked.current && action.type !== 'selectFrame') return
     if (((action.type === 'selectFrame' || action.type === 'moveFrame') && action.frameId !== currentFrameId.current) ||
-        action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') {
+        action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'appendReturnCuts' || action.type === 'deleteFrame') {
       closeEffects()
       setFrameMove(null)
     }
@@ -3023,6 +3023,10 @@ export function Editor({
       </div> : null}
       {wsTagEdit ? <TagEditor view={view} editing={wsTagEdit.name} initial={wsTagEdit.draft}
         onClose={() => setWsTagEdit(null)}
+        onAppend={() => {
+          if (wsTagEdit.name !== null) act({ type: 'appendReturnCuts', name: wsTagEdit.name })
+          setWsTagEdit(null)
+        }}
         onSave={(draft) => {
           const next = { name: draft.name, from: draft.from, to: draft.to, repeat: draft.loop ? 0 : 1 }
           act(wsTagEdit.name === null ? { type: 'addTag', ...next } : { type: 'editTag', name: wsTagEdit.name, next })

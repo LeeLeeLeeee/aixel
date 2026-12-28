@@ -276,6 +276,7 @@ export type EditorAction =
   | { type: 'selectFrame'; frameId: string }
   | { type: 'addFrame'; after: string }
   | { type: 'duplicateFrame'; frameId: string }
+  | { type: 'appendReturnCuts'; name: string }
   | { type: 'deleteFrame'; frameId: string }
   | { type: 'moveFrame'; frameId: string; toIndex: number }
   | { type: 'translateFrame'; frameId: string; dx: number; dy: number; expectedHash: string }

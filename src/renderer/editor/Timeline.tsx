@@ -29,12 +29,16 @@ export interface TagDraft {
   loop: boolean
 }
 
-export function TagEditor(props: { view: EditorView; editing: string | null; initial: TagDraft; onClose: () => void; onSave: (draft: TagDraft) => void; onDelete: () => void }): React.JSX.Element {
+export function TagEditor(props: { view: EditorView; editing: string | null; initial: TagDraft; onClose: () => void; onSave: (draft: TagDraft) => void; onAppend: () => void; onDelete: () => void }): React.JSX.Element {
   const { view } = props
   const [draft, setDraft] = useState(props.initial)
   const fromAt = view.frames.findIndex((f) => f.id === draft.from)
   const toAt = view.frames.findIndex((f) => f.id === draft.to)
   const why = !draft.name.trim() ? '구간 이름 먼저' : fromAt > toAt ? '첫 컷이 끝 컷보다 뒤' : null
+  const edited = draft.name !== props.initial.name || draft.from !== props.initial.from ||
+    draft.to !== props.initial.to || draft.loop !== props.initial.loop
+  const appendWhy = view.cutsWhy || why || (toAt - fromAt < 2 ? '양 끝을 제외하려면 3컷 이상 필요합니다.'
+    : edited ? '구간 변경을 먼저 저장하세요.' : null)
   const options = view.frames.map((f, i) => (
     <option key={f.id} value={f.id}>
       컷 {i + 1}
@@ -78,6 +82,11 @@ export function TagEditor(props: { view: EditorView; editing: string | null; ini
       <button type="button" className="btn btn-sm" onClick={props.onClose}>
         닫기
       </button>
+      {props.editing && <>
+        <button type="button" className="btn btn-sm" disabled={!!appendWhy} onClick={props.onAppend}
+          title={appendWhy ?? '양 끝을 빼고 거꾸로 복제해 구간 끝에 붙입니다.'}>돌아오는 컷 붙이기</button>
+        {appendWhy && <span className="dim-text">{appendWhy}</span>}
+      </>}
       <span className="dim-text ed-tl-tagwhy">{why ? `${why} · ` : ''}게임이 이 이름으로 재생 · 새 동작은 동작 화면에서</span>
     </div>
   )

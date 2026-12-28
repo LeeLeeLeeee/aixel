@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { finishImage } from '../methods/pixel/finishImage'
 import type { AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
@@ -50,6 +51,19 @@ export function frameSheet(doc: PixelDocument): FrameSheet {
   return { frameIds: doc.frames.map(({ id }) => id), width: doc.width, height: doc.height, columns: Math.ceil(Math.sqrt(doc.frames.length)) }
 }
 
+// The same visible cel inputs produce the same preview. Rig compositions still go through renderFrame.
+function sameDrawing(a: PixelDocument, b: PixelDocument, i: number): boolean {
+  if (a.width !== b.width || a.height !== b.height || a.layers.length !== b.layers.length) return false
+  return a.layers.every((layer, j) => {
+    const other = b.layers[j]
+    if (layer.kind !== other.kind || layer.visible !== other.visible) return false
+    if (!layer.visible || layer.kind === 'reference') return true
+    if (layer.kind === 'rig-part' || other.kind === 'reference' || other.kind === 'rig-part') return false
+    return layer.id === other.id && layer.orderOffset === other.orderOffset &&
+      isDeepStrictEqual(layer.cels[a.frames[i].id], other.cels[b.frames[i].id])
+  })
+}
+
 export async function frameChanges(asset: AssetHandle, base: PixelDocument | null, doc: PixelDocument) {
   const count = Math.max(doc.frames.length, base?.frames.length ?? 0)
   const cut = (source: PixelDocument | null, i: number) => source?.frames[i]
@@ -57,12 +71,49 @@ export async function frameChanges(asset: AssetHandle, base: PixelDocument | nul
   let changed = 0
   const cuts: number[] = []
   for (let i = 0; i < count; i++) {
-    const cells = changedCells(await cut(base, i), await cut(doc, i)).length
+    if (base?.frames[i] && doc.frames[i] && sameDrawing(base, doc, i)) continue
+    const cells = countChangedCells(await cut(base, i), await cut(doc, i))
     if (!cells) continue
     changed += cells
     cuts.push(i + 1)
   }
   return { changedCells: changed, cuts }
+}
+
+/** Compare the played sequence as well as the rendered cells, including equal-length retimings. */
+export async function touchChanges(asset: AssetHandle, base: PixelDocument, doc: PixelDocument) {
+  const { changedCells, cuts } = await frameChanges(asset, base, doc)
+  const before = new Map(base.frames.map((f, i) => [f.id, i]))
+  const after = new Map(doc.frames.map((f, i) => [f.id, i]))
+  const changes: string[] = []
+  const n = doc.frames.length
+  if (base.frames.length !== n) changes.push(`${base.frames.length}→${n}컷`)
+  if (base.width !== doc.width || base.height !== doc.height) changes.push('크기 변경')
+  const positions = doc.frames.flatMap(f => before.get(f.id) ?? [])
+  if (positions.some((at, i) => i > 0 && at < positions[i - 1])) changes.push('순서 변경')
+  const retimed = doc.frames.flatMap((f, i) => {
+    const old = before.get(f.id) ?? (base.frames.length === n ? i : -1)
+    return old >= 0 && base.frames[old].durationMs !== f.durationMs ? [i + 1] : []
+  })
+  if (retimed.length) {
+    const seconds = (d: PixelDocument) => d.frames.reduce((ms, f) => ms + f.durationMs, 0) / 1000
+    const from = seconds(base)
+    const to = seconds(doc)
+    const which = retimed.length === 1 ? `${retimed[0]}번 컷` : `${retimed.length}컷`
+    changes.push(retimed.length === n && n === base.frames.length && from !== to
+      ? `${n}컷 ${from}초→${to}초` : `${which} 시간 변경`)
+  }
+  const tags = new Map(base.tags.map(t => [t.name, t]))
+  if (base.tags.length !== doc.tags.length || doc.tags.some((t, i) => {
+    const old = base.tags[i]
+    return old.name !== t.name || before.get(old.from) !== after.get(t.from) || before.get(old.to) !== after.get(t.to)
+  })) changes.push('구간 변경')
+  if (doc.tags.some(t => {
+    const old = tags.get(t.name)
+    return old && (t.repeat !== old.repeat || t.direction !== old.direction)
+  })) changes.push('반복 변경')
+  if (cuts.length) changes.push(`${cuts.length === 1 ? `${cuts[0]}번 컷` : `${cuts.length}컷`}에서 ${changedCells.toLocaleString()}칸 변경`)
+  return { changedCells, cutChanges: changes.join(' · ') }
 }
 
 /** The size of `sheetPreview(doc)`. */
@@ -107,6 +158,12 @@ export function partColorIds(...docs: PixelDocument[]): string[] {
 
 export function changedCells(a: Rgba, b: Rgba): CellPoint[] {
   const cells: CellPoint[] = []
+  countChangedCells(a, b, cells)
+  return cells
+}
+
+function countChangedCells(a: Rgba, b: Rgba, cells?: CellPoint[]): number {
+  let count = 0
   // W61b: two cells read the same colour when both are clear, or all four bytes match (no colour words).
   const at = (image: Rgba, x: number, y: number): number => x < image.width && y < image.height ? (y * image.width + x) * 4 : -1
   const alpha = (image: Rgba, i: number): number => i < 0 ? 0 : image.data[i + 3]
@@ -115,10 +172,13 @@ export function changedCells(a: Rgba, b: Rgba): CellPoint[] {
       const i = at(a, x, y), j = at(b, x, y)
       const ai = alpha(a, i), bj = alpha(b, j)
       if (ai === 0 && bj === 0) continue
-      if (ai !== bj || a.data[i] !== b.data[j] || a.data[i + 1] !== b.data[j + 1] || a.data[i + 2] !== b.data[j + 2]) cells.push({ x, y })
+      if (ai !== bj || a.data[i] !== b.data[j] || a.data[i + 1] !== b.data[j + 1] || a.data[i + 2] !== b.data[j + 2]) {
+        count++
+        cells?.push({ x, y })
+      }
     }
   }
-  return cells
+  return count
 }
 
 function mirrored(image: Rgba): Rgba {

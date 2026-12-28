@@ -22,6 +22,7 @@ exports[`M22 R7 이전 결과 기록 > 게임 컷이 손질본과 한 칸 다르
 exports[`M22 R7 이전 결과 기록 > 게임 컷이 손질본과 한 칸 다르면 아무것도 쓰지 않고 보류합니다 > library untouched 1`] = `
 {
   "library.json": {
+    "app": "aixel",
     "createdAt": "<time>",
     "libraryId": "<id>",
     "name": "시험",
@@ -507,6 +508,7 @@ exports[`M22 R7 이전 결과 기록 > 등록된 캐릭터 하나를 옮긴 라�
   "exports/<id>/walk.png": "938def2c428fc4ed",
   "exports/<id>/기준그림.png": "9bc15ed3404a051a",
   "library.json": {
+    "app": "aixel",
     "createdAt": "<time>",
     "libraryId": "<id>",
     "name": "시험",

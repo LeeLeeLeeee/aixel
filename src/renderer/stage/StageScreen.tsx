@@ -1350,8 +1350,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const partDraftWords = partEditWords(stage.partEdits?.draft)
   const partCompareWords = compare?.kind === 'version' ? partEditWords(stage.partEdits?.versions[compare.version]) : partDraftWords
   const comparedEdits = [jointEditWords(comparedMoves.size), partCompareWords].filter(Boolean).join(' · ')
-  const draftChanges = jointEditWords(draftMoves) || partDraftWords
-  const noDifference = !comparedEdits && nothingToCompare(traits.character && !traits.paint && !scene, diff?.length, shownRig, comparedRig)
+  const draftChanges = jointEditWords(draftMoves) || partDraftWords || stage.draft?.cutChanges
+  const cutChanges = compare?.kind === 'version' ? compareVersionRow?.cutChanges : stage.draft?.cutChanges
+  const noDifference = cutChanges !== undefined ? !cutChanges : !comparedEdits && nothingToCompare(traits.character && !traits.paint && !scene, diff?.length, shownRig, comparedRig)
   const jointsOver = (rig: RunRigSnapshot | null, moved = NO_MOVES, side: 'before' | 'after' = 'after') => rig
     ? (scale: number) => <JointOverlay rig={rig} moved={moved} side={side} scale={scale} /> : undefined
   const highlightedPart = stage.partGuide?.find(({ id }) => id === hoveredPart)
@@ -1386,7 +1387,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // 마무리 미리보기만 바꾸면 같은 두 판의 다른 칸을 다시 표시한다.
   useEffect(() => setShowDiff(false), [comparePreview, shownPreview, pairWanted, compareLabel, stage.def.id])
   const canMarkDiff = ordinaryPair && !sameDraft && !inReview && !upstreamShown && !splitOnly &&
-    !stage.partGuide && !!diff && !(pixel02 && compare?.kind === 'input' && startedFrom?.stageId === '01-design')
+    !stage.partGuide && !!diff && (cutChanges === undefined || diff.length > 0) && !(pixel02 && compare?.kind === 'input' && startedFrom?.stageId === '01-design')
   const diffMark: Mark | null = canMarkDiff && diff.length && pairWanted && showDiff ? {
     key: 'changed-cells', cell: { x: 0, y: 0 }, label: null, strong: true, spans: diffSpans, outline: true
   } : null
@@ -1677,6 +1678,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (waiting && result) return paintDesign && reviewEdit ? '배경 겹 비교' : scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 픽셀 ${run.task.redo.cells.length}개 요청`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
+    if (compare && cutChanges) return `${compareLabel.replace(/^이전 판 · /, '')} 대비 · ${cutChanges}`
     const count = cellCount
     if (comparedEdits && !count) return comparedEdits
     if (partDraftWords && !count && noDifference) return `작업본 부위 편집 · ${partDraftWords}`
