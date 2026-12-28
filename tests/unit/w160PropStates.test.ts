@@ -16,6 +16,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { assetOutput } from '../../src/core/stages/assetInputs'
 import { createKindAsset, exportStageOf, pictureStageOf, stageGraph } from '../../src/core/stages/kinds'
 import { pixelDocument, pngUrl } from '../../src/core/stages/pictures'
+import { propPng } from '../../src/core/stages/propStateColors'
 import { setPropState } from '../../src/core/stages/propStates'
 import { prepareStageRun } from '../../src/core/stages/runs'
 import { chooseUpstream, confirmStage, openStage, versionRef } from '../../src/core/stages/state'
@@ -54,8 +55,8 @@ async function finishProp(image: Rgba, anchor = { x: 16, y: 32 }) {
   return stage.commitVersion('human')
 }
 
-async function prop(more: object = {}): Promise<{ root: string; assetId: string }> {
-  asset = (await createKindAsset({ root: lib.root, name: '상자', request: '나무 상자', gameId: null, settings: { kind: 'prop', prop: {
+async function prop(more: object = {}, gameId: string | null = null): Promise<{ root: string; assetId: string }> {
+  asset = (await createKindAsset({ root: lib.root, name: '상자', request: '나무 상자', gameId, settings: { kind: 'prop', prop: {
     footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', light: null, exitFrame: false, ...more } } })).asset
   return { root: lib.root, assetId: asset.meta.assetId }
 }
@@ -119,6 +120,106 @@ describe('상태 그림', () => {
     const latest = (await new StageStore<PixelDocument>(asset, '05-prop').latestVersion())!
     expect(await assetOutput(asset, await pictureStageOf(asset), latest.document)).toMatchObject({ shape: 'picture-set' })
     expect(decodePng((await summarizeAssets(lib))[0].previewPng!)).toEqual(chest())
+  })
+
+  it('색을 고르기 전에는 쓰지 않고, 한 번에 되돌리며 새 마무리와 묶음에도 상태 색을 남긴다', async () => {
+    const target = await prop()
+    await finishProp(chest())
+    await setPropState(target, 'open', { png: pngUrl(encodePng(opened(chest()))) }, null)
+    await setPropState(target, 'broken', { png: pngUrl(encodePng(chest(26))) }, await seen(target))
+    await confirmStage(at(target), (await seen(target))!)
+    await sendToGame(lib, target.assetId, 1, options)
+    const dir = gameExportDir(lib.root, target.assetId)
+    const untouched = () => Promise.all(['prop.png', 'states/open.png'].map(file => readFile(join(dir, file))))
+    const before = await untouched()
+    const state = new StageStore<PixelDocument>(asset, '06-states')
+    const draft = await state.readDraft()
+    const saved = () => Promise.all(['kind-request.json', 'stages/05-prop/versions/v1.json', 'stages/06-states/versions/v1.json']
+      .map(file => readFile(join(asset.dir, file))))
+    const initial = await saved()
+    const image = chest(22)
+    setPixel(image, 12, 27, '#093b74')
+    setPixel(image, 13, 27, '#c1612f')
+    const png = pngUrl(encodePng(image))
+    const hash = await seen(target)
+    const preview = (await setPropState(target, 'broken', { png }, hash))?.preview
+    expect(preview?.added).toEqual(['#093b74'])
+    expect(await saved()).toEqual(initial)
+    expect(await state.readDraft()).toEqual(draft)
+    await expect(setPropState(target, 'broken', { png, choice: 'expanded', stamp: 'old' }, hash)).rejects.toThrow('팔레트가 바뀌었습니다')
+    const add = () => setPropState(target, 'broken', { png, choice: 'expanded', stamp: preview!.stamp }, hash)
+    await add()
+    const colors = [WOOD, DARK, '#093b74']
+    expect((await state.readDraft()).document.palette).toEqual(colors)
+    await setPropState(target, 'broken', 'undoPng', await seen(target))
+    expect((await state.readDraft()).document).toEqual(draft.document)
+    await add()
+    await finishProp(chest(), { x: 15, y: 32 })
+    const kept = await chooseUpstream(at(target), '05-prop', 'keep')
+    expect((await state.readDraft()).document.palette).toEqual(colors)
+    await confirmStage(at(target), kept.draft!.documentHash)
+    await sendToGame(lib, target.assetId, 2, options)
+    expect(await saved()).toEqual(initial)
+    expect(await untouched()).toEqual(before)
+    expect(JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8'))).toMatchObject({ palette: { file: null, colors } })
+    const broken = decodePng(await readFile(join(dir, 'states/broken.png')))
+    expect(pixelAt(broken, 12, 27)).toBe('#093b74')
+    expect(pixelAt(broken, 13, 27)).toBe(WOOD)
+  })
+
+  it('가까운 색은 곧바로 넣고 처음 추가한 상태도 한 번에 되돌린다', async () => {
+    const target = await prop()
+    await finishProp(chest())
+    const image = chest(22)
+    setPixel(image, 12, 27, '#c1612f')
+    expect(await setPropState(target, 'broken', { png: pngUrl(encodePng(image)) }, null)).toBeUndefined()
+    expect((await request()).states).toEqual(['broken'])
+    expect(await setPropState(target, 'broken', 'undoPng', await seen(target))).toEqual({ removedLast: true })
+    expect((await request()).states).toBeUndefined()
+    expect(await exportStageOf(asset)).toBe('05-prop')
+  })
+
+  it('게임에서 허용한 색과 256색 한도를 지키며 기본 선택은 마무리 색만 쓴다', async () => {
+    await writeFile(join(lib.root, 'profiles/ice.json'), JSON.stringify({ schemaVersion: 1, gameId: 'ice', version: 1, view: 'side',
+      tileSize: null, palette: [WOOD, DARK], style: null, referenceHeight: null, characters: [], items: [] }))
+    const target = await prop({}, 'ice')
+    await finishProp(chest())
+    const image = chest(22)
+    setPixel(image, 12, 27, '#093b74')
+    const png = pngUrl(encodePng(image))
+    const preview = (await setPropState(target, 'broken', { png }, null))?.preview
+    expect(preview).toMatchObject({ gameCount: 2, expanded: null, added: [] })
+    await expect(setPropState(target, 'broken', { png, choice: 'expanded', stamp: preview!.stamp }, null)).rejects.toThrow('더할 색이 없습니다')
+    await setPropState(target, 'broken', { png, choice: 'original', stamp: preview!.stamp }, null)
+    const state = new StageStore<PixelDocument>(asset, '06-states')
+    expect((await state.readDraft()).document.palette).toEqual([WOOD, DARK])
+    const base = { width: 32, height: 32, palette: [WOOD, DARK] }
+    expect(propPng({ png }, base, base.palette, [WOOD, DARK, '#083c75'])).toMatchObject({ preview: { added: ['#083c75'] } })
+    const palette = Array.from({ length: 256 }, (_, i) => '#0000' + i.toString(16).padStart(2, '0'))
+    expect(propPng({ png }, { ...base, palette }, palette, null)).toMatchObject({ preview: { full: true, expanded: null, added: [] } })
+  })
+
+  it('추가한 게임 색은 다음 상태에서 바로 쓰고, 보낼 때 허용 색이 달라지면 알린다', async () => {
+    const profile = (palette: string[]) => writeFile(join(lib.root, 'profiles/ice.json'), JSON.stringify({
+      schemaVersion: 1, gameId: 'ice', version: 1, view: 'side', tileSize: null, palette,
+      style: null, referenceHeight: null, characters: [], items: [] }))
+    await profile([WOOD, DARK, '#083c75'])
+    const target = await prop({}, 'ice')
+    await finishProp(chest())
+    const image = chest(22)
+    setPixel(image, 12, 27, '#093b74')
+    const png = pngUrl(encodePng(image))
+    const preview = (await setPropState(target, 'broken', { png }, null))?.preview
+    expect(preview?.added).toEqual(['#083c75'])
+    await setPropState(target, 'broken', { png, choice: 'expanded', stamp: preview!.stamp }, null)
+    const previous = await seen(target)
+    expect(await setPropState(target, 'open', { png }, previous)).toBeUndefined()
+    await setPropState(target, 'open', 'undoPng', await seen(target))
+    expect(await seen(target)).toBe(previous)
+    expect((await request()).states).toEqual(['broken'])
+    await confirmStage(at(target), previous!)
+    await profile([WOOD, DARK])
+    await expect(sendToGame(lib, target.assetId, 1, options)).rejects.toThrow('현재 게임 팔레트에 없습니다')
   })
 
   it('마무리를 다시 확정하면 앞이 바뀜을 알리고, 상태를 새 마무리에 맞춰 다시 확정할 때까지 보내지 않는다', async () => {

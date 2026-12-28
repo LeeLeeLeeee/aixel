@@ -17,7 +17,7 @@ import { exportTileFiles } from './tileExport'
 import { isTileKind } from './tileStages'
 import type { TileKindEntry } from './tileRegistry'
 import { readKindRequest, readTileRequest } from '../stages/kinds'
-import { propStatesStale } from '../stages/propStates'
+import { propGamePalette, propStatesStale } from '../stages/propStates'
 import { checkEffect, insidePoint } from './effectChecks'
 import { propExitFields, propFinishBeforeCanvasChange } from './propCanvas'
 import type { KindEntry } from './registry'
@@ -142,9 +142,16 @@ async function exportPropStates(asset: AssetHandle, version: VersionFile<PixelDo
 async function exportProp(asset: AssetHandle, sent: VersionFile<PixelDocument>, gameId?: string | null) {
   const more = sent.stageId === PROP_STATES_STAGE ? await exportPropStates(asset, sent) : null
   const source = more?.finish ?? sent
-  const { document: doc, inputs } = source
+  const { inputs } = source
+  const doc = more ? { ...source.document, palette: [...new Set([...source.document.palette, ...sent.document.palette])] } : source.document
+  if (more && doc.palette.length > 256) throw new Error('마무리와 상태의 색을 합치면 256색을 넘습니다. 색을 줄인 뒤 보내 주세요.')
   const request = await readKindRequest(asset)
   if (request?.settings.kind !== 'prop') throw new Error('소품 제작 설정을 읽을 수 없습니다.')
+  const extra = more && doc.palette.filter(color => !source.document.palette.includes(color))
+  const allowed = extra?.length ? await propGamePalette(asset, request, gameId ?? undefined) : null
+  if (allowed?.length && extra?.some(color => !allowed.some(c => c.toLowerCase() === color.toLowerCase()))) {
+    throw new Error('상태에서 더한 색이 현재 게임 팔레트에 없습니다. 상태 그림과 게임 팔레트를 확인해 주세요.')
+  }
   if (propFinishBeforeCanvasChange(request, inputs)) throw new Error('그림판 크기를 바꾼 뒤 마무리를 아직 확정하지 않았습니다. 마무리를 확정한 뒤 보내 주세요.')
   const finish = doc.finish
   if (finish?.kind !== 'prop') throw new Error('마무리의 소품 기준점과 영역을 확인해 주세요.')
@@ -179,6 +186,7 @@ async function exportProp(asset: AssetHandle, sent: VersionFile<PixelDocument>, 
   files.push({ path: names.animation, bytes: encodePng(await propAnimationSheet(asset, animation.version, doc)) })
   value.animation = { sheet: names.animation, frameCount: cuts.frames.length, durations: cuts.frames.map(({ durationMs }) => durationMs), loop: false }
   const palette = [...new Set([...doc.palette, ...cuts.palette])]
+  if (more && palette.length > 256) throw new Error('마무리, 상태와 성공 연출의 색을 합치면 256색을 넘습니다. 색을 줄인 뒤 보내 주세요.')
   return { ...bundle({ ...doc, palette }, 'prop', [...files, json(names.json, value), ...more?.files ?? []], {}, true),
     itemAnimation: { stageId, version, documentHash } }
 }

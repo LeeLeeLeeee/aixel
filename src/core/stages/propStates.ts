@@ -1,30 +1,29 @@
 /**
- * W160: 06 상태 of a one-picture prop. One document holds a cut per state (`finish.states`), on the canvas and palette of
+ * W160: 06 상태 of a one-picture prop. One document holds a cut per state (`finish.states`), starting on the canvas and palette of
  * the confirmed 05 it was made from (`origin.inputs`). `kind-request.json` `states` names the states the prop has; without
  * it there is no 06 and the bundle is the one 05 sends.
  */
 import { join } from 'node:path'
-import { PROP_FINISH_STAGE, PROP_STATES, PROP_STATES_STAGE, PROP_STATE_LABELS, type PropState, type PropStatesView } from '../../shared/kinds'
+import { PROP_FINISH_STAGE, PROP_STATES, PROP_STATES_STAGE, PROP_STATE_LABELS, type PropColorChoice, type PropColorPreview, type PropState, type PropStatesView } from '../../shared/kinds'
 import type { StageCheck, UpstreamChoice } from '../../shared/stages'
-import { layerPng } from '../ai/layerPictures'
+import { propPng } from './propStateColors'
 import { openAsset, type AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
 import type { EditChange } from '../edits'
-import { writeJsonAtomic } from '../fsx'
+import { exists, writeJsonAtomic } from '../fsx'
 import { finishEdit } from '../kinds/finishChanges'
 import { resizedDocument } from '../kinds/propCanvas'
 import type { KindRequestFile } from '../kinds/registry'
 import { framePng } from '../kinds/run'
-import { openLibrary } from '../library'
+import { libraryPaths, openLibrary, readProfile } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { addFrame, deleteFrame, newCutId } from '../methods/pixel/frameChanges'
 import { refuseHeld } from '../migrationHold'
-import { decodePng, encodePng, type Rgba } from '../png'
-import { documentHash, StageStore, type InputRef, type VersionFile } from '../stage'
+import { decodePng, type Rgba } from '../png'
+import { documentHash, StageStore, type DraftFile, type InputRef, type VersionFile } from '../stage'
 import { readKindRequest } from './kinds'
 import { pixelDocument, pngUrl } from './pictures'
 import { graphLock, readPinned, versionRef } from './state'
-import { onPalette } from './tileMotion'
 
 type States = Partial<Record<PropState, string>>
 type Shift = { x: number; y: number }
@@ -93,15 +92,26 @@ function pictureChanges(doc: PixelDocument, frameId: string, image: BlobRef): Ed
   })
 }
 
-/**
- * Gives the prop a state picture, or takes one away (`picture` null). `present` copies the present look, to be drawn over
- * by the AI or by hand; `png` is a picture of the canvas's size, put on the prop's palette. An existing draft takes one
- * undoable edit. `seenHash`: the 06 draft the person saw (null: none).
- */
-export async function setPropState(target: { root: string; assetId: string }, state: PropState, picture: 'present' | { png: string } | null, seenHash: string | null): Promise<void> {
+export async function propGamePalette(asset: AssetHandle, request: KindRequestFile, id = asset.meta.profile?.gameId) {
+  if (!id || !await exists(join(libraryPaths.profiles(asset.lib.root), id + '.json'))) return request.profile?.palette ?? null
+  return (await readProfile(asset.lib, id)).palette
+}
+
+const pngReason = (state: PropState) => `${PROP_STATE_LABELS[state]} PNG 넣음`
+
+async function lastPng(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>) {
+  const id = draft.history.done.at(-1)
+  if (!id) return
+  const edit = await stage.readEdit(id)
+  return PROP_STATES.find(state => edit.author === 'human' && edit.reason === pngReason(state))
+}
+
+/** An undecided PNG with different colours only returns a preview. Nothing is written until the choice is made. */
+export async function setPropState(target: { root: string; assetId: string }, state: PropState,
+  picture: 'present' | 'undoPng' | PropColorChoice | null, seenHash: string | null): Promise<void | { preview?: PropColorPreview; removedLast?: boolean }> {
   if (!PROP_STATES.includes(state)) throw new Error('모르는 상태입니다.')
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
-  await graphLock(asset, async () => {
+  return graphLock(asset, async () => {
     await refuseHeld(asset.dir, 'edit')
     const request = await readKindRequest(asset)
     if (!request || !takesStates(request)) throw new Error('한 장 그림 소품에서만 상태 그림을 만들 수 있습니다. 문틀과 레이어 소품에는 만들지 않습니다.')
@@ -111,7 +121,15 @@ export async function setPropState(target: { root: string; assetId: string }, st
     if (had.length && (draft ? documentHash(draft.document) : null) !== seenHash) throw new Error('화면을 연 뒤 상태 그림이 바뀌었습니다. 다시 열어 주세요.')
     if (had.length && draft?.origin?.pending) throw new Error('실행 결과를 받거나 버린 뒤 상태를 바꿔 주세요.')
     const wanted = PROP_STATES.filter((name) => name === state ? picture !== null : had.includes(name))
-    const save = () => writeJsonAtomic(join(asset.dir, 'kind-request.json'), { ...rest, ...(wanted.length && { states: wanted }) })
+    const save = (states = wanted) => writeJsonAtomic(join(asset.dir, 'kind-request.json'), { ...rest, ...(states.length && { states }) })
+    if (picture === 'undoPng') {
+      if (!draft || !had.includes(state) || await lastPng(stage, draft) !== state) throw new Error('되돌릴 PNG가 바뀌었습니다. 다시 열어 주세요.')
+      const undone = await stage.undoEdit({ id: draft.history.done.at(-1)!, author: 'human', baseHash: documentHash(draft.document) })
+      if (!undone) throw new Error('되돌릴 PNG가 없습니다.')
+      const left = PROP_STATES.filter(name => statesOf(undone.document)[name])
+      await save(left)
+      return { removedLast: !left.length }
+    }
     const finish = await new StageStore<PixelDocument>(asset, PROP_FINISH_STAGE).latestVersion()
     if (!finish) throw new Error('마무리를 먼저 확정해 주세요.')
     const doc = had.length ? draft?.document ?? null : null
@@ -129,26 +147,42 @@ export async function setPropState(target: { root: string; assetId: string }, st
     // A stage that goes on is drawn from the 05 it was made from; a newer 05 is asked about first (앞이 바뀜).
     const pin = doc && draft?.origin?.inputs[0]
     const base = pin ? await readPinned(asset, pin) : finish
-    const bytes = picture === 'present' ? await framePng(asset, base.document)
-      : encodePng(onPalette(layerPng(picture.png, base.document.width, base.document.height).image, base.document.palette))
-    if (!paintedBox(decodePng(bytes))) throw new Error('빈 그림은 넣을 수 없습니다.')
-    const image = await asset.blobs.put(bytes, 'png')
+    const palette = doc?.palette ?? base.document.palette
+    const result = picture === 'present' ? { bytes: await framePng(asset, base.document), palette }
+      : propPng(picture, base.document, palette, await propGamePalette(asset, request))
+    if ('preview' in result) return result
+    if (!paintedBox(decodePng(result.bytes))) throw new Error('빈 그림은 넣을 수 없습니다.')
+    const image = await asset.blobs.put(result.bytes, 'png')
+    const reason = picture === 'present' ? `${PROP_STATE_LABELS[state]} 상태 더함` : pngReason(state)
+    const changes: EditChange[] = result.palette.length > palette.length ?
+      [{ type: 'value', path: ['palette'], before: palette, after: result.palette }] : []
     if (!doc) {
-      // Nothing to go on with: a first state, or one after every state was taken away.
       const ref = versionRef(asset, finish)
-      await stage.replaceDraft(freshStates(finish.document, wanted.map((name) => [name, newCutId()]), image), 'human', { inputs: [ref], startedFrom: ref }, draft)
+      const first = freshStates(finish.document, wanted.map(name => [name, newCutId()]), image)
+      const origin = { inputs: [ref], startedFrom: ref }
+      if (picture === 'present') {
+        await stage.replaceDraft(first, 'human', origin, draft)
+        return save()
+      }
+      // An empty slot still needs one frame. Undo restores the present picture and removes the first state.
+      const cut = statesOf(first)[state]!
+      const empty = freshStates(finish.document, [[state, cut]], await asset.blobs.put(await framePng(asset, finish.document), 'png'))
+      empty.finish = { kind: 'states', states: {} }
+      const prior = (await stage.replaceDraft(empty, 'human', origin, draft)).document
+      await stage.saveEdit({ author: 'human', reason, baseHash: documentHash(prior),
+        changes: [...changes, ...pictureChanges(prior, cut, image), finishEdit(prior, first.finish!)] })
       return save()
     }
     const cut = cuts[state]
     if (cut) {
-      await stage.saveEdit({ author: 'human', reason: picture === 'present' ? `${PROP_STATE_LABELS[state]}에 지금 모습 다시 넣음` : `${PROP_STATE_LABELS[state]} 그림 넣음`,
-        baseHash: documentHash(doc), changes: pictureChanges(doc, cut, image) })
+      await stage.saveEdit({ author: 'human', reason: picture === 'present' ? `${PROP_STATE_LABELS[state]}에 지금 모습 다시 넣음` : reason,
+        baseHash: documentHash(doc), changes: [...changes, ...pictureChanges(doc, cut, image)] })
       return save()
     }
     const at = wanted.filter((name) => name !== state && cuts[name]).filter((name) => PROP_STATES.indexOf(name) < PROP_STATES.indexOf(state)).length
     const added = addFrame(doc, { at, durationMs: 100, cels: { [layerOf(doc)]: { image, x: 0, y: 0 } } })
-    await stage.saveEdit({ author: 'human', reason: `${PROP_STATE_LABELS[state]} 상태 더함`, baseHash: documentHash(doc),
-      changes: [...added.changes, finishEdit(doc, { kind: 'states', states: { ...cuts, [state]: added.frameId } })] })
+    await stage.saveEdit({ author: 'human', reason, baseHash: documentHash(doc),
+      changes: [...changes, ...added.changes, finishEdit(doc, { kind: 'states', states: { ...cuts, [state]: added.frameId } })] })
     await save()
   })
 }
@@ -160,7 +194,10 @@ export async function setPropState(target: { root: string; assetId: string }, st
  */
 export async function statesOnNewProp(asset: AssetHandle, old: PixelDocument, used: InputRef, latest: InputRef, choice: UpstreamChoice): Promise<PixelDocument> {
   const [before, after] = [(await readPinned(asset, used)).document, (await readPinned(asset, latest)).document]
-  const { palette, width, height } = after
+  const { width, height } = after
+  // The same colour may have been added in 06 and later appeared in 05 too. Keep it across successive changes.
+  const palette = [...new Set([...after.palette, ...old.palette])]
+  if (palette.length > 256) throw new Error('마무리와 상태의 색을 합치면 256색을 넘습니다. 색을 줄인 뒤 다시 반영해 주세요.')
   if (choice === 'keep') {
     if (old.width !== width || old.height !== height) throw new Error('그림판 크기가 바뀌어 상태 그림을 그대로 쓸 수 없습니다. 「새 판에서 다시」를 눌러 주세요.')
     return { ...old, palette }
@@ -169,7 +206,7 @@ export async function statesOnNewProp(asset: AssetHandle, old: PixelDocument, us
   const shift = movedBy(decodePng(await framePng(asset, before)), decodePng(bytes))
   if (shift) return { ...await resizedDocument(old, asset.blobs, { width, height }, shift), palette }
   const cuts = statesOf(old)
-  return freshStates(after, PROP_STATES.flatMap((state) => cuts[state] ? [[state, cuts[state]] as [PropState, string]] : []), await asset.blobs.put(bytes, 'png'))
+  return freshStates({ ...after, palette }, PROP_STATES.flatMap((state) => cuts[state] ? [[state, cuts[state]] as [PropState, string]] : []), await asset.blobs.put(bytes, 'png'))
 }
 
 const row = (id: string, label: string, level: StageCheck['level'], ok: boolean, text: string, amount: string, frameId: string | null): StageCheck =>
@@ -224,6 +261,9 @@ export async function propStatesView(asset: AssetHandle, request: KindRequestFil
   const pin = (draft?.origin?.inputs ?? version?.inputs)?.[0]
   const base = pin ? (await readPinned(asset, pin)).document : finish?.document
   return {
+    ...(draft && { undoPng: await lastPng(stage, draft) }),
+    // A broken profile must not prevent opening old pictures. Drops still require a readable profile.
+    gameColors: (await propGamePalette(asset, request).catch(() => request.profile?.palette))?.length ?? 0,
     present: base ? pngUrl(await framePng(asset, base)) : null,
     cells: await Promise.all(PROP_STATES.map(async (state) => {
       const frameId = request.states?.includes(state) ? cuts[state] ?? null : null

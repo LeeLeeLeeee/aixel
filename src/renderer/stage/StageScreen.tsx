@@ -12,7 +12,7 @@ import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWork
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { KindWorkspace, useItemAnchor } from '../workspace/assets/KindWorkspace'
 import { PosesWorkspace } from '../workspace/assets/PosesWorkspace'
-import { PropStatesStrip, PropStatesWorkspace } from '../workspace/assets/PropStatesWorkspace'
+import { PropColorDialog, PropStatesStrip, PropStatesWorkspace } from '../workspace/assets/PropStatesWorkspace'
 import { PropTouchWorkspace } from '../workspace/assets/PropTouchWorkspace'
 import { StageWorkspace, stageWorkspaceTasks, type StageWorkspaceProps } from '../workspace/assets/StageWorkspace'
 import { LayersStage } from './LayersStage'
@@ -90,7 +90,7 @@ import { coverPlanOf, makeCover } from '../library/coverFirst'
 import { TileCard } from './TileCard'
 import { defaultPaintRun, PaintScriptCard } from './PaintScriptCard'
 import { AssetInputsCard } from './AssetInputsCard'
-import { canTargetWithoutProfile, copiedPerGame, EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, itemAnimationStage, ITEM_FINISH_STAGE, KIND_CARDS, KIND_JUDGED_STAGES, PROP_ANIMATION_STAGE, PROP_FINISH_STAGE, PROP_STATES_STAGE, type PropState } from '../../shared/kinds'
+import { canTargetWithoutProfile, copiedPerGame, EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, itemAnimationStage, ITEM_FINISH_STAGE, KIND_CARDS, KIND_JUDGED_STAGES, PROP_ANIMATION_STAGE, PROP_FINISH_STAGE, PROP_STATES_STAGE, PROP_STATE_LABELS, type PropColorChoice, type PropColorPreview, type PropState } from '../../shared/kinds'
 import { propFinishChanges } from '../../shared/propFinish'
 import { PropFromItemDialog } from './kinds/PropFromItemDialog'
 import { StateChip } from './StateChip'
@@ -515,6 +515,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     ? stage.coverPlan?.designCount ?? EMPTY_FORM.count : EMPTY_FORM.count
   const [typedForm, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : { ...EMPTY_FORM, kind: baseKind, count: initialCount })
   // W160: 06 상태 always works on one state: the one picked here, else the one shown last, else the first.
+  const [colorPick, setColorPick] = useState<{ state: PropState; png: string; preview: PropColorPreview; seen: string | null } | null>(null)
   const propStates = stage.kindPanel?.propStates
   const stateCells = stage.def.id === PROP_STATES_STAGE ? propStates?.cells.filter(({ frameId }) => frameId) ?? [] : []
   const stateCell = stateCells.find(({ frameId }) => typedForm.cuts.includes(frameId!)) ??
@@ -2633,16 +2634,20 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       if (stage.def.id !== PROP_STATES_STAGE) p.onStage(PROP_STATES_STAGE)
       else setForm((current) => ({ ...current, cuts: frameId ? [frameId] : [] }))
     }
-    const changeState = async (state: PropState, picture: 'present' | { png: string } | null): Promise<void> => {
+    const changeState = async (state: PropState, picture: 'present' | 'undoPng' | PropColorChoice | null,
+      seen = stages.find(({ def }) => def.id === PROP_STATES_STAGE)?.draft?.documentHash ?? null): Promise<void> => {
       p.setBusy(true)
       try {
-        const seen = stages.find(({ def }) => def.id === PROP_STATES_STAGE)?.draft?.documentHash ?? null
         const reply = await window.aixelStages.setPropState({ root, assetId }, state, picture, seen)
         if (!reply.ok) return p.setMessage(reply.error)
+        if (reply.preview && picture && typeof picture === 'object') {
+          return setColorPick({ state, png: picture.png, preview: reply.preview, seen })
+        }
         p.setMessage(null)
         const read = p.onGraphChanged()
-        if (picture) showState(state)
-        else if (stateCells.length === 1) p.onStage(PROP_FINISH_STAGE)
+        if (reply.removedLast) p.onStage(PROP_FINISH_STAGE)
+        else if (picture && picture !== 'undoPng') showState(state)
+        else if (!picture && stateCells.length === 1) p.onStage(PROP_FINISH_STAGE)
         // Until then the next change would go out with the draft hash from before this one, and be refused (W211).
         await read
       } finally {
@@ -2678,6 +2683,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         bar={<>{onEditor && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy} onClick={() => openEditor()}>{editLabel}</button>}{gamePicker}</>} />
       : propStates && stateCell && size && !waiting && !upstreamShown
       ? <PropStatesWorkspace key={stage.def.id} {...frame} timeline={strip} view={propStates} cell={stateCell} size={size} why={stateWhy}
+        undo={propStates.undoPng ? { id: 'undo', label: `${PROP_STATE_LABELS[propStates.undoPng]} PNG 넣기 되돌리기`, disabledWhy: stateWhy,
+          run: () => void changeState(propStates.undoPng!, 'undoPng') } : undefined}
         problems={(stage.checks?.checks ?? []).filter(({ ok, frameId }) => !ok && frameId === stateCell.frameId)}
         draw={<RunButton pick={pickedWorker} className="ws-btn" label="그리기" generations={1} disabled={p.busy || sendWhy !== null}
           title={sendWhy ?? undefined} onClick={() => void send()} />}
@@ -2690,6 +2697,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           : <StageWorkspace key={stage.def.id} {...frame} bar={plainBar} canvas={plainCanvas} />
     return <>
       {content}
+      {colorPick && <PropColorDialog state={colorPick.state} preview={colorPick.preview} onClose={(choice) => {
+        setColorPick(null)
+        if (choice) void changeState(colorPick.state, { png: colorPick.png, choice, stamp: colorPick.preview.stamp }, colorPick.seen)
+      }} />}
       {layeredSend !== null && <LayeredSendDialog root={root} assetId={assetId} title={p.assetName} version={layeredSend}
         defaultGameId={sendGame.gameId ?? game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message, gameId) => {
           rememberSentGame(root, assetId, gameId === sendGame.own ? null : gameId)

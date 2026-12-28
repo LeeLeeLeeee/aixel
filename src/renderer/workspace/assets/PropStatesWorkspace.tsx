@@ -1,5 +1,5 @@
-import { useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
-import { PROP_STATE_LABELS, type PropState, type PropStatesView } from '../../../shared/kinds'
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
+import { PROP_STATE_LABELS, type PropColorChoice, type PropColorPreview, type PropState, type PropStatesView } from '../../../shared/kinds'
 import type { StageCheck } from '../../../shared/stages'
 import { StageWorkspace, type StageWorkspaceProps } from './StageWorkspace'
 import './finishDirect.css'
@@ -48,6 +48,7 @@ export function PropStatesStrip({ view, selected, why, onPresent, onShow, onPict
     {view.cells.map((cell) => <StateSlot key={cell.state} {...cell} selected={cell.state === selected} why={why}
       onShow={() => onShow(cell.state)} onPicture={(picture) => onPicture(cell.state, picture)} setMessage={setMessage} />)}
     {view.why ? <p className="hint">{view.why}</p> : null}
+    {!selected && !!view.gameColors && <p className="hint">PNG는 게임 팔레트의 {view.gameColors}색 안에서만 넣습니다.</p>}
   </div>
 }
 
@@ -96,6 +97,7 @@ Omit<StageWorkspaceProps, 'canvas' | 'tools' | 'info'> & {
         <button type="button" className="ws-btn" disabled={why !== null} title={why ?? undefined} onClick={() => onPicture('present')}>지금 모습으로</button>
         <button type="button" className="ws-btn" disabled={why !== null} title={why ?? undefined} onClick={() => onPicture(null)}>상태 지우기</button>
       </div>
+      {!!view.gameColors && <p className="hint">PNG는 게임 팔레트의 {view.gameColors}색 안에서만 넣습니다.</p>}
       <p className="hint">{width}×{height}px PNG를 그림 위에 놓아 바꿀 수 있습니다.</p>
     </section>}
     canvas={<div className="f3-center" {...drop}>
@@ -104,4 +106,47 @@ Omit<StageWorkspaceProps, 'canvas' | 'tools' | 'info'> & {
         {cell.preview ? <img src={cell.preview} alt={`${label} 그림`} draggable={false} /> : null}
       </div>
     </div>} />
+}
+
+export function PropColorDialog({ state, preview, onClose }: {
+  state: PropState
+  preview: PropColorPreview
+  onClose: (choice?: PropColorChoice['choice']) => void
+}): React.JSX.Element {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [choice, setChoice] = useState<'original' | 'expanded'>('original')
+  useEffect(() => { dialog.current?.showModal() }, [])
+  const { sourceCount, gameCount, original, expanded, added, paletteCount, full } = preview
+  const summary = sourceCount > original.colors.length
+    ? `지금 색으로 바꾸면 PNG의 ${sourceCount}색이 ${original.colors.length}색으로 줄어듭니다.`
+    : 'PNG에 지금 팔레트와 다른 색이 있습니다.'
+  return <dialog ref={dialog} className="fd-colors" aria-labelledby="fd-color-title"
+    onCancel={() => onClose()} onKeyDown={event => event.stopPropagation()}>
+    <header><h2 id="fd-color-title">{PROP_STATE_LABELS[state]}에 쓸 색을 골라 주세요</h2>
+      <small>{preview.width} × {preview.height}px</small></header>
+    <p>{summary} {gameCount > 0 && `게임 팔레트의 ${gameCount}색 안에서만 넣습니다.`}
+      {full && ' 팔레트는 256색까지입니다.'}</p>
+    <section>
+      {(['original', 'expanded'] as const).map(key => {
+        const result = preview[key]
+        if (!result) return null
+        const extra = key === 'expanded' && added.length > 0
+        return <label key={key}>
+          <strong><input type="radio" name="prop-color" checked={choice === key} onChange={() => setChoice(key)} />
+            {key === 'original' ? '지금 색으로만' : '색을 더해서'}
+            <span>그림 {result.colors.length}색</span></strong>
+          <figure><img src={result.png} alt="" /></figure>
+          <div>{result.colors.slice(0, 8).map(color => <i key={color} title={color} style={{ background: color }} />)}
+            {result.colors.length > 8 && '…'}
+            <span>{extra ? `${added.length}색 추가 · 총 ${paletteCount + added.length}색` : `팔레트 ${paletteCount}색 그대로`}</span>
+          </div>
+        </label>
+      })}
+    </section>
+    <footer><small>{expanded ? '새 색은 상태 팔레트에만 더하고 다른 상태의 그림은 그대로 둡니다.'
+      : full ? '팔레트가 가득 차서 색을 더할 수 없습니다.' : '게임에서 정한 색만 쓸 수 있습니다.'}</small>
+      <button type="button" className="ws-btn" onClick={() => onClose()}>취소</button>
+      <button type="button" className="ws-btn" onClick={() => onClose(choice)}>이 색으로 넣기</button>
+    </footer>
+  </dialog>
 }

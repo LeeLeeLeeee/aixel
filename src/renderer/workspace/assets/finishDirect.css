@@ -98,3 +98,24 @@
 .fd-depth-note { position: absolute; bottom: 8px; left: 8px; z-index: 3; color: #ffd184; background: #161616ee; padding: 4px 8px; }
 .fd-held-poses select.ws-btn { color: white; background: #161616ee; position: absolute; top: 8px; right: 8px; max-width: 58%; z-index: 3; }
 .fd-held-poses strong { z-index: 2; position: absolute; top: 8px; left: 8px; background: #161616dd; padding: 4px 8px; }
+
+.fd-colors { width: min(836px, 95vw); padding: 26px 28px 22px; color: #f5f5f5; background: #1c1c1e; border: 1px solid #4b4b4d; border-radius: 12px; font-size: 15px; }
+.fd-colors::backdrop { background: #0009; }
+.fd-colors header, .fd-colors section, .fd-colors footer, .fd-colors strong, .fd-colors label div { display: flex; align-items: center; gap: 9px; }
+.fd-colors h2 { margin: 0; font-size: 22px; }
+.fd-colors small, .fd-colors span { font-size: 14px; color: #d5d5d8; font-weight: 500; }
+.fd-colors p { margin: 8px 0 21px; color: #d2d2d4; }
+.fd-colors section { gap: 14px; }
+.fd-colors label { flex: 1; min-width: 0; border: 1px solid #474749; border-radius: 8px; background: #242426; padding: 15px; cursor: pointer; }
+.fd-colors label:has(:checked) { box-shadow: inset 0 0 0 1px #ff885d; border-color: #ff885d; }
+.fd-colors strong { font-size: 17px; }
+.fd-colors input { width: 16px; height: 16px; accent-color: #ff885d; margin: 0; }
+.fd-colors span { margin-left: auto; }
+.fd-colors figure { margin: 15px 0; display: grid; place-items: center; border-radius: 4px; height: 192px; background: repeating-conic-gradient(#151516 0 25%, #1c1c1e 0 50%) 0 0 / 28px 28px; }
+.fd-colors img { width: min(320px, 100%); height: 184px; object-fit: contain; image-rendering: pixelated; }
+.fd-colors label div { gap: 5px; }
+.fd-colors i { width: 19px; height: 19px; border-radius: 4px; box-shadow: inset 0 0 0 1px #ffffff28; }
+.fd-colors footer { margin-top: 24px; }
+.fd-colors footer small { margin-right: auto; }
+.fd-colors footer button { padding: 9px 17px; height: auto; }
+.fd-colors footer button:last-child { background: #ff865b; color: #1b110f; border-color: #ff865b; }

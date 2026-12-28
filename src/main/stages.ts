@@ -759,8 +759,9 @@ export function registerStageIpc(): void {
     reply(() => effectRoleLayers(target, choice)))
   handleErrorIpc(STAGE_IPC.setPropState, '작업 저장', 'ipc-rejected', (_event, ...[target, state, picture, seenHash]: Parameters<AixelStagesApi['setPropState']>) =>
     reply(async () => {
-      await setPropState(target, state, picture, seenHash)
-      notifyStageChanged(target)
+      const result = await setPropState(target, state, picture, seenHash)
+      if (!result?.preview) notifyStageChanged(target)
+      return result
     }))
   handleErrorIpc(STAGE_IPC.setLayered, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, seenHash: string, next: LayeredDoc, reason: string) =>
     act(target, () => setLayered(target, seenHash, next, reason))

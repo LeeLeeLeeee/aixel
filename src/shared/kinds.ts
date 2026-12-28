@@ -309,8 +309,29 @@ export type KindFinish =
   /** The cut of each state picture the prop has. */
   | { kind: 'states'; states: Partial<Record<PropState, string>> }
 
+export interface PropColorChoice {
+  png: string
+  choice?: 'original' | 'expanded'
+  stamp?: string
+}
+
+export interface PropColorPreview {
+  stamp: string
+  width: number
+  height: number
+  sourceCount: number
+  paletteCount: number
+  gameCount: number
+  full: boolean
+  added: string[]
+  original: { png: string; colors: string[] }
+  expanded: { png: string; colors: string[] } | null
+}
+
 /** W160: the prop's present look and its state pictures, on 05 마무리 and 06 상태. */
 export interface PropStatesView {
+  undoPng?: PropState
+  gameColors?: number
   /** The confirmed 05 picture the states are drawn from; null before 05 is confirmed. */
   present: string | null
   cells: { state: PropState; frameId: string | null; preview: string | null }[]
