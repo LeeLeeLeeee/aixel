@@ -13,11 +13,12 @@ import { blankImage, encodePng, paste, type Rgba } from '../png'
 import { finishedKindPicture } from '../stages/pictures'
 import { StageStore, type VersionFile } from '../stage'
 import { join } from 'node:path'
+import { usedColors } from './firstDraw'
 import { exportTileFiles } from './tileExport'
 import { isTileKind } from './tileStages'
 import type { TileKindEntry } from './tileRegistry'
 import { readKindRequest, readTileRequest } from '../stages/kinds'
-import { propGamePalette, propStatesStale } from '../stages/propStates'
+import { propGamePalette, propStatesStale, withPainted } from '../stages/propStates'
 import { checkEffect, insidePoint } from './effectChecks'
 import { propExitFields, propFinishBeforeCanvasChange } from './propCanvas'
 import type { KindEntry } from './registry'
@@ -129,21 +130,24 @@ async function exportPropStates(asset: AssetHandle, version: VersionFile<PixelDo
   }
   const states: NonNullable<PropJson['states']> = {}
   const files: Files = []
+  const painted = new Set<string>()
   for (const state of PROP_STATES) {
     const frameId = doc.finish.states[state]
     if (!frameId) continue
     const path = `states/${state}.png`
     states[state] = { file: path }
-    files.push({ path, bytes: encodePng(await finishedKindPicture(asset, doc, frameId)) })
+    const picture = await finishedKindPicture(asset, doc, frameId)
+    for (const color of usedColors(picture)) painted.add(color)
+    files.push({ path, bytes: encodePng(picture) })
   }
-  return { finish, states, files }
+  return { finish, states, files, palette: withPainted(finish.document.palette, doc.palette, painted) }
 }
 
 async function exportProp(asset: AssetHandle, sent: VersionFile<PixelDocument>, gameId?: string | null) {
   const more = sent.stageId === PROP_STATES_STAGE ? await exportPropStates(asset, sent) : null
   const source = more?.finish ?? sent
   const { inputs } = source
-  const doc = more ? { ...source.document, palette: [...new Set([...source.document.palette, ...sent.document.palette])] } : source.document
+  const doc = more ? { ...source.document, palette: more.palette } : source.document
   if (more && doc.palette.length > 256) throw new Error('마무리와 상태의 색을 합치면 256색을 넘습니다. 색을 줄인 뒤 보내 주세요.')
   const request = await readKindRequest(asset)
   if (request?.settings.kind !== 'prop') throw new Error('소품 제작 설정을 읽을 수 없습니다.')

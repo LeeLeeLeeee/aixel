@@ -6,7 +6,7 @@
 import { join } from 'node:path'
 import { skipPatterns } from '../../shared/checkSettings'
 import { layerPng } from '../ai/layerPictures'
-import { nearestPaletteColor } from '../../shared/layered/color'
+import { hexRgb, nearestIndex } from '../../shared/layered/color'
 import { framePng } from '../kinds/run'
 import type { LayeredDoc } from '../../shared/layered/types'
 import type { LayerPictureRequest } from '../../shared/layered/pictureRequests'
@@ -115,14 +115,13 @@ async function materialPattern(asset: AssetHandle, settings: TilesetSettings, si
  * keeps only opaque or clear pixels (alpha cut at 128, 1-5).
  */
 export function onPalette(image: Rgba, palette: readonly string[]): Rgba {
+  const rgbs = palette.map(hexRgb)
   for (let i = 0; i < image.data.length; i += 4) {
     if (image.data[i + 3] < 128) {
       image.data.fill(0, i, i + 4)
       continue
     }
-    const hex = `#${[0, 1, 2].map((c) => image.data[i + c].toString(16).padStart(2, '0')).join('')}`
-    const near = nearestPaletteColor(hex, palette)
-    image.data.set([1, 3, 5].map((at) => parseInt(near.slice(at, at + 2), 16)), i)
+    if (rgbs.length) image.data.set(rgbs[nearestIndex(image.data[i], image.data[i + 1], image.data[i + 2], rgbs)], i)
     image.data[i + 3] = 255
   }
   return image

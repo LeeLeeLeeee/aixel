@@ -12,6 +12,7 @@ import type { BlobRef } from '../blobs'
 import type { EditChange } from '../edits'
 import { exists, writeJsonAtomic } from '../fsx'
 import { finishEdit } from '../kinds/finishChanges'
+import { usedColors } from '../kinds/firstDraw'
 import { resizedDocument } from '../kinds/propCanvas'
 import type { KindRequestFile } from '../kinds/registry'
 import { framePng } from '../kinds/run'
@@ -92,6 +93,24 @@ function pictureChanges(doc: PixelDocument, frameId: string, image: BlobRef): Ed
   })
 }
 
+/** The colours the pictures of these cuts are painted in, lower case. */
+const paintedColors = async (asset: AssetHandle, doc: PixelDocument, cuts: string[]): Promise<Set<string>> =>
+  new Set((await Promise.all(cuts.map(async (id) => usedColors(decodePng(await framePng(asset, doc, id)))))).flat())
+
+/** `palette` with those of `more` it lacks that are painted. */
+export function withPainted(palette: string[], more: string[], painted: Set<string>): string[] {
+  const has = new Set(palette.map((color) => color.toLowerCase()))
+  return [...palette, ...more.filter((color) => !has.has(color.toLowerCase()) && painted.has(color.toLowerCase()))]
+}
+
+/** Which colours leave the palette with a cut's picture: neither the prop nor another state has them. */
+async function colorsOnlyIn(asset: AssetHandle, doc: PixelDocument, cut: string, prop: string[]): Promise<Set<string>> {
+  const own = await paintedColors(asset, doc, [cut])
+  const others = await paintedColors(asset, doc, Object.values(statesOf(doc)).filter((id) => id !== cut))
+  for (const color of [...others, ...prop]) own.delete(color.toLowerCase())
+  return own
+}
+
 export async function propGamePalette(asset: AssetHandle, request: KindRequestFile, id = asset.meta.profile?.gameId) {
   if (!id || !await exists(join(libraryPaths.profiles(asset.lib.root), id + '.json'))) return request.profile?.palette ?? null
   return (await readProfile(asset.lib, id)).palette
@@ -139,6 +158,10 @@ export async function setPropState(target: { root: string; assetId: string }, st
       if (doc && cut && wanted.length) {
         const { [state]: _gone, ...left } = cuts
         const changes = doc.frames.length > 1 ? deleteFrame(doc, cut) : []
+        const made = draft?.origin?.inputs[0]
+        const gone = await colorsOnlyIn(asset, doc, cut, (made ? await readPinned(asset, made) : finish).document.palette)
+        const palette = doc.palette.filter((color) => !gone.has(color.toLowerCase()))
+        if (palette.length < doc.palette.length) changes.push({ type: 'value', path: ['palette'], before: doc.palette, after: palette })
         await stage.saveEdit({ author: 'human', reason: `${PROP_STATE_LABELS[state]} 상태 지움`, baseHash: documentHash(doc),
           changes: [...changes, finishEdit(doc, { kind: 'states', states: left })] })
       }
@@ -148,14 +171,23 @@ export async function setPropState(target: { root: string; assetId: string }, st
     const pin = doc && draft?.origin?.inputs[0]
     const base = pin ? await readPinned(asset, pin) : finish
     const palette = doc?.palette ?? base.document.palette
-    const result = picture === 'present' ? { bytes: await framePng(asset, base.document), palette }
-      : propPng(picture, base.document, palette, await propGamePalette(asset, request))
+    const replaced = doc && cuts[state] ? await colorsOnlyIn(asset, doc, cuts[state], base.document.palette) : new Set<string>()
+    const place = async (png: PropColorChoice) => {
+      const game = await propGamePalette(asset, request)
+      const kept = palette.filter((color) => !replaced.has(color.toLowerCase()))
+      if (kept.length === palette.length) return propPng(png, base.document, palette, game)
+      // The replaced picture's colours stay on offer, unless their places are needed.
+      const first = propPng({ png: png.png }, base.document, palette, game)
+      return propPng(png, base.document, 'preview' in first && first.preview.full ? kept : palette, game)
+    }
+    const result = picture === 'present' ? { bytes: await framePng(asset, base.document), palette } : await place(picture)
     if ('preview' in result) return result
     if (!paintedBox(decodePng(result.bytes))) throw new Error('빈 그림은 넣을 수 없습니다.')
     const image = await asset.blobs.put(result.bytes, 'png')
     const reason = picture === 'present' ? `${PROP_STATE_LABELS[state]} 상태 더함` : pngReason(state)
-    const changes: EditChange[] = result.palette.length > palette.length ?
-      [{ type: 'value', path: ['palette'], before: palette, after: result.palette }] : []
+    const now = new Set(usedColors(decodePng(result.bytes)))
+    const after = result.palette.filter((color) => now.has(color.toLowerCase()) || !replaced.has(color.toLowerCase()))
+    const changes: EditChange[] = after.join() !== palette.join() ? [{ type: 'value', path: ['palette'], before: palette, after }] : []
     if (!doc) {
       const ref = versionRef(asset, finish)
       const first = freshStates(finish.document, wanted.map(name => [name, newCutId()]), image)
@@ -195,18 +227,20 @@ export async function setPropState(target: { root: string; assetId: string }, st
 export async function statesOnNewProp(asset: AssetHandle, old: PixelDocument, used: InputRef, latest: InputRef, choice: UpstreamChoice): Promise<PixelDocument> {
   const [before, after] = [(await readPinned(asset, used)).document, (await readPinned(asset, latest)).document]
   const { width, height } = after
-  // The same colour may have been added in 06 and later appeared in 05 too. Keep it across successive changes.
-  const palette = [...new Set([...after.palette, ...old.palette])]
+  const cuts = statesOf(old)
+  const bytes = await framePng(asset, after)
+  const shift = choice === 'keep' ? null : movedBy(decodePng(await framePng(asset, before)), decodePng(bytes))
+  if (choice !== 'keep' && !shift) {
+    return freshStates(after, PROP_STATES.flatMap((state) => cuts[state] ? [[state, cuts[state]] as [PropState, string]] : []), await asset.blobs.put(bytes, 'png'))
+  }
+  // The same colour may have been added in 06 and later appeared in 05 too. Keep what the state pictures are painted in.
+  const palette = withPainted(after.palette, old.palette, await paintedColors(asset, old, Object.values(cuts)))
   if (palette.length > 256) throw new Error('마무리와 상태의 색을 합치면 256색을 넘습니다. 색을 줄인 뒤 다시 반영해 주세요.')
   if (choice === 'keep') {
     if (old.width !== width || old.height !== height) throw new Error('그림판 크기가 바뀌어 상태 그림을 그대로 쓸 수 없습니다. 「새 판에서 다시」를 눌러 주세요.')
     return { ...old, palette }
   }
-  const bytes = await framePng(asset, after)
-  const shift = movedBy(decodePng(await framePng(asset, before)), decodePng(bytes))
-  if (shift) return { ...await resizedDocument(old, asset.blobs, { width, height }, shift), palette }
-  const cuts = statesOf(old)
-  return freshStates({ ...after, palette }, PROP_STATES.flatMap((state) => cuts[state] ? [[state, cuts[state]] as [PropState, string]] : []), await asset.blobs.put(bytes, 'png'))
+  return { ...await resizedDocument(old, asset.blobs, { width, height }, shift!), palette }
 }
 
 const row = (id: string, label: string, level: StageCheck['level'], ok: boolean, text: string, amount: string, frameId: string | null): StageCheck =>

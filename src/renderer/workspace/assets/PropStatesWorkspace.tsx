@@ -48,7 +48,7 @@ export function PropStatesStrip({ view, selected, why, onPresent, onShow, onPict
     {view.cells.map((cell) => <StateSlot key={cell.state} {...cell} selected={cell.state === selected} why={why}
       onShow={() => onShow(cell.state)} onPicture={(picture) => onPicture(cell.state, picture)} setMessage={setMessage} />)}
     {view.why ? <p className="hint">{view.why}</p> : null}
-    {!selected && !!view.gameColors && <p className="hint">PNG는 게임 팔레트의 {view.gameColors}색 안에서만 넣습니다.</p>}
+    {!selected && !!view.gameColors && <p className="hint">PNG에 새로 더하는 색은 게임 팔레트의 {view.gameColors}색 안에서만 고릅니다.</p>}
   </div>
 }
 
@@ -97,7 +97,7 @@ Omit<StageWorkspaceProps, 'canvas' | 'tools' | 'info'> & {
         <button type="button" className="ws-btn" disabled={why !== null} title={why ?? undefined} onClick={() => onPicture('present')}>지금 모습으로</button>
         <button type="button" className="ws-btn" disabled={why !== null} title={why ?? undefined} onClick={() => onPicture(null)}>상태 지우기</button>
       </div>
-      {!!view.gameColors && <p className="hint">PNG는 게임 팔레트의 {view.gameColors}색 안에서만 넣습니다.</p>}
+      {!!view.gameColors && <p className="hint">PNG에 새로 더하는 색은 게임 팔레트의 {view.gameColors}색 안에서만 고릅니다.</p>}
       <p className="hint">{width}×{height}px PNG를 그림 위에 놓아 바꿀 수 있습니다.</p>
     </section>}
     canvas={<div className="f3-center" {...drop}>
@@ -124,7 +124,7 @@ export function PropColorDialog({ state, preview, onClose }: {
     onCancel={() => onClose()} onKeyDown={event => event.stopPropagation()}>
     <header><h2 id="fd-color-title">{PROP_STATE_LABELS[state]}에 쓸 색을 골라 주세요</h2>
       <small>{preview.width} × {preview.height}px</small></header>
-    <p>{summary} {gameCount > 0 && `게임 팔레트의 ${gameCount}색 안에서만 넣습니다.`}
+    <p>{summary} {gameCount > 0 && `새 색은 게임 팔레트의 ${gameCount}색 안에서만 고릅니다.`}
       {full && ' 팔레트는 256색까지입니다.'}</p>
     <section>
       {(['original', 'expanded'] as const).map(key => {

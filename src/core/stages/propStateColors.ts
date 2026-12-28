@@ -31,8 +31,8 @@ export function propPng(picture: PropColorChoice, base: { width: number; height:
   if (!colors.size) throw new Error('빈 그림은 넣을 수 없습니다.')
   const allowed = game?.length ? game.map(c => c.toLowerCase()) : null
   // 06 starts with the colours of 05. A second drop can reuse colours already accepted in 06.
-  const original = allowed ? current.filter(c => allowed.includes(c.toLowerCase())) : current
-  if (allowed && !original.length) throw new Error('현재 그림과 게임 팔레트에 같은 색이 없습니다. 먼저 그림의 색을 맞춰 주세요.')
+  // The prop itself goes out in the colours of 05, so its states may use them even when the game's palette has changed.
+  const original = allowed ? current.filter(c => base.palette.includes(c) || allowed.includes(c.toLowerCase())) : current
   const stamp = hashJson([base.palette, current, allowed])
   if (picture.choice && picture.stamp !== stamp) throw new Error('팔레트가 바뀌었습니다. PNG를 다시 놓아 주세요.')
   const render = (palette: string[]) => onPalette({ ...image, data: image.data.slice() }, palette)
