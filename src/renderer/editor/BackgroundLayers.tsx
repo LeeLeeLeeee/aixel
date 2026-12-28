@@ -211,7 +211,7 @@ export function BackgroundLayers(props: Props) {
       }}>{alert?.text} ›</button>)}</span>
       {!note && affected >= 0 && <button aria-label="색 대비 알림 닫기" onClick={() => dismiss([...dismissed, tone])}>닫기</button>}
       {view.undoId && <button disabled={busy || going || waiting} onClick={() => props.history('undo')}>↶ 되돌리기</button>}
-      {view.redoId && <button disabled={busy || going || waiting} onClick={() => props.history('redo')}>↷ 다시 실행</button>}
+      {view.redoId && <button disabled={busy || going || waiting} onClick={() => props.history('redo')}>↷ 다시 하기</button>}
     </div>
     <div className="bg-head">
       <button onClick={props.stage}>배경 그림<small>{layered ? `겹 ${layers.length}장` : '한 장'} · {view.version && props.confirmed ? `확정 ${view.version}판` : '확정 전'}</small></button>
