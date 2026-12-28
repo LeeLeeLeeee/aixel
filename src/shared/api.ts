@@ -141,6 +141,7 @@ export type { AixelRunsApi } from './runs'
 // 게임에 보내기 (M3): an asset's newest confirmed version goes to `exports/<assetId>/` as the next bundle version.
 
 export interface AssetGameInfo {
+  bundle?: { blocker: string } | { cuts: { name: string; count: number }[] }
   gameId?: string
   /** The game profile the asset was made with, in words, or null when made without one. */
   profile: { text: string; changed: boolean } | null
@@ -219,7 +220,7 @@ export interface AixelExportApi {
   inspectEffects(root: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendRow[]>
   sendEffectSet(root: string, setId: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendOutcome>
   sendEffect(root: string, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendOutcome>
-  gameInfo(target: { root: string; assetId: string }): Promise<{ ok: true; info: AssetGameInfo } | { ok: false; error: string }>
+  gameInfo(target: { root: string; assetId: string; withBundle?: boolean }): Promise<{ ok: true; info: AssetGameInfo } | { ok: false; error: string }>
   /** Opens the asset's export folder, or the library's `exports/` without an asset, in the system's file window. */
   openFolder(target: { root: string; assetId?: string; gameId?: string | null; effectSet?: boolean }): Promise<{ ok: true } | { ok: false; error: string }>
 }

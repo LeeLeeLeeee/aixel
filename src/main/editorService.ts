@@ -51,7 +51,7 @@ import { MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
 import { guideChoices, type GuideContext, type PartGuideEdit } from '../shared/partGuides'
 import { partsStageDirection, RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { jointLabel, partLabel } from '../core/methods/pixel/rigNames'
-import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf, translateFrame } from '../core/methods/pixel/frameChanges'
+import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, setFrameDurations, tagsOf, translateFrame } from '../core/methods/pixel/frameChanges'
 import { resize } from '../core/methods/paint/runPixels'
 import { celOverdraw } from '../core/methods/pixel/celOverdraw'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
@@ -1029,6 +1029,11 @@ export class EditorSession {
         return { changes, reason: `${cut(action.frameId)} · 컷 전체 옮김` }
       }
       case 'setDuration': {
+        const ids = action.checkedIds
+        if (ids && ids.length > 1 && ids.includes(action.frameId)) {
+          const times = Object.fromEntries(ids.map(id => [id, action.ms]))
+          return { changes: setFrameDurations(doc, times), reason: `고른 ${ids.length}컷 시간을 ${action.ms}ms로 맞춤` }
+        }
         const was = doc.frames[cutIndex(doc, action.frameId)].durationMs
         const how = action.ms > was ? '늘림' : '줄임'
         return { changes: setFrameDuration(doc, action.frameId, action.ms), reason: `${cut(action.frameId)} 시간을 ${was}ms에서 ${action.ms}ms로 ${how}` }

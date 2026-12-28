@@ -14,7 +14,7 @@ import { libraryPaths, openLibrary } from '../../src/core/library'
 import { BASE_PICTURE } from '../../src/core/methods/pixel'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { readExportPreview, sendToGame } from '../../src/core/sendToGame'
+import { assetGameState, readExportPreview, sendToGame } from '../../src/core/sendToGame'
 import { StageStore, type InputRef } from '../../src/core/stage'
 import { listMotions, motionStageId, readMotion, settingsPath, type MotionSettings } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
@@ -111,6 +111,36 @@ async function bundleFiles(dir: string): Promise<Record<string, Buffer>> {
 }
 
 describe('게임에 보낼 판 미리 보기', () => {
+  it('A74: 손질 구간과 동작 판을 실제 묶음과 같은 컷 수로 알리고 이름이 겹치면 같은 이유를 보인다', async () => {
+    const f = await fixture(doc => {
+      for (const id of ['f2', 'f3', 'f4']) doc.frames.push({ id, durationMs: 150 })
+      doc.tags = [{ name: '탐색', from: 'f1', to: 'f4', direction: 'forward', repeat: 0 }]
+    })
+    const summary = async () => (await assetGameState(f.lib, f.assetId, true)).bundle
+    const cuts = [{ name: BASE_PICTURE, count: 1 }, { name: '탐색', count: 4 }]
+    expect(await summary()).toEqual({ cuts })
+    await f.addMotion('걷기')
+    await f.addMotion('작업본', { draft: true })
+    await f.addMotion('달리기-ne', { dir: 'ne', of: '달리기' })
+    cuts.push({ name: '걷기', count: 2 })
+    expect(await summary()).toEqual({ cuts })
+    await sendToGame(f.lib, f.assetId, 1)
+    const { motions } = JSON.parse(await readFile(join(f.dir, 'asset.json'), 'utf8'))
+    expect(Object.keys(motions).sort()).toEqual(cuts.map(c => c.name).sort())
+    for (const { name, count } of cuts) expect(motions[name].frameCount).toBe(count)
+
+    await f.addMotion('탐색')
+    const blocker = '같은 이름의 동작이 있습니다: 탐색'
+    expect(await summary()).toEqual({ blocker })
+    await expect(writeExportBundle(f.lib, f.assetId)).rejects.toThrow(blocker)
+  })
+
+  it('A74: 동작이 작업본뿐이면 기준그림만 남는다', async () => {
+    const f = await fixture()
+    await f.addMotion('점프', { draft: true })
+    expect((await assetGameState(f.lib, f.assetId, true)).bundle).toEqual({ cuts: [{ name: BASE_PICTURE, count: 1 }] })
+  })
+
   it('reads exactly the directions and confirmed motions sent, including the first cut, without writing', async () => {
     const f = await fixture()
     await f.drawDirections('ne')

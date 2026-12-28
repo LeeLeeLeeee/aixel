@@ -107,6 +107,8 @@
 .wt-check { display: grid; place-items: center; flex: 0 100 36px; min-width: 18px; height: 36px; cursor: pointer; }
 .wt-check input { margin: 0; }
 .wt-ms { display: inline-grid; place-items: center; font-size: 11px; font-variant-numeric: tabular-nums; }
+.wt-ms-edit { position: relative; display: flex; min-width: 0; }
+.wt-ms-edit .wt-ms-apply { position: absolute; top: 100%; right: 0; width: max-content; padding: 3px 5px; font-size: 12px; background: #292929; border-color: #81c2fa; }
 .wt-ms-input { width: 48px; border-color: #595959; background: #101010; }
 .wt-cell { display: grid; place-items: center; overflow: hidden; }
 .wt-cell :is(canvas, img) { image-rendering: pixelated; }

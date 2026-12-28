@@ -110,7 +110,8 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
         ) : null}
         {shown !== undefined && limits && draftHash !== undefined ? (
           <Duration column={column} shown={shown} hash={draftHash} onNote={onNote}
-            commit={(durationMs, expectedHash) => onCommand({ type: 'setCutDuration', cutId: column.id, durationMs, expectedHash, typed: true })} />
+            checkedIds={canCheck ? selection.checkedIds : undefined}
+            commit={(durationMs, expectedHash, checkedIds) => onCommand({ type: 'setCutDuration', cutId: column.id, durationMs, expectedHash, typed: true, checkedIds })} />
         ) : shown !== undefined ? <span className="wt-ms">{shown}ms</span> : null}
         {from !== undefined && limits && draftHash !== undefined ? (
           <span className="wt-cut-handle" tabIndex={0} role="slider" aria-label={`${column.label} 시간 끌기`}
@@ -245,37 +246,47 @@ function PlaybackControls({ playback, step, stepNote }: {
   )
 }
 
-export function Duration({ column, shown, hash, commit, onNote }: {
+export function Duration({ column, shown, hash, checkedIds, commit, onNote }: {
   column: TimelineColumn
   shown: number
   hash: string
-  commit(ms: number, hash: string): void
+  checkedIds?: readonly string[]
+  commit(ms: number, hash: string, checkedIds?: readonly string[]): void
   onNote?: Props['onNote']
 }): React.JSX.Element {
   const [draft, setDraft] = useState<{ text: string; ms: number; hash: string } | null>(null)
-  const cancelled = useRef(false)
-  if (draft) return (
-    <input className="wt-ms wt-ms-input" autoFocus inputMode="numeric" aria-label={`${column.label} 시간(ms)`}
-      value={draft.text}
-      onChange={(event) => setDraft({ ...draft, text: event.target.value })}
-      onBlur={() => {
-        setDraft(null)
-        const skip = cancelled.current
-        cancelled.current = false
-        if (skip || !column.durationEdit) return
-        const ms = Number(draft.text)
-        const { minMs, maxMs } = column.durationEdit
-        if (!Number.isInteger(ms) || ms < minMs || ms > maxMs) return onNote?.(`컷 시간은 ${minMs}–${maxMs}ms 정수로`, true)
-        if (ms !== draft.ms) commit(ms, draft.hash)
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') cancelled.current = true
-        else if (event.key !== 'Enter') return
+  if (draft) {
+    const applyMany = checkedIds && checkedIds.length > 1 && checkedIds.includes(column.id)
+    const finish = (ids?: readonly string[]): void => {
+      setDraft(null)
+      if (!column.durationEdit) return
+      const ms = Number(draft.text)
+      const { minMs, maxMs } = column.durationEdit
+      if (!Number.isInteger(ms) || ms < minMs || ms > maxMs) return onNote?.(`컷 시간은 ${minMs}–${maxMs}ms 정수로`, true)
+      if (ids || ms !== draft.ms) commit(ms, draft.hash, ids)
+    }
+    return (
+      <div className="wt-ms-edit" onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) finish()
+      }} onKeyDown={event => {
+        if (event.key !== 'Escape') return
         event.preventDefault()
         event.stopPropagation()
-        event.currentTarget.blur()
-      }} />
-  )
+        setDraft(null)
+      }}>
+        <input className="wt-ms wt-ms-input" autoFocus inputMode="numeric" aria-label={`${column.label} 시간(ms)`}
+          value={draft.text} onChange={event => setDraft({ ...draft, text: event.target.value })}
+          onKeyDown={event => {
+            if (event.key !== 'Enter') return
+            event.preventDefault()
+            event.stopPropagation()
+            event.currentTarget.blur()
+          }} />
+        {applyMany && <button type="button" className="btn wt-ms-apply" onMouseDown={event => event.preventDefault()}
+          onClick={() => finish(checkedIds)}>고른 {checkedIds.length}컷에 적용</button>}
+      </div>
+    )
+  }
   return <button className="wt-ms" type="button" aria-label={`${column.label} 시간 직접 적기`}
     title={`${column.durationEdit?.minMs}–${column.durationEdit?.maxMs}ms`}
     onClick={() => setDraft({ text: String(shown), ms: shown, hash })}>{shown}ms</button>

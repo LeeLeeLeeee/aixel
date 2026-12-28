@@ -190,14 +190,14 @@ function useNow(on: boolean): number {
  * The profile line and the last bundle sent; read again whenever a version is sent (`key` changes), when the
  * window comes back to the front (the game may have written a newer profile), and on 다시 읽기 after a failure.
  */
-export function useGameInfo(root: string, assetId: string, key: string): { info: AssetGameInfo | null; error: string | null; reload: () => void } {
+export function useGameInfo(root: string, assetId: string, key: string, withBundle = false): { info: AssetGameInfo | null; error: string | null; reload: () => void } {
   const [info, setInfo] = useState<AssetGameInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tries, setTries] = useState(0)
   const focus = useProfileRefresh(root)
   useEffect(() => {
     let live = true
-    void window.aixelExport.gameInfo({ root, assetId }).then((r) => {
+    void window.aixelExport.gameInfo({ root, assetId, withBundle }).then((r) => {
       if (!live) return
       if (!r.ok) return setError(r.error)
       setError(null)
@@ -206,7 +206,7 @@ export function useGameInfo(root: string, assetId: string, key: string): { info:
     return () => {
       live = false
     }
-  }, [root, assetId, key, tries, focus])
+  }, [root, assetId, key, tries, focus, withBundle])
   return { info, error, reload: () => setTries((n) => n + 1) }
 }
 
@@ -459,8 +459,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const mapped = !!navigation?.map
   const inspect = mapped && p.inspect
   const directionsWorkspace = mapped && (directionStage || traits.directionParts)
-  const motionState = useHasMotion(root, assetId, directionsWorkspace || (characterExtras && traits.exportStage && !situation.following), latest?.version)
-  const hasMotion = motionState.has
+  const lastCharacterStage = characterExtras && traits.exportStage && !situation.following
+  const motionState = useHasMotion(root, assetId, directionsWorkspace || lastCharacterStage, latest?.version)
   const [importingSet, setImportingSet] = useState(false)
   const rigChain = useRigChainBehind(root, assetId, characterExtras && RIG_CHAIN_SCREENS.has(stage.def.id),
     `${stage.def.id}:${stage.state}:${stage.versions.length}:${stage.draft?.documentHash ?? ''}`)
@@ -1189,7 +1189,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const [effectSend, setEffectSend] = useState<number | null>(null)
   const [layeredSend, setLayeredSend] = useState<number | null>(null)
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
-  const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
+  const withBundle = lastCharacterStage && graph.method === 'pixel'
+  const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey, withBundle)
+  const bundle = withBundle ? game?.bundle : undefined
+  // The bundle starts with 기준그림. A blocked or pending selection says nothing about standing still.
+  const cuts = bundle && 'cuts' in bundle ? bundle.cuts : null
+  const hasMotion = !withBundle ? motionState.has : cuts ? cuts.length > 1 : null
   const roomWarning = game?.roomWarning ? <p className="hint hint-warn">{game.roomWarning}</p> : null
   // M38: a layered effect's pixel picture is a blank stand-in that is never drawn or sent; its pictures are made in the
   // layer editor this screen shows (직접 그리기 per layer), so it offers no pixel editor.
@@ -2037,6 +2042,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               const line = `${lastSentText(game?.exported ?? null)}${!sent && game?.exported?.newer?.length ? ` · 새로 확정한 동작: ${game.exported.newer.join(', ')}` : ''}`
               return line ? <p className="hint last-sent" title={line}>{line}</p> : null
             })()}
+            {bundle && 'blocker' in bundle && <p className="hint hint-warn">{bundle.blocker}</p>}
+            {cuts && cuts.length > 1 && <p className="hint">{cuts.map(({ name, count }, i) => i ? `${name} ${count}컷` : name).join(' · ')}</p>}
             {motionLine}
             {why ? <p className="hint hint-warn">{why}</p> : null}
             {sendError?.version === sendable.version ? <p className="hint hint-warn" role="alert">{sendError.text}</p> : null}

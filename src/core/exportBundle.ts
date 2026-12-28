@@ -315,8 +315,9 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   const rigDoc = version.stageId === PARTS ? parsePixelDocument(version.document) : null
   const baseId = rigDoc?.frames[0].id ?? tagged.find(({ name }) => name === BASE_PICTURE)?.frames[0]?.id ?? doc.frames[0].id
   const { directions, stale } = await directionsLink(asset, version)
-  const names = new Set([BASE_PICTURE, ...tagged.map(({ name }) => name)])
-  const foldedNames = new Set([...names].map((name) => name.toLowerCase()))
+  const cuts = new Map([[BASE_PICTURE, 1]])
+  for (const { name, frames } of tagged) if (name !== BASE_PICTURE) cuts.set(name, frames.length)
+  const foldedNames = new Set([...cuts.keys()].map((name) => name.toLowerCase()))
   const motions: BundleMotion[] = []
   const stages: ExpectedExportVersions['stages'] = {}
   if (directions) stages[directions.stageId] = directions.version
@@ -361,7 +362,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
       continue
     }
     // A direction motion needs its original. Imported cuts carry their own direction art.
-    if (of && !names.has(of)) {
+    if (of && !cuts.has(of)) {
       motions.push({ ...item, exclusion: { kind: 'missing-original', reason: `함께 보낼 원동작 「${of}」이 없습니다.` } })
       continue
     }
@@ -373,7 +374,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
     latestByStage.set(source.stageId, source)
     const direct = { source: latest.inputs[0], latestSource: ref(source), olderSource: !sameSource(latest.inputs[0], ref(source)) }
     if (foldedNames.has(name.toLowerCase())) blockers.push(`같은 이름의 동작이 있습니다: ${name}`)
-    names.add(name)
+    cuts.set(name, latest.document.frames.length)
     foldedNames.add(name.toLowerCase())
     stages[stage.stageId] = latest.version
     motions.push({ ...item, ...(direct.olderSource ? direct : await olderInput(latest) ?? direct) })
@@ -386,7 +387,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   for (const item of motions) {
     const { of, dir } = item.settings
     if (!set || !of || !dir || item.exclusion?.kind !== 'unconfirmed') continue
-    const from = mirroredMotionFrom(dir, (side) => side === set.base ? names.has(of)
+    const from = mirroredMotionFrom(dir, (side) => side === set.base ? cuts.has(of)
       : motions.some(({ settings, exclusion }) => !exclusion && settings.of === of && settings.dir === side))
     if (!from) continue
     const [side, source] = [DIRECTION_WORDS[dir], DIRECTION_WORDS[from]]
@@ -410,7 +411,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   const motionSettings = motions.filter(({ exclusion }) => !exclusion).map(({ stage, settings, latest, hold }) => [stage.stageId, { hold,
     name: settings.request.name, drawn: drawnVersion(settings, latest!.document), ...motionLayoutSettings(settings), ...(settings.strides && { strides: settings.strides })
   }])
-  const omittedPriorMotions = asset.meta.rigConfigurations ? await previouslySentMotionsMissing(asset, names, target) : []
+  const omittedPriorMotions = asset.meta.rigConfigurations ? await previouslySentMotionsMissing(asset, new Set(cuts.keys()), target) : []
   const weapon = rig && weaponTipOf(rig)?.partId
   const weaponless: Awaited<ReturnType<typeof weaponlessMotion>>[] = []
   if (weapon) {
@@ -427,7 +428,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
       .map(([id, source]) => [id, source?.version ?? null])),
     settingsHash: hashJson({ ...(weapon && { weaponless: weaponless.map(m => m.sheets) }), ...(asset.meta.rigConfigurations && { rigConfiguration: rigConfigurationNumber(asset.meta), rigRevision: rigConfigurationRevision(asset.meta), omittedPriorMotions }), finish, held, portrait, motions: Object.fromEntries(motionSettings) })
   }
-  return { version, weaponless, baseSource, doc, rigDoc, baseId, tagged, directions, trail, trailNotes, motions, portrait, expectedVersions, blockers, baseChange, held, omittedPriorMotions, standNote: note ?? standNote }
+  return { version, cuts, weaponless, baseSource, doc, rigDoc, baseId, tagged, directions, trail, trailNotes, motions, portrait, expectedVersions, blockers, baseChange, held, omittedPriorMotions, standNote: note ?? standNote }
 }
 
 export async function selectExportPreview(asset: AssetHandle, version: VersionFile<unknown>, target?: string | null) {

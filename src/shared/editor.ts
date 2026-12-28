@@ -279,7 +279,7 @@ export type EditorAction =
   | { type: 'deleteFrame'; frameId: string }
   | { type: 'moveFrame'; frameId: string; toIndex: number }
   | { type: 'translateFrame'; frameId: string; dx: number; dy: number; expectedHash: string }
-  | { type: 'setDuration'; frameId: string; ms: number; expectedHash?: string; afterOwnEdit?: true }
+  | { type: 'setDuration'; frameId: string; checkedIds?: readonly string[]; ms: number; expectedHash?: string; afterOwnEdit?: true }
   | { type: 'setItemAnimationLoop'; loop: boolean }
   | { type: 'restoreFrame'; frameId: string }
   | { type: 'addTag'; name: string; from: string; to: string; repeat: number }

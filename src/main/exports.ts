@@ -184,10 +184,10 @@ export function registerExportIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
-  ipcMain.handle(EXPORT_IPC.info, async (_event, target: AssetTarget) => {
+  ipcMain.handle(EXPORT_IPC.info, async (_event, target: AssetTarget & { withBundle?: boolean }) => {
     try {
       const lib = await openLibrary(target.root)
-      const [info, includedIn] = await Promise.all([assetGameState(lib, target.assetId), assetIncludedIn(lib, target.assetId)])
+      const [info, includedIn] = await Promise.all([assetGameState(lib, target.assetId, target.withBundle), assetIncludedIn(lib, target.assetId)])
       return { ok: true, info: { ...info, ...(includedIn.length > 0 && { includedIn }) } }
     } catch (error) {
       return { ok: false, error: messageOf(error) }

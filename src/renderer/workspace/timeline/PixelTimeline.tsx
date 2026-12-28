@@ -127,7 +127,7 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
       case 'checkCut': return onChecked(view.frames.map(({ id }) => id).filter((id) => id === action.cutId ? action.checked : checked.includes(id)))
       case 'setCutDuration':
         return act({ type: 'setDuration', frameId: action.cutId, ms: action.durationMs, expectedHash: action.expectedHash,
-          afterOwnEdit: action.typed })
+          afterOwnEdit: action.typed, checkedIds: action.checkedIds })
       case 'setInterval':
       case 'openRow': return
     }

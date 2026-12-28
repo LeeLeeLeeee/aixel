@@ -556,17 +556,31 @@ async function otherGamesSent(asset: AssetHandle): Promise<string[]> {
   return sent.flat()
 }
 
-export async function assetGameState(lib: Library, assetId: string): Promise<AssetGameInfo> {
+async function bundleSummary(asset: AssetHandle, target: string | null): Promise<AssetGameInfo['bundle']> {
+  const version = await new StageStore(asset, await exportStageOf(asset)).latestVersion()
+  if (!version) return
+  try {
+    const { cuts, blockers } = await selectExportPreview(asset, version, target)
+    if (blockers.length) return { blocker: blockers[0] }
+    return { cuts: Array.from(cuts, ([name, count]) => ({ name, count })) }
+  } catch (error) {
+    return { blocker: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export async function assetGameState(lib: Library, assetId: string, withBundle = false): Promise<AssetGameInfo> {
   const asset = await openAsset(lib, assetId)
   const state = await assetProfileState(asset)
   const text = profileText(state)
   const palette = paletteWarning(await assetPaletteState(asset))
   const roomWarning = await assetRoomWarning(asset)
   const sentTo = await otherGamesSent(asset)
-  const own = await exportTargetId(asset) ? await readPublishedBundle(asset) : null
+  const target = await exportTargetId(asset)
+  const own = target ? await readPublishedBundle(asset) : null
   const exported = own ? { exportVersion: own.exportJson.exportVersion, at: own.at } : await lastExport(lib, assetId)
   const sent = exported && asset.meta.method === 'pixel' && asset.meta.kind === 'character' ? await lastSentParts(asset, exported.exportVersion) : null
   return {
+    ...(withBundle && { bundle: await bundleSummary(asset, target) }),
     gameId: asset.meta.profile?.gameId, profile: text === null ? null : { text, changed: state.state !== 'same' },
     palette, exported: exported && sent ? { ...exported, ...sent } : exported, ...(roomWarning && { roomWarning }),
     ...(sentTo.length > 0 && { sentTo })
