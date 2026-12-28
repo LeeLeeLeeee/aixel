@@ -52,7 +52,7 @@ export const KIND_CARDS: readonly KindCard[] = [
   { id: 'prop', label: '소품', examples: '나무, 돌, 상자, 횃불', closedWhy: null },
   { id: 'background', label: '배경', examples: '하늘, 먼 산, 실내 배경', closedWhy: null },
   { id: 'effect', label: '이펙트', examples: '불꽃, 먼지, 베기 자국', closedWhy: null },
-  { id: 'ui', label: 'UI', examples: '창, 체력 막대, 단추', closedWhy: null },
+  { id: 'ui', label: '게임 UI', examples: '창, 대화 상자, 체력 막대, 단추', closedWhy: null },
   { id: 'material', label: '재질', examples: '돌바닥, 풀, 천', closedWhy: null },
   { id: 'tileset', label: '타일셋', examples: '풀과 흙 경계, 벽', closedWhy: null },
   { id: 'wall', label: '벽 세트', examples: '석벽, 목재 벽', closedWhy: null },

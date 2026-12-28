@@ -13,6 +13,7 @@ export function UiStage({ parts, palette, busy, onChange, children }: {
   const basic = basicUiParts(palette)
   return <div className="new-stage new-ui" role="region" aria-label="UI 한 벌">
     {children}
+    <p className="new-ui-description">창, 대화 상자, 체력 막대, 단추를 한 벌로 만듭니다.</p>
     <div className="ui-scene-box" ref={box}>
       <div className="ui-scene" role="group" aria-label="만들 부분" style={{ width: UI_SCENE.width * scale, height: UI_SCENE.height * scale }}>
         {UI_PARTS.map((part) => {
@@ -24,7 +25,7 @@ export function UiStage({ parts, palette, busy, onChange, children }: {
             style={{ left: x * scale, top: y * scale, width: cells.width * scale, height: cells.height * scale }}
             onClick={() => onChange(UI_PARTS.filter((id) => id === part ? !on : parts.includes(id)))}>
             {on ? <UiPicture cells={cells} scale={scale} label="" /> : null}
-            <span>{on ? '✓' : '＋'} {UI_PART_LABELS[part]}</span>
+            <span>{on ? '✓' : '＋'} {part === 'bar' ? '체력 막대' : UI_PART_LABELS[part]}</span>
           </button>
         })}
       </div>

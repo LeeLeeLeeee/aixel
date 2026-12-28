@@ -859,7 +859,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const sourceName = characterStart && !request.trim() ? `${characterStart.name ?? '그림'} 픽셀` : null
   const defaultName = layersEffect ? (effectChoice.start === 'template' ? effectTemplate?.name : null) ?? '새 레이어 이펙트'
     : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
-    : uiSet ? nameFromRequest(request).slice(0, 40) || numberedName('UI', new Set(names))
+    : uiSet ? nameFromRequest(request).slice(0, 40) || numberedName('게임 UI', new Set(names))
     : libraryDesignName ? numberedName(libraryDesignName, new Set(names.map((name) => name.trim())), 2)
     : background ? numberedName('배경', new Set(names))
     : pixelCharacter ? sourceName ?? numberedName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
@@ -1042,7 +1042,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // W65 (종합 2): the button says when it calls an AI, and which.
   const workerLabel = pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]
   const makeLabel = layersEffect ? '레이어 이펙트 만들기 · 편집기 열기' : valueEffect ? (request.trim() ? '만들고 Codex 후보 3개 요청' : '값 이펙트 만들기')
-    : uiSet ? 'UI 만들기' : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기'
+    : uiSet ? '게임 UI 만들기' : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기'
     : directStart ? '에셋 만들기' : materialFirst ? `재질부터 만들기 · ${workerLabel}` : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${workerLabel}`
 
   // 아이템과 이펙트는 만들 때의 시점을 에셋에 적습니다. 다른 종류의 시점은 종류별 설정 안에 있습니다.

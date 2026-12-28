@@ -62,7 +62,7 @@ interface InstalledAsset {
 }
 
 const label = (kind: string) => KIND_CARDS.find(card => card.id === kind)?.label ?? ({
-  map: '방', 'effect-set': '이펙트 세트', sound: '소리', font: '글꼴', ui: 'UI'
+  map: '방', 'effect-set': '이펙트 세트', sound: '소리', font: '글꼴', ui: '게임 UI'
 } as Record<string, string>)[kind] ?? '종류 기록 없음'
 
 // Skills are left out: they are values, and the effects they show are listed themselves.

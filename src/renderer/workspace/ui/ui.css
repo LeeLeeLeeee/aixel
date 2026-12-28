@@ -74,7 +74,8 @@
 .ui-part-pick[aria-pressed='true'] { border-color: var(--ws-orange); }
 .ui-part-picture { flex: none; width: 48px; height: 48px; display: grid; place-items: center; }
 
-.new-ui { display: grid; grid-template-rows: minmax(0, 1fr); }
+.new-ui { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.new-ui-description { margin: 12px 0 0; text-align: center; }
 .new-ui-part { position: absolute; padding: 0; border: 0; background: none; color: #fff; font: inherit; cursor: pointer; }
 .new-ui-part > span {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 2px 8px; border-radius: 6px;
