@@ -4,8 +4,8 @@ import { useGameInfo } from '../../stage/StageScreen'
 import { rememberSentGame, useSendGame } from '../../stage/useSendGameName'
 
 /** 게임에 보내기: which game, and the send itself. */
-export function UiSend({ root, assetId, versions, onSent, onClose }: {
-  root: string; assetId: string; versions: StageView['versions']; onSent: () => Promise<void>; onClose: () => void
+export function UiSend({ extras, root, assetId, versions, onSent, onClose }: {
+  extras: boolean; root: string; assetId: string; versions: StageView['versions']; onSent: () => Promise<void>; onClose: () => void
 }): React.JSX.Element | null {
   const version = versions.at(-1)
   const { gameId, own, gameName, picker, others } = useSendGame(root, assetId)
@@ -32,6 +32,7 @@ export function UiSend({ root, assetId, versions, onSent, onClose }: {
   return <div className="ui-send">
     <h2>게임에 보내기</h2>
     <p>{version.version}판을 {gameName}에 보냅니다.</p>
+    {extras && !gameId && !own ? <p className="hint hint-warn">연결된 게임이 없어 호환성을 확인할 수 없습니다. 말풍선과 고른 단추 표시가 든 한 벌은 최신 게임 앱에서만 열립니다.</p> : null}
     {others ? picker(sending, () => setError(null)) : null}
     {error ? <p className="hint hint-warn" role="alert">{error}</p> : sent ? <p role="status">보냈습니다. Workbench의 「방」에서 「게임 화면」을 열고, 아래의 한 벌 이름을 눌러 이 UI를 고르세요.</p> : null}
     <div className="ui-row">

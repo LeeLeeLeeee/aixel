@@ -83,6 +83,8 @@ it('크기를 바꾸면 모서리가 남고 단추 세 그림의 크기가 함�
 it.each<[string, (parts: UiParts) => unknown, string]>([
   ['맞닿은 모서리', (parts) => ({ ...parts, window: { ...parts.window, slice: [12, 7, 12, 7] } }), '1px 이상'],
   ['크기가 다른 단추', (parts) => ({ ...parts, button: { ...parts.button, hover: basicUiParts(null).window.picture } }), '크기를 같게'],
+  ['아래 테두리에 가려진 꼬리', parts => ({ bubble: { ...parts.bubble, slice: [4, 4, 4, 10] } }), '꼬리'],
+  ['너무 큰 표시', parts => ({ pointer: parts.dialog!.picture }), '12×12'],
   ['색이 아닌 값', (parts) => ({ ...parts, dialog: { ...parts.dialog, picture: { ...parts.dialog!.picture, colors: ['red'] } } }), '확인해 주세요']
 ])('%s 문서는 열지 않는다', (_name, change, message) => {
   expect(() => parseUiDocument({ version: 1, parts: change(basicUiParts(null)) })).toThrow(message)
@@ -139,7 +141,7 @@ it('보낸 묶음이 게임과 약속한 모양이고 그림이 1배 그대로�
       button: { normal: { file: 'button-normal.png' }, hover: { file: 'button-hover.png' }, pressed: { file: 'button-pressed.png' }, slice: [5, 5, 5, 6] }
     }
   })
-  for (const key of UI_PICTURE_KEYS.filter((key) => key !== 'dialog')) {
+  for (const key of UI_PICTURE_KEYS.filter((key) => pictures.includes(`${key}.png`))) {
     expect(decodePng(await publishedFile(bundle, `${key}.png`)).data).toEqual(cellsImage(unpackPicture(pictureOf(basicUiParts(null), key)!)).data)
   }
   const [row] = await summarizeAssets(lib)
@@ -149,7 +151,8 @@ it('보낸 묶음이 게임과 약속한 모양이고 그림이 1배 그대로�
 
 // game-workbench carries the same pictures: tell it when this changes.
 it('기본 한 벌의 그림이 바뀌지 않았다', () => {
-  expect(sha256(JSON.stringify(basicUiParts(null)))).toMatchInlineSnapshot(`"7f5833fdbf4eb57773f8ab2b318443b08f69f33262bcbcb58cd4b3f386de91fa"`)
+  const { window, dialog, bar, button } = basicUiParts(null)
+  expect(sha256(JSON.stringify({ window, dialog, bar, button }))).toMatchInlineSnapshot(`"7f5833fdbf4eb57773f8ab2b318443b08f69f33262bcbcb58cd4b3f386de91fa"`)
 })
 
 function boxed(width: number, height: number, area: [number, number, number, number], color: string): Rgba {

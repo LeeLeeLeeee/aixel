@@ -33,6 +33,40 @@ export const UI_ART_COLORS = {
 export const UI_ART_RAMPS = ['ksbdmlh', 'g', 'rfF'] as const
 
 export const UI_ART: Readonly<Record<UiPictureKey, readonly string[]>> = {
+  bubble: [
+    '...kkkkkkkkkk...',
+    '..klhhhhhhhhlk..',
+    '.khhhhhhhhhhhhk.',
+    'klhhhhhhhhhhhhlk',
+    ...Array<string>(8).fill('khhhhhhhhhhhhhhk'),
+    'klhhhhhhhhhhhhlk',
+    '.klhhhhhhhhhhlk.',
+    '..kllllllllllk..',
+    '...kkkkkkkkkk...'
+  ],
+  'bubble-tail': [
+    'hhhhhhhhhhhh',
+    'hhhhhhhhhhhh',
+    'hhhhhhhhhhhh',
+    'lhhhhhhhhhhl',
+    'klhhhhhhhhlk',
+    '.klhhhhhhlk.',
+    '..klhhhhlk..',
+    '...klhhlk...',
+    '....kllk....',
+    '.....kk.....'
+  ],
+  pointer: [
+    'kk......',
+    'khkk....',
+    'khhgk...',
+    'khhggkk.',
+    'khhggggk',
+    'khhggkk.',
+    'khhgk...',
+    'khkk....',
+    'kk......'
+  ],
   window: [
     '.kkkkkkkkkkkkkkkkkkkkkk.',
     'khhhhhkllllllllllkhhhhhk',

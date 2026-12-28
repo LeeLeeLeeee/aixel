@@ -1026,6 +1026,11 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   }
   const out = selection ? checked ?? await renderPixelExport(asset, selection, ctx)
     : kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
+  const receivingGame = target ?? asset.meta.profile?.gameId
+  if (asset.meta.kind === 'ui' && receivingGame && out.files.some(({ path }) => path === 'bubble.png' || path === 'pointer.png')
+    && !(await readProfile(lib, receivingGame)).uiExtras) {
+    throw new Error('받는 게임이 말풍선과 고른 단추 표시를 읽을 수 있는지 확인하지 못했습니다. 최신 게임 앱에서 이 게임을 열어 프로필을 갱신한 뒤 다시 보내세요.')
+  }
   if (!options?.modelPose && (expected || target) && selection) {
     const published = await readPublishedBundle(asset, target)
     const sent = await samePublishedBundle(asset, version, selection, published, await bundleHistory(asset, published), out)

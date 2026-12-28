@@ -11,18 +11,21 @@ import { UI_ART, UI_ART_COLORS, UI_ART_RAMPS } from './uiArt'
 export const UI_METHOD = 'ui'
 export const UI_STAGE = '01-ui'
 
-export const UI_PARTS = ['window', 'dialog', 'bar', 'button'] as const
+export const DEFAULT_UI_PARTS = ['window', 'dialog', 'bar', 'button'] as const
+export const UI_PARTS = [...DEFAULT_UI_PARTS, 'bubble', 'pointer'] as const
 export type UiPart = (typeof UI_PARTS)[number]
-export const UI_PART_LABELS: Readonly<Record<UiPart, string>> = { window: '창', dialog: '대화 상자', bar: '막대', button: '단추' }
+export const UI_PART_LABELS: Readonly<Record<UiPart, string>> = { window: '창', dialog: '대화 상자', bar: '막대', button: '단추', bubble: '말풍선', pointer: '고른 단추 표시' }
 
 /** Also the picture's file name in the bundle, without `.png`. */
-export const UI_PICTURE_KEYS = ['window', 'dialog', 'bar-frame', 'bar-fill', 'button-normal', 'button-hover', 'button-pressed'] as const
+export const UI_PICTURE_KEYS = ['window', 'dialog', 'bar-frame', 'bar-fill', 'button-normal', 'button-hover', 'button-pressed', 'bubble', 'bubble-tail', 'pointer'] as const
 export type UiPictureKey = (typeof UI_PICTURE_KEYS)[number]
 export const UI_PICTURE_LABELS: Readonly<Record<UiPictureKey, string>> = {
-  window: '창', dialog: '대화 상자', 'bar-frame': '틀', 'bar-fill': '채움', 'button-normal': '보통', 'button-hover': '올림', 'button-pressed': '누름'
+  window: '창', dialog: '대화 상자', 'bar-frame': '틀', 'bar-fill': '채움', 'button-normal': '보통', 'button-hover': '올림', 'button-pressed': '누름',
+  bubble: '몸통', 'bubble-tail': '꼬리', pointer: '고른 단추 표시'
 }
 export const UI_PART_PICTURES: Readonly<Record<UiPart, readonly UiPictureKey[]>> = {
-  window: ['window'], dialog: ['dialog'], bar: ['bar-frame', 'bar-fill'], button: ['button-normal', 'button-hover', 'button-pressed']
+  window: ['window'], dialog: ['dialog'], bar: ['bar-frame', 'bar-fill'], button: ['button-normal', 'button-hover', 'button-pressed'],
+  bubble: ['bubble', 'bubble-tail'], pointer: ['pointer']
 }
 export const partOfPicture = (key: UiPictureKey): UiPart => UI_PARTS.find((part) => UI_PART_PICTURES[part].includes(key))!
 
@@ -41,6 +44,8 @@ export interface UiSliced { picture: UiPicture; slice: UiEdges }
 export interface UiPartValues {
   window: UiSliced
   dialog: UiSliced
+  bubble: UiSliced & { tail: UiPicture }
+  pointer: UiPicture
   bar: { frame: UiSliced; fill: UiSliced; inset: UiEdges }
   button: { normal: UiPicture; hover: UiPicture; pressed: UiPicture; slice: UiEdges }
 }
@@ -104,6 +109,19 @@ export function sliced(cells: UiCells, [left, top, right, bottom]: UiEdges, widt
   }).flat() }
 }
 
+/** The tail covers the lower border of the body. */
+export function bubbleCells(bubble: UiPartValues['bubble'], width: number, height: number): UiCells {
+  const body = sliced(unpackPicture(bubble.picture), bubble.slice, Math.max(width, bubble.tail.width), height)
+  const tail = unpackPicture(bubble.tail)
+  const top = body.height - bubble.slice[3]
+  const left = Math.floor((body.width - tail.width) / 2)
+  const cells = body.cells.concat(Array<string | null>((tail.height - bubble.slice[3]) * body.width).fill(null))
+  tail.cells.forEach((color, i) => {
+    if (color) cells[(top + Math.floor(i / tail.width)) * body.width + left + i % tail.width] = color
+  })
+  return { width: body.width, height: top + tail.height, cells }
+}
+
 /** The place of a bar's fill inside a frame of this size. */
 export const fillPlace = ([left, top, right, bottom]: UiEdges, width: number, height: number) =>
   ({ x: left, y: top, width: Math.max(1, width - left - right), height: Math.max(1, height - top - bottom) })
@@ -127,7 +145,9 @@ export function barCells({ frame, fill, inset }: UiPartValues['bar'], width: num
 
 export function pictureOf(parts: UiParts, key: UiPictureKey): UiPicture | null {
   switch (key) {
-    case 'window': case 'dialog': return parts[key]?.picture ?? null
+    case 'window': case 'dialog': case 'bubble': return parts[key]?.picture ?? null
+    case 'pointer': return parts.pointer ?? null
+    case 'bubble-tail': return parts.bubble?.tail ?? null
     case 'bar-frame': return parts.bar?.frame.picture ?? null
     case 'bar-fill': return parts.bar?.fill.picture ?? null
     case 'button-normal': return parts.button?.normal ?? null
@@ -138,7 +158,8 @@ export function pictureOf(parts: UiParts, key: UiPictureKey): UiPicture | null {
 
 export function sliceOf(parts: UiParts, key: UiPictureKey): UiEdges | null {
   switch (key) {
-    case 'window': case 'dialog': return parts[key]?.slice ?? null
+    case 'window': case 'dialog': case 'bubble': return parts[key]?.slice ?? null
+    case 'pointer': case 'bubble-tail': return pictureOf(parts, key) ? [0, 0, 0, 0] : null
     case 'bar-frame': return parts.bar?.frame.slice ?? null
     case 'bar-fill': return parts.bar?.fill.slice ?? null
     default: return parts.button?.slice ?? null
@@ -149,7 +170,9 @@ export function sliceOf(parts: UiParts, key: UiPictureKey): UiEdges | null {
 export function withPicture(parts: UiParts, key: UiPictureKey, picture: UiPicture): UiParts {
   const { bar, button } = parts
   switch (key) {
-    case 'window': case 'dialog': { const part = parts[key]; return part ? { ...parts, [key]: { ...part, picture } } : parts }
+    case 'window': case 'dialog': case 'bubble': { const part = parts[key]; return part ? { ...parts, [key]: { ...part, picture } } : parts }
+    case 'pointer': return parts.pointer ? { ...parts, pointer: picture } : parts
+    case 'bubble-tail': return parts.bubble ? { ...parts, bubble: { ...parts.bubble, tail: picture } } : parts
     case 'bar-frame': return bar ? { ...parts, bar: { ...bar, frame: { ...bar.frame, picture } } } : parts
     case 'bar-fill': return bar ? { ...parts, bar: { ...bar, fill: { ...bar.fill, picture } } } : parts
     case 'button-normal': return button ? { ...parts, button: { ...button, normal: picture } } : parts
@@ -161,6 +184,13 @@ export function withPicture(parts: UiParts, key: UiPictureKey, picture: UiPictur
 export function withSlice(parts: UiParts, key: UiPictureKey, slice: UiEdges): UiParts {
   const { bar, button } = parts
   switch (key) {
+    case 'pointer': case 'bubble-tail': return parts
+    case 'bubble': {
+      if (!parts.bubble) return parts
+      const limit = Math.min(16, parts.bubble.tail.height - 1)
+      const [l, t, r, b] = slice
+      return { ...parts, bubble: { ...parts.bubble, slice: [Math.min(16, l), Math.min(16, t), Math.min(16, r), Math.min(limit, b)] } }
+    }
     case 'window': case 'dialog': { const part = parts[key]; return part ? { ...parts, [key]: { ...part, slice } } : parts }
     case 'bar-frame': return bar ? { ...parts, bar: { ...bar, frame: { ...bar.frame, slice } } } : parts
     case 'bar-fill': return bar ? { ...parts, bar: { ...bar, fill: { ...bar.fill, slice } } } : parts
@@ -174,19 +204,27 @@ export const edgesFit = ([left, top, right, bottom]: UiEdges, { width, height }:
 
 /** The least size a picture can take: its corners and one pixel, and for a bar's frame room for its fill. */
 export function leastSize(parts: UiParts, key: UiPictureKey): { width: number; height: number } {
+  if (key === 'bubble-tail' && parts.bubble) return { width: 1, height: parts.bubble.slice[3] + 1 }
   const [left, top, right, bottom] = sliceOf(parts, key) ?? [0, 0, 0, 0]
   const [l, t, r, b] = key === 'bar-frame' && parts.bar ? parts.bar.inset : [0, 0, 0, 0]
   return { width: Math.max(left + right, l + r) + 1, height: Math.max(top + bottom, t + b) + 1 }
 }
 
+export const maxSide = (key: UiPictureKey): number => key === 'pointer' ? 12 : key === 'bubble-tail' ? 32 : UI_SIDE.max
+
 /** A picture made larger or smaller between its corners. The three pictures of a button keep one size. */
 export function resizedPicture(parts: UiParts, key: UiPictureKey, width: number, height: number): UiParts {
   const keys = partOfPicture(key) === 'button' ? UI_PART_PICTURES.button : [key]
   const least = leastSize(parts, key)
-  const w = Math.min(UI_SIDE.max, Math.max(least.width, width))
-  const h = Math.min(UI_SIDE.max, Math.max(least.height, height))
+  const w = Math.min(maxSide(key), Math.max(least.width, width))
+  const h = Math.min(maxSide(key), Math.max(least.height, height))
   return keys.reduce((now, id) => {
     const picture = pictureOf(now, id)
+    if (picture && (id === 'pointer' || id === 'bubble-tail')) {
+      const { cells } = unpackPicture(picture)
+      const cropped = Array.from({ length: w * h }, (_, i) => i % w < picture.width ? cells[Math.floor(i / w) * picture.width + i % w] ?? null : null)
+      return withPicture(now, id, packPicture({ width: w, height: h, cells: cropped }))
+    }
     const slice = sliceOf(now, id)
     return picture && slice ? withPicture(now, id, packPicture(sliced(unpackPicture(picture), slice, w, h))) : now
   }, parts)
@@ -198,7 +236,7 @@ export const uiColors = (parts: UiParts): string[] =>
 /** What stops this set from being confirmed, most telling first. */
 export function uiProblems({ parts }: UiDocument, palette: readonly string[] | null): string[] {
   const have = UI_PARTS.filter((part) => parts[part])
-  if (!have.length) return ['창, 대화 상자, 막대, 단추 가운데 하나는 있어야 합니다.']
+  if (!have.length) return ['그림을 하나 이상 넣어 주세요.']
   const problems = have.flatMap((part) => UI_PART_PICTURES[part].flatMap((key) =>
     pictureOf(parts, key)!.colors.length ? [] : [`${pictureName(key)} 그림이 비었습니다.`]))
   const outside = palette ? uiColors(parts).filter((color) => !palette.includes(color)) : []
@@ -260,7 +298,9 @@ export function basicUiParts(palette: readonly string[] | null): UiPartValues {
     window: { picture: picture('window'), slice: edges('window') },
     dialog: { picture: picture('dialog'), slice: edges('dialog') },
     bar: { frame: { picture: picture('bar-frame'), slice: edges('frame') }, fill: { picture: picture('bar-fill'), slice: edges('fill') }, inset: [3, 2, 3, 2] },
-    button: { normal: picture('button-normal'), hover: picture('button-hover'), pressed: picture('button-pressed'), slice: edges('button') }
+    button: { normal: picture('button-normal'), hover: picture('button-hover'), pressed: picture('button-pressed'), slice: edges('button') },
+    bubble: { picture: picture('bubble'), slice: [4, 4, 4, 4], tail: picture('bubble-tail') },
+    pointer: picture('pointer')
   }
 }
 
@@ -308,13 +348,15 @@ export interface UiRunDetail {
   changedSince: boolean
 }
 
-export function uiPartsJson({ parts: { window, dialog, bar, button } }: UiDocument) {
+export function uiPartsJson({ parts: { window, dialog, bar, button, bubble, pointer } }: UiDocument) {
   const file = (key: UiPictureKey) => ({ file: `${key}.png` })
   return {
     ...(window && { window: { ...file('window'), slice: window.slice } }),
     ...(dialog && { dialog: { ...file('dialog'), slice: dialog.slice } }),
     ...(bar && { bar: { frame: { ...file('bar-frame'), slice: bar.frame.slice }, fill: { ...file('bar-fill'), slice: bar.fill.slice }, inset: bar.inset } }),
-    ...(button && { button: { normal: file('button-normal'), hover: file('button-hover'), pressed: file('button-pressed'), slice: button.slice } })
+    ...(button && { button: { normal: file('button-normal'), hover: file('button-hover'), pressed: file('button-pressed'), slice: button.slice } }),
+    ...(bubble && { bubble: { ...file('bubble'), slice: bubble.slice, tail: file('bubble-tail') } }),
+    ...(pointer && { pointer: file('pointer') })
   }
 }
 
@@ -350,6 +392,19 @@ function readSliced(value: unknown, what: string): UiSliced {
 const READ: { [P in UiPart]: (value: unknown) => UiPartValues[P] } = {
   window: (value) => readSliced(value, '창'),
   dialog: (value) => readSliced(value, '대화 상자'),
+  bubble(value) {
+    const body = readSliced(value, '말풍선 몸통')
+    const tail = readPicture(record(value, '말풍선').tail, '말풍선 꼬리')
+    if (Math.max(...body.slice) > 16 || Math.max(tail.width, tail.height) > maxSide('bubble-tail') || tail.height <= body.slice[3]) {
+      throw new Error('말풍선 테두리는 16픽셀 이내, 꼬리는 32×32 이내로 아래 테두리보다 길게 그리세요.')
+    }
+    return { ...body, tail }
+  },
+  pointer(value) {
+    const picture = readPicture(value, '고른 단추 표시')
+    if (Math.max(picture.width, picture.height) > maxSide('pointer')) throw new Error('고른 단추 표시는 12×12 이내여야 합니다.')
+    return picture
+  },
   bar(value) {
     const raw = record(value, '막대')
     const frame = readSliced(raw.frame, '막대 틀')

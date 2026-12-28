@@ -25,6 +25,7 @@ export interface GameProfile {
   referenceHeight: number | null
   /** The game screen's height in pixels (W154 D2); only guides a new character's size. */
   screenHeight?: number
+  uiExtras?: true
   characters: { name: string; file: string; player?: boolean; gameScale?: number }[]
   items: { name: string; file: string; grip: { x: number; y: number } }[]
 }
@@ -56,6 +57,7 @@ export function parseGameProfile(value: unknown): GameProfile {
     style: raw.style === undefined ? null : asNullableString(raw.style, '게임 프로필 style'),
     ...(raw.styleRef === undefined ? {} : { styleRef: raw.styleRef === null ? null : parseStyleRef(raw.styleRef) }),
     referenceHeight: raw.referenceHeight === null ? null : asInt(raw.referenceHeight, '게임 프로필 referenceHeight', 1),
+    ...(raw.uiExtras === true && { uiExtras: true }),
     ...(raw.screenHeight === undefined ? {} : { screenHeight: asInt(raw.screenHeight, '게임 프로필 screenHeight', 1) }),
     characters: asArray(raw.characters, '게임 프로필 characters').map((entry, i) => {
       const c = asRecord(entry, `characters[${i}]`)
@@ -81,6 +83,6 @@ export function parseGameProfile(value: unknown): GameProfile {
 /** Drawing snapshots keep the pinned profile without live floor depth and the screen height, which only guides new sizes. */
 export function drawingProfile(profile: GameProfile | null): GameProfile | null {
   if (!profile) return null
-  const { floorThickness: _live, screenHeight: _screen, ...snapshot } = profile
+  const { floorThickness: _live, screenHeight: _screen, uiExtras: _ui, ...snapshot } = profile
   return snapshot
 }

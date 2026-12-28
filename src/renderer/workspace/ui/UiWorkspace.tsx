@@ -120,7 +120,7 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
     next={ai.waiting ? { id: 'take', label: 'AI 그림 쓰기', disabledWhy: locked ?? (detail ? null : 'AI 그림을 읽는 중입니다.'), run: () => void ai.take() }
       : version && stage.draft?.matchesLatest ? { id: 'send', label: '게임에 보내기', disabledWhy: locked, run: () => setSending(true) }
       : { id: 'confirm', label: '판으로 확정', disabledWhy: locked ?? stage.confirmWhy, run: () => void confirm() }}
-    side={sending ? <UiSend root={root} assetId={assetId} versions={stage.versions} onClose={() => setSending(false)}
+    side={sending ? <UiSend extras={!!(parts.bubble || parts.pointer)} root={root} assetId={assetId} versions={stage.versions} onClose={() => setSending(false)}
       onSent={async () => applyStage(await window.aixelStages.readStage(target), stageId)} /> : undefined}
     bar={<>
       <IconButton icon="wand" label="AI에게 요청" aria-expanded={asking} onClick={() => setAsking(!asking)} />
@@ -140,7 +140,7 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
     </>}
     tools={<>
       <IconButton icon="eye" label="써 보기" tip="right" pressed={!canDraw} onClick={() => setDrawing(false)} />
-      {TOOLS.map(([id, icon, name]) => <IconButton key={id} icon={icon} label={name} tip="right" pressed={canDraw && tool === id}
+      {TOOLS.map(([id, icon, name]) => <IconButton key={id} icon={icon} label={id === 'lines' && (picture === 'pointer' || picture === 'bubble-tail') ? '그림 크기 바꾸기' : name} tip="right" pressed={canDraw && tool === id}
         disabledWhy={shown[part] ? null : `${label} 그림 없음`} onClick={() => { setTool(id); setDrawing(true) }} />)}
     </>}
     canvas={<>
@@ -171,6 +171,7 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
             ? changedParts(parts, { [id]: null }) : parts, `${UI_PART_LABELS[id]} 빼기`)} />)}
       </section>
       {canDraw ? <section aria-label="색">
+        {picture === 'bubble-tail' && shown.bubble ? <p>위에서 {shown.bubble.slice[3]}줄은 몸통 아래 테두리에 겹칩니다.</p> : null}
         <h3>색</h3>
         <EffectSwatches colors={colors} color={color} custom={!palette && colors.length < UI_LETTERS.length} onColor={(next) => { setInk(next); setTool('pencil') }} />
       </section> : null}

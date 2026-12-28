@@ -86,7 +86,7 @@ const pictureFile = (name: string) => /\.png$/i.test(name) && !/_(?:n|albedo)\.p
 
 async function thumbnail(root: string, dir: string, name: string, doc: Record<string, unknown> | undefined, files: string[]) {
   const parts = record(doc?.parts)
-  const uiPictures = [parts?.window, parts?.dialog, record(parts?.bar)?.frame, record(parts?.button)?.normal]
+  const uiPictures = [parts?.window, parts?.dialog, record(parts?.bar)?.frame, record(parts?.button)?.normal, parts?.bubble, parts?.pointer]
     .flatMap(value => word(record(value)?.file) ?? [])
   const preferred = ['기준그림.png', name + '.png', 'map-preview.png', 'tiles.png', 'idle.png', ...uiPictures, ...files.sort()]
   for (const candidate of new Set(preferred)) {

@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
@@ -94,7 +94,7 @@ test('UI 한 벌을 AI 없이 만들어 써 보고, 고치고, AI 그림을 받�
       await button('게임 UI').click()
       await page.getByRole('combobox', { name: '게임 프로필' }).selectOption('lantern')
       await expect(page.locator('.new-ui-part[aria-pressed="true"]')).toHaveCount(4)
-      await expect(page.getByText('창, 대화 상자, 체력 막대, 단추를 한 벌로 만듭니다.')).toBeVisible()
+      await expect(page.getByText('창, 대화 상자, 체력 막대, 단추에 말풍선과 고른 단추 표시를 더할 수 있습니다.')).toBeVisible()
       await shot(page, '1-new')
       await page.locator('.new-ui-part').filter({ hasText: '대화 상자' }).click()
       await expect(page.locator('.new-ui-part[aria-pressed="true"]')).toHaveCount(3)
@@ -374,6 +374,53 @@ test('부분 빼기 답을 받기 전에도 단추 그림 크기를 끌 수 있�
         await release()
       }
       await expect.poll(async () => (await saved(asset)).parts.button!.normal.width).toBe(width + 2)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('말풍선과 고른 단추 표시를 더한 한 벌은 받는 쪽이 읽을 수 있을 때만 보낸다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w284-'))
+  try {
+    const { app, page, lib } = await start(temp)
+    try {
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await openNewAsset(page)
+      await button('게임 UI').click()
+      await page.getByRole('combobox', { name: '게임 프로필' }).selectOption('lantern')
+      await page.locator('.new-ui-part[data-part=bubble]').click()
+      await page.locator('.new-ui-part[data-part=pointer]').click()
+      await shot(page, '3-new')
+      await button('게임 UI 만들기').click()
+      const used = (part: string) => page.locator(`.ui-used[data-part="${part}"]`)
+      await expect(used('bubble')).toBeVisible()
+      const asset = await openAsset(lib, (await listAssetIds(lib))[0])
+      await shot(page, '3-kit')
+      await used('bubble').dblclick()
+      await button('꼬리').click()
+      await expect(page.locator('.ui-line')).toHaveCount(0)
+      await shot(page, '3-tail')
+      await button('써 보기').click()
+      await used('pointer').dblclick()
+      await expect(page.locator('.ui-line')).toHaveCount(0)
+      await shot(page, '3-pointer')
+      await button('판으로 확정').click()
+      await button('게임에 보내기').click()
+      const send = page.locator('.ui-send').getByRole('button', { name: '보내기', exact: true })
+      await send.click()
+      await expect(page.locator('.ui-send [role=alert]')).toContainText('최신 게임 앱')
+      const path = join(libraryPaths.profiles(lib.root), 'lantern.json')
+      await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), uiExtras: true }))
+      await send.click()
+      await expect.poll(async () => (await readPublishedBundle(asset))?.exportJson.exportVersion).toBe(1)
+      const bundle = (await readPublishedBundle(asset))!
+      expect(JSON.parse((await publishedFile(bundle, 'asset.json')).toString()).parts).toMatchObject({
+        bubble: { file: 'bubble.png', tail: { file: 'bubble-tail.png' } }, pointer: { file: 'pointer.png' }
+      })
     } finally {
       await app.close()
     }

@@ -1,6 +1,6 @@
 import { useMemo, useRef, type CSSProperties, type PointerEvent } from 'react'
 import { linePoints } from '../../../core/methods/pixel/tools/line'
-import { leastSize, paintPicture, partOfPicture, pictureName, pictureOf, resizedPicture, sliceOf, UI_SIDE, unpackPicture, withPicture, withSlice, type UiEdges, type UiParts, type UiPictureKey } from '../../../shared/ui'
+import { leastSize, paintPicture, partOfPicture, pictureName, pictureOf, resizedPicture, sliceOf, maxSide, unpackPicture, withPicture, withSlice, type UiEdges, type UiParts, type UiPictureKey } from '../../../shared/ui'
 import { DragHandle } from '../effects/DragHandle'
 import { useUiPreview, type UiGesture } from './useUiEdits'
 import { UiPicture, useBoxSize } from './UiPicture'
@@ -87,7 +87,7 @@ function EdgeLines({ gesture, parts, picture: key, kind, zoom, disabled }: {
   const put = (whole: UiParts, next: UiEdges): UiParts => kind === 'inset' ? whole.bar ? { ...whole, bar: { ...whole.bar, inset: next } } : whole : withSlice(whole, key, next)
   const edges = edgesOf(parts)
   const picture = pictureOf(parts, key)
-  if (!edges || !picture) return null
+  if (!edges || !picture || key === 'pointer' || key === 'bubble-tail') return null
   const sides = [picture.width, picture.height, picture.width, picture.height]
   const move = (side: number, by: number) => (parts: UiParts): UiParts => {
     const from = edgesOf(parts)
@@ -126,7 +126,7 @@ function SizeHandle({ gesture, saved, picture: key, zoom, width, height, disable
     const base = pictureOf(parts, key)
     return base && (dx || dy) ? resizedPicture(parts, key, base.width + dx, base.height + dy) : parts
   }
-  return <DragHandle name="picture-size" label="그림 크기" value={`${width}×${height}px, ${least.width}×${least.height}부터 ${UI_SIDE.max}까지`} disabled={disabled}
+  return <DragHandle name="picture-size" label="그림 크기" value={`${width}×${height}px, ${least.width}×${least.height}부터 ${maxSide(key)}까지`} disabled={disabled}
     className="ui-handle ui-handle-size" style={{ left: width * zoom, top: height * zoom }}
     start={() => ({
       move: (dx, dy) => gesture.show(resize(Math.round(dx / zoom), Math.round(dy / zoom))),

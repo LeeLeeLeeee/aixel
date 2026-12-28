@@ -26,7 +26,7 @@ type Scope = z.infer<typeof payload>
 
 /** Colours one picture takes when the asset has no palette. */
 const OWN_COLORS = 16
-const RULES: Readonly<Record<UiPart, string>> = { window: 'UI 창', dialog: 'UI 대화 상자', bar: 'UI 막대', button: 'UI 단추' }
+const RULES: Readonly<Record<UiPart, string>> = { window: 'UI 창', dialog: 'UI 대화 상자', bar: 'UI 막대', button: 'UI 단추', bubble: 'UI 말풍선', pointer: 'UI 고른 단추 표시' }
 
 /** The part drawn on: the one in the set, or the built-in one's sizes when the set has none. */
 const sizedParts = (parts: UiParts, part: UiPart): UiParts => parts[part] ? parts : { ...parts, [part]: basicUiParts(null)[part] }
@@ -48,6 +48,7 @@ function guide(board: { width: number; height: number }, { x, y, width, height }
 }
 
 function sidesProblem(image: Rgba, { x, y, width, height }: ReturnType<typeof placeOf>, key: UiPictureKey): string[] {
+  if (key === 'pointer' || key === 'bubble-tail') return []
   const some = (cells: [number, number][]): boolean => cells.some(([cx, cy]) => pixelAt(image, cx, cy))
   const column = (at: number): [number, number][] => Array.from({ length: height }, (_, i) => [at, y + i])
   const row = (at: number): [number, number][] => Array.from({ length: width }, (_, i) => [x + i, at])
@@ -60,7 +61,10 @@ function sidesProblem(image: Rgba, { x, y, width, height }: ReturnType<typeof pl
 const cornerWords = ([left, top, right, bottom]: UiEdges): string => `왼쪽 ${left}칸, 위 ${top}줄, 오른쪽 ${right}칸, 아래 ${bottom}줄`
 
 async function jobOf(parts: UiParts, part: UiPart, asset: AssetHandle): Promise<StillJob> {
-  const { width, height } = pictureOf(parts, UI_PART_PICTURES[part][0])!
+  const first = pictureOf(parts, UI_PART_PICTURES[part][0])!
+  const tail = part === 'bubble' ? parts.bubble?.tail : null
+  const width = Math.max(first.width, tail?.width ?? 0)
+  const height = Math.max(first.height, tail?.height ?? 0)
   const palette = (await readAssetPalette(asset))?.colors ?? null
   const zoom = stillZoom({ width, height })
   return {
@@ -140,6 +144,11 @@ export const uiRuns: MethodRuns<UiDocument> = {
       given.push('set.png: 같은 한 벌의 다른 그림입니다. 요청에 다른 말이 없으면 재질, 외곽선, 빛의 방향을 여기에 맞춥니다.')
     }
     for (const key of UI_PART_PICTURES[part]) {
+      if (key === 'pointer') continue
+      if (key === 'bubble-tail') {
+        given.push(`꼬리의 위 ${parts.bubble!.slice[3]}줄이 몸통의 아래 테두리에 겹칩니다.`)
+        continue
+      }
       given.push(`${pictureName(key)}의 모서리: ${cornerWords(fitted(sliceOf(parts, key)!, placeOf(parts, key)))}. view 그림의 왼쪽에 짙게 보이는 네 곳입니다.`)
     }
     return prepareStills(ctx.directory, job, { ...ctx, worker: ctx.run.worker }, {

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { hexRgb } from '../../../shared/layered/color'
-import { barCells, fillPlace, leastSize, sliced, UI_PART_LABELS, UI_PART_PICTURES, UI_PARTS, unpackPicture, type UiCells, type UiEdges, type UiPart, type UiParts } from '../../../shared/ui'
+import { barCells, bubbleCells, fillPlace, leastSize, sliced, UI_PART_LABELS, UI_PART_PICTURES, UI_PARTS, unpackPicture, type UiCells, type UiEdges, type UiPart, type UiParts } from '../../../shared/ui'
 import { DragHandle } from '../effects/DragHandle'
 import { useUiPreview, type UiGesture } from './useUiEdits'
 import { UiPicture, useBoxSize } from './UiPicture'
@@ -13,11 +13,12 @@ export const UI_USE: UiUse = { sizes: {}, ratio: 0.7 }
 /** A small game screen the parts are tried on, in picture pixels. */
 export const UI_SCENE = { width: 320, height: 176 }
 export const UI_PLACES: Readonly<Record<UiPart, { x: number; y: number; width: number; height: number | null }>> = {
-  bar: { x: 8, y: 8, width: 112, height: null }, button: { x: 8, y: 44, width: 72, height: 24 },
+  bar: { x: 8, y: 8, width: 112, height: null }, button: { x: 42, y: 32, width: 72, height: 24 },
+  pointer: { x: 24, y: 40, width: 12, height: 12 }, bubble: { x: 8, y: 66, width: 112, height: 32 },
   window: { x: 136, y: 8, width: 176, height: 96 }, dialog: { x: 8, y: 114, width: 304, height: 54 }
 }
 const MARGIN = 8
-const WORDS: Partial<Record<UiPart, string>> = { window: '소지품', dialog: '문은 잠겨 있다. 열쇠는 우물가 노인에게 있다고 한다.', button: '확인' }
+const WORDS: Partial<Record<UiPart, string>> = { window: '소지품', dialog: '문은 잠겨 있다. 열쇠는 우물가 노인에게 있다고 한다.', button: '확인', bubble: '여기야!' }
 
 /** The height Neo둥근모 is drawn at, so that its dots are the picture's dots. */
 const UI_WORDS_PX = 16
@@ -41,7 +42,8 @@ export function UiScene({ gesture, saved, use, setUse, only, state = 'normal', p
   const box = useRef<HTMLDivElement>(null)
   const room = useBoxSize(box)
   const parts = useUiPreview(gesture, saved)
-  const view = only ? { width: UI_PLACES[only].width + MARGIN * 2, height: (UI_PLACES[only].height ?? 16) + MARGIN * 2 } : UI_SCENE
+  const tail = only === 'bubble' && parts.bubble ? parts.bubble.tail.height - parts.bubble.slice[3] : 0
+  const view = only ? { width: UI_PLACES[only].width + MARGIN * 2, height: (UI_PLACES[only].height ?? 16) + tail + MARGIN * 2 } : UI_SCENE
   const scale = Math.max(1, Math.floor(Math.min(room.width / view.width, room.height / view.height)))
   const seen = only ? { width: Math.max(view.width, Math.floor(room.width / scale)), height: Math.max(view.height, Math.floor(room.height / scale)) } : view
   return <div className="ui-scene-box" ref={box}>
@@ -59,17 +61,21 @@ function UsedPart({ part, parts, place, seen, scale, use, setUse, rest, picked, 
 }): React.JSX.Element | null {
   const [over, setOver] = useState(false)
   const [down, setDown] = useState(false)
-  const { window, dialog, bar, button } = parts
+  const { window, dialog, bar, button, bubble, pointer } = parts
+  const tail = part === 'bubble' && bubble ? bubble.tail.height - bubble.slice[3] : 0
   const state = down ? 'pressed' : over ? 'hover' : rest
   const least = leastSize(parts, UI_PART_PICTURES[part][0])
   const within = (size: { width: number; height: number }) => ({
-    width: Math.max(least.width, Math.min(seen.width - place.x, size.width)), height: Math.max(least.height, Math.min(seen.height - place.y, size.height))
+    width: Math.max(least.width, Math.min(seen.width - place.x, size.width)), height: Math.max(least.height, Math.min(seen.height - place.y - tail, size.height))
   })
   const { width, height } = within(use.sizes[part] ?? { width: UI_PLACES[part].width, height: UI_PLACES[part].height ?? bar?.frame.picture.height ?? 0 })
-  const plain = part === 'window' ? window : part === 'dialog' ? dialog
+  const plain = part === 'window' ? window : part === 'dialog' ? dialog : part === 'bubble' ? bubble
     : button && { picture: button[state], slice: button.slice }
-  if (part === 'bar' ? !bar : !plain) return null
-  const cells = part === 'bar' ? barCells(bar!, width, use.ratio, height) : sliced(unpackPicture(plain!.picture), plain!.slice, width, height)
+  const cells = part === 'bar' ? bar && barCells(bar, width, use.ratio, height)
+    : part === 'pointer' ? pointer && unpackPicture(pointer)
+    : part === 'bubble' ? bubble && bubbleCells(bubble, width, height)
+    : plain && sliced(unpackPicture(plain.picture), plain.slice, width, height)
+  if (!cells) return null
   const label = UI_PART_LABELS[part]
   const resize = (next: { width: number; height: number }): void => setUse({ ...use, sizes: { ...use.sizes, [part]: within(next) } })
   const setRatio = (ratio: number): void => setUse({ ...use, ratio: Math.max(0, Math.min(1, ratio)) })
@@ -81,14 +87,14 @@ function UsedPart({ part, parts, place, seen, scale, use, setUse, rest, picked, 
     onPointerEnter={() => setOver(true)} onPointerLeave={() => { setOver(false); setDown(false) }}
     onPointerDown={() => { onPick(part); setDown(true) }} onPointerUp={() => setDown(false)} onDoubleClick={() => onOpen(part)}>
     <UiPicture cells={cells} scale={scale} label={part === 'bar' ? `${label} ${Math.round(use.ratio * 100)}%` : label} />
-    {words ? <span className={`ui-words ui-words-${part}`} style={{ color: wordColor(cells), fontSize: UI_WORDS_PX * scale, padding: slice.map((_, i) => `${slice[(i + 1) % 4] * scale}px`).join(' ') }}>{words}</span> : null}
+    {words ? <span className={`ui-words ui-words-${part}`} style={{ bottom: tail * scale, color: wordColor(cells), fontSize: UI_WORDS_PX * scale, padding: slice.map((_, i) => `${slice[(i + 1) % 4] * scale}px`).join(' ') }}>{words}</span> : null}
     {part === 'bar' && fill ? <DragHandle label="채움 끝" value={`${Math.round(use.ratio * 100)}%`} className="ui-handle ui-handle-fill" name="fill"
       style={{ left: (fill.x + Math.round(fill.width * use.ratio)) * scale, top: (fill.y + fill.height / 2) * scale }}
       start={() => ({ move: (dx) => setRatio(use.ratio + dx / scale / fill.width), end: () => undefined, cancel: () => setUse(use) })}
       nudge={(dx, _, big) => setRatio(use.ratio + dx * (big ? 0.1 : 0.01))} /> : null}
-    <DragHandle label={`${label} 늘리기`} value={`${cells.width}×${cells.height}`} className="ui-handle ui-handle-size" name={`size-${part}`}
+    {part !== 'pointer' ? <DragHandle label={`${label} 늘리기`} value={`${cells.width}×${cells.height}`} className="ui-handle ui-handle-size" name={`size-${part}`}
       style={{ left: cells.width * scale, top: cells.height * scale }}
       start={() => ({ move: (dx, dy) => resize({ width: width + Math.round(dx / scale), height: height + Math.round(dy / scale) }), end: () => undefined, cancel: () => setUse(use) })}
-      nudge={(dx, dy, big) => resize({ width: width + dx * (big ? 8 : 1), height: height + dy * (big ? 8 : 1) })} />
+      nudge={(dx, dy, big) => resize({ width: width + dx * (big ? 8 : 1), height: height + dy * (big ? 8 : 1) })} /> : null}
   </div>
 }

@@ -10,7 +10,7 @@ import type { AssetRow } from '../../shared/api'
 import type { NewAssetRequest, PlannedAs } from '../../shared/openRequest'
 import { BACKGROUND_FULL_HD, BACKGROUND_PAINT_STAGE, paintKindProblem, pixelScreen, paintSettingsProblem, type PaintSize } from '../../shared/paint'
 import { gameLabel, NO_PROFILE_DEFAULTS, type InputVersionRef, type StageDefaults } from '../../shared/stages'
-import { UI_METHOD, UI_PARTS, UI_STAGE, type UiPart } from '../../shared/ui'
+import { UI_METHOD, DEFAULT_UI_PARTS, UI_STAGE, type UiPart } from '../../shared/ui'
 import { KIND_CARDS, kindSettingsProblem, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
 import { roomCompatibilityWarning } from '../../shared/profileCompatibility'
 import type { EffectTemplate } from '../../shared/effectLayerTemplates'
@@ -325,7 +325,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const layersEffect = kind === 'effect' && effectMode === 'layers'
   /** W209: a UI set starts from the basic pictures, with no design run and no method pick. */
   const uiSet = kind === 'ui'
-  const [uiParts, setUiParts] = useState<UiPart[]>([...UI_PARTS])
+  const [uiParts, setUiParts] = useState<UiPart[]>([...DEFAULT_UI_PARTS])
   const specialEffect = valueEffect || effectSet || layersEffect || uiSet
   const [effectChoice, setEffectChoice] = useState<EffectLayeredChoice>(EFFECT_LAYERED_START)
   const [effectTemplate, setEffectTemplate] = useState<EffectTemplate | null>(null)
