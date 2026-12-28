@@ -1,11 +1,11 @@
-import { chmod, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { KeyRing } from '../../src/core/ai/keys'
 import type { AssetHandle } from '../../src/core/asset'
 import { publishedFile, readPublishedBundle } from '../../src/core/exportBundle'
 import { sha256 } from '../../src/core/hash'
-import type { Library } from '../../src/core/library'
+import { libraryPaths, type Library } from '../../src/core/library'
 import { createUiAsset, editUi } from '../../src/core/methods/ui'
 import { cellsImage } from '../../src/core/methods/ui/picture'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
@@ -17,7 +17,7 @@ import { summarizeAssets } from '../../src/core/summary'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
 import {
   barCells, basicUiParts, blankUiPart, changedParts, packPicture, paintPicture, parseUiDocument, pictureOf, resizedPicture, sliced, UI_PARTS, UI_PICTURE_KEYS, UI_STAGE, uiColors, uiPartsInPalette,
-  unpackPicture, withPicture, type UiCells, type UiDocument, type UiParts, type UiRunDetail
+  unpackPicture, withPicture, type UiCells, type UiDocument, type UiPart, type UiParts, type UiRunDetail
 } from '../../src/shared/ui'
 import { tempDir, tempLibrary } from './helpers'
 
@@ -226,4 +226,21 @@ it('AI 그림이 자리를 다 채우지 않으면 알리고, 그사이 손으�
 it('격자에 그리지 못하는 agy에는 맡기지 않는다', async () => {
   const { start } = await aiRun([])
   expect(await start('window', 'agy')).toMatchObject({ ok: false, error: expect.stringContaining('agy는') })
+})
+
+it('받는 게임의 프로필이 없으면 말풍선이 든 한 벌을 보내지 않고 까닭을 알린다', async () => {
+  const lib = await tempLibrary()
+  const profile = { schemaVersion: 1, version: 1, gameId: 'gone', name: 'Gone', view: 'side', tileSize: null, palette: null, style: null, referenceHeight: null, characters: [], items: [], uiExtras: true }
+  const path = join(libraryPaths.profiles(lib.root), 'gone.json')
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, JSON.stringify(profile))
+  const send = async (parts: UiPart[]) => {
+    const { asset } = await createKindAsset({ root: lib.root, name: parts.join(), request: '', gameId: 'gone', method: 'ui', settings: { kind: 'ui', ui: { parts } } })
+    await store(asset).commitVersion('human')
+    return () => sendToGame(lib, asset.meta.assetId, 1)
+  }
+  const plain = await send(['window']), extra = await send(['bubble'])
+  await rm(path)
+  await plain()
+  await expect(extra()).rejects.toThrow('최신 게임 앱')
 })
