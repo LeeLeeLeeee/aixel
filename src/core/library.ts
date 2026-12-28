@@ -36,6 +36,7 @@ export const LIBRARY_SCHEMA_VERSION = 1
 
 /** `library.json`: the library's fixed ID and format version. */
 export interface LibraryInfo {
+  app?: string
   schemaVersion: 1
   libraryId: string
   name: string
@@ -70,6 +71,7 @@ export async function createLibrary(rootPath: string, name?: string): Promise<Li
   }
   const info: LibraryInfo = {
     schemaVersion: 1,
+    app: 'aixel',
     libraryId: randomUUID(),
     name: name?.trim() || basename(root),
     createdAt: new Date().toISOString()
@@ -87,6 +89,7 @@ export async function openLibrary(rootPath: string): Promise<Library> {
   if (raw.schemaVersion !== LIBRARY_SCHEMA_VERSION) throw new Error(`library.json: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const info: LibraryInfo = {
     schemaVersion: 1,
+    ...(typeof raw.app === 'string' ? { app: raw.app } : {}),
     libraryId: asString(raw.libraryId, 'library.json libraryId'),
     name: asString(raw.name, 'library.json name'),
     createdAt: asString(raw.createdAt, 'library.json createdAt')
