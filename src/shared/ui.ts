@@ -166,6 +166,13 @@ export function sliceOf(parts: UiParts, key: UiPictureKey): UiEdges | null {
   }
 }
 
+/** The button's three states share their slice. Only the frame edits the fill inset. */
+export function changedUiPictures(before: UiParts, after: UiParts): UiPictureKey[] {
+  const value = (parts: UiParts, key: UiPictureKey) =>
+    JSON.stringify([pictureOf(parts, key), sliceOf(parts, key), key === 'bar-frame' && parts.bar?.inset])
+  return UI_PICTURE_KEYS.filter(key => value(before, key) !== value(after, key))
+}
+
 /** The part this picture belongs to, with the picture changed. */
 export function withPicture(parts: UiParts, key: UiPictureKey, picture: UiPicture): UiParts {
   const { bar, button } = parts

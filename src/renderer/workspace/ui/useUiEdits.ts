@@ -8,7 +8,7 @@ type Step = { type: 'edit'; apply: Edit; reason: string } | { type: 'undo' | 're
 
 export function useUiEdits(
   ui: UiStageView, hash: string | null, save: (action: UiAction) => Promise<StageResult>,
-  onResult: (result: StageResult) => void, onNote: (message: string | null) => void
+  onResult: (result: StageResult, type: Step['type']) => void, onNote: (message: string | null) => void
 ) {
   const saved = ui.document.parts
   const [steps, setSteps] = useState<Step[]>([])
@@ -41,7 +41,7 @@ export function useUiEdits(
     void (async () => {
       try {
         const result = await save(action)
-        onResult(result)
+        onResult(result, step.type)
         setSteps((all) => result.ok ? all.slice(1) : [])
       } catch (error) {
         onNote(error instanceof Error ? error.message : String(error))

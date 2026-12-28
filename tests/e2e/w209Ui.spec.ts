@@ -159,6 +159,7 @@ test('UI 한 벌을 AI 없이 만들어 써 보고, 고치고, AI 그림을 받�
       await expect.poll(async () => (await saved(asset)).parts).toEqual(first.parts)
 
       // AI
+      await page.locator('.ui-part-pick').filter({ hasText: '창' }).click()
       await button('AI에게 요청').click()
       await page.getByRole('textbox', { name: '요청 글' }).fill('이끼 낀 돌로')
       await shot(page, '6-ask')
@@ -427,4 +428,53 @@ test('말풍선과 고른 단추 표시를 더한 한 벌은 받는 쪽이 읽�
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
+})
+
+test('한 그림만 되돌리면 그 탭을 열고 세 그림을 함께 되돌리면 지금 탭을 둔다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-ui-history-'))
+  try {
+    const { app, page, lib } = await start(temp)
+    try {
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const open = (part: string) => page.locator('.ui-part-pick').filter({ hasText: part }).dblclick()
+      await openNewAsset(page)
+      await button('게임 UI').click()
+      await page.getByRole('combobox', { name: '게임 프로필' }).selectOption('lantern')
+      await page.locator('.new-ui-part').filter({ hasText: '말풍선' }).click()
+      await button('게임 UI 만들기').click()
+      await expect(page.locator('.ui-used[data-part="button"]')).toBeVisible()
+      const asset = await openAsset(lib, (await listAssetIds(lib))[0])
+      for (const [part, tab, other] of [['단추', '올림', '보통'], ['막대', '채움', '틀'], ['말풍선', '꼬리', '몸통']]) {
+        await open(part)
+        await button(tab).click()
+        await button('연필').click()
+        await button(COLORS[6]).click()
+        const before = await saved(asset)
+        await page.locator('.ui-sheet').click()
+        await expect.poll(() => saved(asset)).not.toEqual(before)
+        const after = await saved(asset)
+        await button(other).click()
+        await page.keyboard.press('Meta+z')
+        await expect.poll(() => saved(asset)).toEqual(before)
+        await shot(page, part + '-undo')
+        await expect(button(tab)).toHaveAttribute('aria-pressed', 'true')
+        await open('창')
+        await button('다시 하기').click()
+        await expect.poll(() => saved(asset)).toEqual(after)
+        await expect(button(tab)).toHaveAttribute('aria-pressed', 'true')
+        await shot(page, part + '-redo')
+      }
+      await open('단추')
+      await button('모서리 선 끌기').click()
+      const before = await saved(asset)
+      await drag(page, '그림 크기', 32, 0)
+      await expect.poll(() => saved(asset)).not.toEqual(before)
+      await button('누름').click()
+      await button('되돌리기').click()
+      await expect.poll(() => saved(asset)).toEqual(before)
+      await expect(button('누름')).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByText('단추 3장 되돌림')).toBeVisible()
+      await shot(page, 'several')
+    } finally { await app.close() }
+  } finally { await rm(temp, { recursive: true, force: true }) }
 })

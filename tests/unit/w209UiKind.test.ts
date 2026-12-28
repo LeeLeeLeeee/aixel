@@ -16,7 +16,7 @@ import { openStage } from '../../src/core/stages'
 import { summarizeAssets } from '../../src/core/summary'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
 import {
-  barCells, basicUiParts, blankUiPart, changedParts, packPicture, paintPicture, parseUiDocument, pictureOf, resizedPicture, sliced, UI_PARTS, UI_PICTURE_KEYS, UI_STAGE, uiColors, uiPartsInPalette,
+  barCells, basicUiParts, blankUiPart, changedParts, changedUiPictures, withSlice, packPicture, paintPicture, parseUiDocument, pictureOf, resizedPicture, sliced, UI_PARTS, UI_PICTURE_KEYS, UI_STAGE, uiColors, uiPartsInPalette,
   unpackPicture, withPicture, type UiCells, type UiDocument, type UiPart, type UiParts, type UiRunDetail
 } from '../../src/shared/ui'
 import { tempDir, tempLibrary } from './helpers'
@@ -243,4 +243,11 @@ it('받는 게임의 프로필이 없으면 말풍선이 든 한 벌을 보내�
   await rm(path)
   await plain()
   await expect(extra()).rejects.toThrow('최신 게임 앱')
+})
+
+it('같은 그림의 사본은 무시하고 공통 모서리와 채움 자리를 편집한 그림으로 센다', () => {
+  const parts = basicUiParts(null)
+  expect(changedUiPictures(parts, structuredClone(parts))).toEqual([])
+  expect(changedUiPictures(parts, withSlice(parts, 'button-normal', [1, 1, 1, 1]))).toEqual(['button-normal', 'button-hover', 'button-pressed'])
+  expect(changedUiPictures(parts, { ...parts, bar: { ...parts.bar, inset: [1, 1, 1, 1] } })).toEqual(['bar-frame'])
 })

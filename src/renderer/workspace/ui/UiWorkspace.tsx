@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RunView } from '../../../shared/runs'
 import type { StageResult, StageView } from '../../../shared/stages'
 import {
-  basicUiParts, blankUiPart, changedParts, pictureOf, UI_LETTERS, UI_PARTS, UI_PART_LABELS, UI_PART_PICTURES, UI_PICTURE_LABELS, uiColors, uiPartsInPalette, unpackPicture,
+  basicUiParts, blankUiPart, changedParts, changedUiPictures, partOfPicture, pictureName, pictureOf, UI_LETTERS, UI_PARTS, UI_PART_LABELS, UI_PART_PICTURES, UI_PICTURE_LABELS, uiColors, uiPartsInPalette, unpackPicture,
   type UiPart, type UiParts, type UiPictureKey, type UiStageView
 } from '../../../shared/ui'
 import { IconButton } from '../../common/IconButton'
@@ -48,9 +48,27 @@ export function UiWorkspace({ root, assetId, assetName, stage, ui, runs, opening
   const choice = useRunChoice('none')
   const ai = useUiRun({ target, runs, hash, applyStage, note: setNote })
   const { detail } = ai
-  const edits = useUiEdits(ui, hash, (action) => window.aixelStages.editUi(target, action), (result) => {
+  const edits = useUiEdits(ui, hash, (action) => window.aixelStages.editUi(target, action), (result, type) => {
     applyStage(result, stageId)
-    setNote(result.ok ? result.message : result.error)
+    if (!result.ok || type === 'edit' || !result.stage.ui) {
+      setNote(result.ok ? result.message : result.error)
+      return
+    }
+    const next = result.stage.ui.document.parts
+    const changed = changedUiPictures(ui.document.parts, next)
+    const verb = type === 'undo' ? '되돌림' : '다시 함'
+    if (changed.length > 1) {
+      const parts = new Set(changed.map(partOfPicture))
+      const label = parts.size === 1 ? UI_PART_LABELS[partOfPicture(changed[0])] : '그림'
+      setNote(`${label} ${changed.length}장 ${verb}`)
+      return
+    }
+    const key = changed[0]
+    if (drawing && key && pictureOf(next, key)) {
+      setPart(partOfPicture(key))
+      setPictureKey(key)
+    }
+    setNote(key ? `${pictureName(key)} ${verb}` : result.message)
   }, setNote)
   const gesture = useUiGesture(edits.edit)
   const { parts } = edits
