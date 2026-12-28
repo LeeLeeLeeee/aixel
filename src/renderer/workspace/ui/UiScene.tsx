@@ -78,6 +78,7 @@ function UsedPart({ part, parts, place, seen, scale, use, setUse, rest, picked, 
   if (!cells) return null
   const label = UI_PART_LABELS[part]
   const resize = (next: { width: number; height: number }): void => setUse({ ...use, sizes: { ...use.sizes, [part]: within(next) } })
+  const percent = Math.round(use.ratio * 100)
   const setRatio = (ratio: number): void => setUse({ ...use, ratio: Math.max(0, Math.min(1, ratio)) })
   const fill = bar && fillPlace(bar.inset, cells.width, cells.height)
   const slice: UiEdges = plain?.slice ?? [0, 0, 0, 0]
@@ -86,12 +87,15 @@ function UsedPart({ part, parts, place, seen, scale, use, setUse, rest, picked, 
     style={{ left: place.x * scale, top: place.y * scale, width: cells.width * scale, height: cells.height * scale }}
     onPointerEnter={() => setOver(true)} onPointerLeave={() => { setOver(false); setDown(false) }}
     onPointerDown={() => { onPick(part); setDown(true) }} onPointerUp={() => setDown(false)} onDoubleClick={() => onOpen(part)}>
-    <UiPicture cells={cells} scale={scale} label={part === 'bar' ? `${label} ${Math.round(use.ratio * 100)}%` : label} />
+    <UiPicture cells={cells} scale={scale} label={part === 'bar' ? `${label} ${percent}%` : label} />
     {words ? <span className={`ui-words ui-words-${part}`} style={{ bottom: tail * scale, color: wordColor(cells), fontSize: UI_WORDS_PX * scale, padding: slice.map((_, i) => `${slice[(i + 1) % 4] * scale}px`).join(' ') }}>{words}</span> : null}
-    {part === 'bar' && fill ? <DragHandle label="채움 끝" value={`${Math.round(use.ratio * 100)}%`} className="ui-handle ui-handle-fill" name="fill"
+    {part === 'bar' && fill ? <DragHandle label="채움 끝" value={`${percent}%`} className="ui-handle ui-handle-fill" name="fill"
       style={{ left: (fill.x + Math.round(fill.width * use.ratio)) * scale, top: (fill.y + fill.height / 2) * scale }}
       start={() => ({ move: (dx) => setRatio(use.ratio + dx / scale / fill.width), end: () => undefined, cancel: () => setUse(use) })}
-      nudge={(dx, _, big) => setRatio(use.ratio + dx * (big ? 0.1 : 0.01))} /> : null}
+      nudge={(dx, _, big) => {
+        if (!dx) return
+        setRatio((percent + dx * (big ? 10 : 1)) / 100)
+      }} /> : null}
     {part !== 'pointer' ? <DragHandle label={`${label} 늘리기`} value={`${cells.width}×${cells.height}`} className="ui-handle ui-handle-size" name={`size-${part}`}
       style={{ left: cells.width * scale, top: cells.height * scale }}
       start={() => ({ move: (dx, dy) => resize({ width: width + Math.round(dx / scale), height: height + Math.round(dy / scale) }), end: () => undefined, cancel: () => setUse(use) })}
