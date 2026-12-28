@@ -129,6 +129,7 @@ export interface BackgroundDepth {
 export interface PaintLayerSettings {
   depth?: BackgroundDepth
   initialSpeed?: number
+  standingY?: number
   id: string
   name: string
   visible: boolean

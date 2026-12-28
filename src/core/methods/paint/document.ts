@@ -60,7 +60,7 @@ function speed(value: unknown, front: boolean): number {
   return value
 }
 
-export function parseLayerSettings(value: unknown): PaintLayerSettings {
+export function parseLayerSettings(value: unknown, height: number): PaintLayerSettings {
   const raw = asRecord(value, '레이어')
   const opacity = asInt(raw.opacity, '레이어 불투명도', 0)
   if (opacity > 255) throw new Error('레이어 불투명도는 0–255로 넣어 주세요.')
@@ -71,13 +71,15 @@ export function parseLayerSettings(value: unknown): PaintLayerSettings {
   if (raw.depth === undefined) return layer
   const depth = asRecord(raw.depth, '겹')
   const front = asBool(depth.front, '주인공 앞')
-  return { ...layer, depth: { front, speed: speed(depth.speed, front), repeat: asBool(depth.repeat, '옆으로 잇기') },
+  const standingY = raw.standingY === undefined ? undefined : asInt(raw.standingY, '서는 선', 0)
+  if (standingY !== undefined && (front || standingY >= height)) throw new Error('서는 선을 주인공 뒤쪽 겹의 그림 안에 놓아 주세요.')
+  return { ...layer, ...(standingY !== undefined && { standingY }), depth: { front, speed: speed(depth.speed, front), repeat: asBool(depth.repeat, '옆으로 잇기') },
     initialSpeed: speed(raw.initialSpeed ?? depth.speed, front) }
 }
 
 export function parseLayer(value: unknown, canvas: PaintSize): PaintLayer {
   const raw = asRecord(value, '레이어')
-  return { ...parseLayerSettings(raw), tiles: parseTiles(raw.tiles, canvas) }
+  return { ...parseLayerSettings(raw, canvas.height), tiles: parseTiles(raw.tiles, canvas) }
 }
 
 export function parseRedrawMask(value: unknown, doc: Pick<PaintDocument, 'layers' | 'canvas'>): PaintRedrawMask | null {

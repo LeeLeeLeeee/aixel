@@ -25,7 +25,18 @@ type Props = {
   history(type: 'undo' | 'redo'): void
   perform(operation: () => Promise<void>): Promise<void>
   refresh(): Promise<void>
-  edit(changes: PaintChange[]): Promise<void>
+  edit(changes: PaintChange[], label?: string): Promise<void>
+}
+
+// Paint와 같은 기준으로 풀잎처럼 좁게 솟은 곳은 건너뛴다.
+function standingRow(image: HTMLCanvasElement) {
+  const { width, height } = image
+  const { data } = context(image).getImageData(0, 0, width, height)
+  for (let y = 0; y < height; y++) {
+    let count = 0
+    for (let x = 0; x < width; x++) if (data[(y * width + x) * 4 + 3] > 180) count++
+    if (count >= width * 0.85) return y
+  }
 }
 
 function pictures(doc: PaintDocument, images: TileImages) {
@@ -111,6 +122,21 @@ export function BackgroundLayers(props: Props) {
   const gap = view.checks.find(c => c.id?.startsWith('holes-'))
   const { width, height } = doc.canvas
   const screen = doc.originalSize ? width : Math.min(width, Math.round(height * 16 / 9))
+  const [dragY, drag] = useState<number | null>(null)
+  const grab = useRef(0)
+  const line = dragY ?? layer.standingY
+  const clamp = (y: number) => Math.max(0, Math.min(height - 1, Math.round(y)))
+  const dragged = (clientY: number) => clamp(layer.standingY! + (clientY - grab.current) * height / canvas.current!.getBoundingClientRect().height)
+  function saveLine(y?: number) {
+    if (locked || y === layer.standingY) return
+    const before = doc.layers.map(({ tiles: _, ...settings }) => settings)
+    const after = [...before]
+    const { standingY, ...settings } = before[index]
+    after[index] = y === undefined ? settings : { ...settings, standingY: y,
+      depth: { ...settings.depth!, speed: standingY === undefined ? 1 : speeds[index] } }
+    void props.edit([{ type: 'paint-layers', before, after }], '서는 선')
+  }
+  const automatic = () => saveLine(standingRow(layers[index]) ?? clamp(height * 8 / 9))
   const first = view.design ? 'draw' : 'split'
   const second = view.design ? 'split' : 'draw'
   const name = { draw: '겹마다 그리기', split: '겹으로 나누기' }
@@ -179,6 +205,8 @@ export function BackgroundLayers(props: Props) {
   const alert = view.checks.find(c => c.level === 'block') ?? view.checks.find(c => !dismissed.includes(c.id ?? ''))
   const tone = alert?.id?.startsWith('tone-') ? alert.id : ''
   const affected = doc.layers.findIndex(l => 'tone-' + l.id === tone)
+  const toneHelp = affected === index && explained === tone && !moving
+  const canMark = layered && view.sideBackground && !moving && !layer.depth?.front && mode !== '달라진 곳' && !toneHelp
   const note = props.message || (going ? run.progress.lastLine || '배경 그리는 중…' : run?.failure?.reason)
   return <div className="bg-depth">
     <TopBar root={target.root} crumbs={[{ label: '라이브러리', onClick: props.back }, { label: view.name, onClick: props.stage }]} />
@@ -195,9 +223,20 @@ export function BackgroundLayers(props: Props) {
     </div>
     <div className="bg-head">
       <button onClick={props.stage}>배경 그림<small>{layered ? `겹 ${layers.length}장` : '한 장'} · {view.version && props.confirmed ? `확정 ${view.version}판` : '확정 전'}</small></button>
-      {affected === index && explained === tone && !moving && <div role="status">
+      {toneHelp && <div role="status">
         {layer.name}이 멀어 보이면 아래에 “명암 차이를 키우고 색을 더 선명하게”라고 적고 이 겹만 다시 그리세요.
       </div>}
+      {canMark && <>
+        {line === undefined ? <button disabled={locked} onClick={automatic}
+          title="바닥이 있는 겹에서 선을 정하세요. 게임에서 바닥을 맞추려면 이 겹이 방과 같은 빠르기로 움직여야 합니다.">
+          서는 선 추가{speeds[index] !== 1 && ' · 빠르기 100%로'}</button> : <>
+          <strong>서는 선 {line}px</strong><span>끌어서 이동 · ↑↓ 1px</span>
+          <button disabled={locked} onClick={automatic} title="겹 너비의 85% 이상이 채워진 첫 줄을 찾습니다. 없으면 그림 높이의 8/9 지점에 놓습니다.">자동으로</button>
+          <button disabled={locked} onClick={() => saveLine()}>선 빼기</button>
+          {speeds[index] !== 1 && <button disabled={locked} title="게임에서 선을 맞추려면 방과 같은 빠르기가 필요합니다."
+            onClick={() => saveSpeeds(speeds.map((n, i) => i === index ? 1 : n))}>빠르기 100%로</button>}
+        </>}
+      </>}
       {!layered && <button onClick={props.paint}>직접 칠하기</button>}
       {layered && <div className="bg-tabs"><button aria-pressed={!moving} onClick={() => move(false)}>겹</button>
         <button aria-pressed={moving} onClick={() => move(true)}>움직여 보기</button></div>}
@@ -205,7 +244,26 @@ export function BackgroundLayers(props: Props) {
     <div className="bg-body">
       <div className="bg-left">
         {moving ? <BackgroundWalk layers={doc.layers} pictures={layers} screen={screen} speeds={speeds} disabled={locked} change={change} commit={saveSpeeds} /> : <>
-        <div className="bg-stage"><canvas ref={canvas} width={screen} height={height} /></div>
+        <div className="bg-stage bg-still">
+          <div className="bg-frame" style={{ width: `min(100cqw, ${100 * screen / height}cqh)`, aspectRatio: `${screen}/${height}` }}>
+            <canvas ref={canvas} width={screen} height={height} />
+            {canMark && line !== undefined && <button className="bg-line" role="slider" aria-label="서는 선" aria-disabled={locked}
+              aria-orientation="vertical" aria-valuemin={0} aria-valuemax={height - 1} aria-valuenow={line} style={{ top: `${100 * line / height}%` }}
+              onPointerDown={e => {
+                if (locked) return
+                grab.current = e.clientY
+                e.currentTarget.setPointerCapture(e.pointerId)
+              }}
+              onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) drag(dragged(e.clientY)) }}
+              onLostPointerCapture={() => drag(null)}
+              onPointerUp={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) saveLine(dragged(e.clientY)) }}
+              onKeyDown={e => {
+                if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+                e.preventDefault()
+                saveLine(clamp(line + (e.key === 'ArrowUp' ? -1 : 1)))
+              }} />}
+          </div>
+        </div>
         <div className="bg-foot">
           {layered && index > 0 && <>
             <Picture image={hole} /><div>떼어 낸 자리<small>뒤가 비어 있음</small></div>›
@@ -216,14 +274,14 @@ export function BackgroundLayers(props: Props) {
         </>}
       </div>
       <aside>
-        {layered && doc.layers.map(({ id, name, depth }, i) =>
+        {layered && doc.layers.map(({ id, name, depth, standingY }, i) =>
           <div key={id} className="bg-row" role="button" tabIndex={0} aria-pressed={i === index}
-            onKeyDown={e => { if (e.key === 'Enter') select(i) }} onClick={() => { select(i); modeTo('고른 겹') }}>
+            onKeyDown={e => { if (e.key === 'Enter') select(i) }} onClick={() => { select(i); modeTo('고른 겹'); explainTone('') }}>
             <Picture image={layers[i]} /><div>{moving && <output>{speeds[i]}</output>}{name}
               {moving ? <input aria-label={name + ' 빠르기'} type="range" min={depth?.front ? 1 : 0} max={depth?.front ? 2.5 : 1}
                 step={0.05} disabled={locked} value={speeds[i]} onChange={e => change(i, Number(e.target.value))}
                 onPointerUp={() => saveSpeeds()} onKeyUp={() => saveSpeeds()} /> :
-                <small>{depth?.repeat ? '↔ 옆으로 이어짐' : '한 번만'}{depth?.front && ' · 주인공 앞'}</small>}</div>
+                <small>{depth?.repeat ? '↔ 옆으로 이어짐' : '한 번만'}{depth?.front && ' · 주인공 앞'}{standingY !== undefined && ' · 서는 선'}</small>}</div>
           </div>).reverse()}
         <div className="bg-actions">
           {going || waiting ? <>

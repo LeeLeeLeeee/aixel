@@ -6,7 +6,8 @@ import { paintCuts, type PaintDocument } from '../shared/paint'
 import { PAINT_EDITOR_IPC, PAINT_EDITOR_STAGE, type PaintComparison, type PaintEditorAction, type PaintEditorTarget, type PaintEditorTileUpload, type PaintEditorView } from '../shared/paintEditor'
 import { openAsset } from '../core/asset'
 import { openLibrary } from '../core/library'
-import { readPaintSettings } from '../core/methods/paint/settings'
+import { assetViewpoint } from '../shared/mannequin'
+import { readPaintRequest } from '../core/methods/paint/settings'
 import { decodePaintPng, putPaintTiles, readPaintTile } from '../core/methods/paint/tiles'
 import { encodePng } from '../core/png'
 import { documentHash, StageStore, type DraftFile } from '../core/stage'
@@ -29,9 +30,10 @@ async function view(stage: StageStore<PaintDocument>): Promise<PaintEditorView> 
     ...(doc.clipped?.length ? [{ text: '캔버스 밖에서 잘린 그림이 있습니다.', marks: doc.clipped }] : []),
     ...await stage.method.stageChecks?.(doc, { blobs: stage.asset.blobs, stage: { asset: stage.asset, id: stage.stageId } }) ?? []
   ]
-  const settings = await readPaintSettings(stage.asset)
+  const { settings, profile } = await readPaintRequest(stage.asset)
   return {
-    name: stage.asset.meta.name, ...(settings.kind === 'background' ? { background: true as const, pixel: !doc.originalSize && (!!settings.background.pixel || !!doc.pixel),
+    name: stage.asset.meta.name, ...(settings.kind === 'background' ? { background: true as const, sideBackground: assetViewpoint(profile) === 'side',
+      pixel: !doc.originalSize && (!!settings.background.pixel || !!doc.pixel),
       design: !undoId && !!draft.origin?.startedFrom && !await stage.latestVersion() } : {}), document: doc, hash: documentHash(doc),
     cuts: paintCuts(settings),
     version: (await stage.listVersions()).at(-1) ?? null,

@@ -12,7 +12,10 @@ import { compositePaint } from '../../src/core/methods/paint/composite'
 import { parsePaintDocument } from '../../src/core/methods/paint/document'
 import { blankImage, encodePng } from '../../src/core/png'
 import { reviewsDraft } from '../../src/renderer/stage/stageModel'
-import { tempDir } from './helpers'
+import { exportPaintFiles } from '../../src/core/methods/paint/export'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { BACKGROUND_PAINT_STAGE } from '../../src/shared/paint'
+import { tempDir, tempLibrary } from './helpers'
 
 it('reviews a layer result even on the candidate screen', () => {
   expect(reviewsDraft(true, { kind: 'method', payload: { kind: 'paint-depth', action: 'draw' } })).toBe(true)
@@ -102,4 +105,33 @@ it('detects a broken seam on a thin strip and in a continuous gradient', () => {
   photo.data.fill(255)
   for (let i = 0; i < 64 * 16; i++) photo.data[i * 4] = (i % 64) * 4
   expect(seamProblem(photo, false)).toHaveLength(1)
+})
+
+it('keeps the standing line on its own back layer and undoes it with the speed without touching the PNGs', async () => {
+  const lib = await tempLibrary()
+  const { asset } = await createKindAsset({ root: lib.root, name: '모래', request: '', gameId: null, method: 'paint',
+    settings: { kind: 'background', background: { size: { width: 640, height: 360 }, pixel: true } } })
+  const image = blankImage(1280, 360)
+  image.data.fill(255)
+  const base = await paintDocumentFromImage(image, asset.blobs, '하늘')
+  image.data.fill(0, 0, image.width * 310 * 4)
+  const sky = { ...base.layers[0], id: 'sky', depth: { front: false, speed: 0, repeat: true } }
+  const path = { ...sky, id: 'path', name: '모래', depth: { ...sky.depth, speed: 0.8 }, tiles: await paintTilesFromImage(image, asset.blobs) }
+  const doc = parsePaintDocument({ ...base, schemaVersion: 2, layers: [sky, path] })
+  const before = doc.layers.map(({ tiles: _, ...settings }) => settings)
+  const after = [before[0], { ...before[1], standingY: 310, depth: { ...path.depth, speed: 1 } }]
+  const change = { type: 'paint-layers', before, after }
+  const edited = await applyPaintChange(doc, change, asset.blobs, 'forward')
+  expect((await applyPaintChange(edited.doc, edited.recorded, asset.blobs, 'backward')).doc).toEqual(doc)
+  const ctx = { blobs: asset.blobs, stage: { asset, id: BACKGROUND_PAINT_STAGE } }
+  const original = await exportPaintFiles(doc, ctx)
+  const bundle = await exportPaintFiles(parsePaintDocument(edited.doc), ctx)
+  expect(JSON.stringify(original.assetJson)).not.toContain('standingY')
+  expect(bundle.assetJson.layers).toMatchObject([{ id: 'sky', speed: 0 }, { id: 'path', speed: 1, standingY: 310 }])
+  expect(bundle.files).toEqual(original.files)
+  for (const standingY of [-1, 1.5, 360]) {
+    const invalid = { ...change, after: [before[0], { ...after[1], standingY }] }
+    await expect(applyPaintChange(doc, invalid, asset.blobs, 'forward')).rejects.toThrow('서는 선')
+  }
+  expect(() => parsePaintDocument({ ...doc, layers: [sky, { ...path, standingY: 0, depth: { ...path.depth, front: true, speed: 1 } }] })).toThrow('서는 선')
 })

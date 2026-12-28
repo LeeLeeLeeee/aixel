@@ -795,7 +795,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
     return <BackgroundLayers key={view.document.schemaVersion} target={target} view={view} images={loaded.images} run={run} busy={busy}
       message={error} why={confirmWhy} confirm={() => void confirm()} back={onBack} stage={onStage ?? onBack}
       confirmed={!!confirmed} design={() => onOpenStage?.('01-design')} history={history} paint={() => setManual(true)} perform={perform} refresh={publish}
-      edit={changes => perform(() => edit('겹 빠르기', view, changes))} />
+      edit={(changes, label = '겹 빠르기') => perform(() => edit(label, view, changes))} />
   }
   if (workScreen) return <div className="f3-paint"  onKeyDown={key}>
     <StageWorkspace root={target.root}

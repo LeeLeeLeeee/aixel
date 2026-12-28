@@ -8,6 +8,7 @@ export type PaintEditorTarget = EditorTarget & { stageId: typeof PAINT_EDITOR_ST
 export interface PaintEditorView {
   name: string
   background?: true
+  sideBackground?: boolean
   pixel?: boolean
   design?: boolean
   document: PaintDocument

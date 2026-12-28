@@ -75,7 +75,8 @@ export async function exportPaintFiles(doc: PaintDocument, ctx: MethodContext): 
       const file = `layer-${id}.png`
       const bytes = encodePng(await compositePaint({ ...doc, layers: [layer] }, ctx.blobs))
       files.push({ path: file, bytes })
-      layers.push({ id, name, file, sha256: sha256(bytes), speed, ...(repeat && { repeat: 'x' }), ...(front && { front }) })
+      layers.push({ id, name, file, sha256: sha256(bytes), speed, ...(repeat && { repeat: 'x' }), ...(front && { front }),
+        ...(layer.standingY !== undefined && { standingY: layer.standingY }) })
     }
   }
   return {

@@ -14,8 +14,8 @@ function requireCurrent(current: unknown, expected: unknown): void {
   if (canonicalJson(current) !== canonicalJson(expected)) throw new Error('지금 2D 그림이 편집에 담긴 시작 값과 다릅니다.')
 }
 
-function parseLayerOrder(raw: unknown, layers: readonly PaintLayer[]): PaintLayerSettings[] {
-  const settings = asArray(raw, '레이어 설정').map(parseLayerSettings)
+function parseLayerOrder(raw: unknown, { layers, canvas }: PaintDocument): PaintLayerSettings[] {
+  const settings = asArray(raw, '레이어 설정').map(value => parseLayerSettings(value, canvas.height))
   const allIds = new Set(settings.map(({ id }) => id))
   if (settings.length !== layers.length || allIds.size !== layers.length || layers.some(({ id }) => !allIds.has(id))) {
     throw new Error('레이어 설정은 지금 있는 레이어를 각각 한 번씩 넣어 주세요.')
@@ -94,7 +94,7 @@ export async function applyPaintChange(doc: PaintDocument, value: unknown, blobs
       return { doc: { ...doc, redrawMask: next }, recorded }
     }
     case 'paint-layers': {
-      const recorded = { type: raw.type, before: parseLayerOrder(raw.before, doc.layers), after: parseLayerOrder(raw.after, doc.layers) } as const
+      const recorded = { type: raw.type, before: parseLayerOrder(raw.before, doc), after: parseLayerOrder(raw.after, doc) } as const
       requireCurrent(doc.layers.map(({ tiles: _tiles, ...settings }) => settings), from(recorded))
       const current = new Map(doc.layers.map((layer) => [layer.id, layer.tiles]))
       return { doc: { ...doc, layers: to(recorded).map((settings) => ({ ...settings, tiles: current.get(settings.id)! })) }, recorded }
