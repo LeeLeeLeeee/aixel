@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { PaintChange, PaintDocument } from '../../shared/paint'
+import { standingRow, type PaintChange, type PaintDocument } from '../../shared/paint'
 import type { PaintEditorTarget, PaintEditorView } from '../../shared/paintEditor'
 import type { RunView } from '../../shared/runs'
 import { TopBar } from '../common/TopBar'
@@ -26,17 +26,6 @@ type Props = {
   perform(operation: () => Promise<void>): Promise<void>
   refresh(): Promise<void>
   edit(changes: PaintChange[], label?: string): Promise<void>
-}
-
-// Paint와 같은 기준으로 풀잎처럼 좁게 솟은 곳은 건너뛴다.
-function standingRow(image: HTMLCanvasElement) {
-  const { width, height } = image
-  const { data } = context(image).getImageData(0, 0, width, height)
-  for (let y = 0; y < height; y++) {
-    let count = 0
-    for (let x = 0; x < width; x++) if (data[(y * width + x) * 4 + 3] > 180) count++
-    if (count >= width * 0.85) return y
-  }
 }
 
 function pictures(doc: PaintDocument, images: TileImages) {
@@ -92,7 +81,7 @@ function isolate(layers: HTMLCanvasElement[], index: number) {
 export function BackgroundLayers(props: Props) {
   const { view, target, run, perform, busy, images } = props
   const { document: doc } = view
-  const layered = doc.schemaVersion === 2
+  const layered = doc.schemaVersion !== 1
   const [selected, select] = useState(doc.layers.length - 1)
   const index = Math.min(doc.layers.length - 1, selected)
   const layer = doc.layers[index]
@@ -124,6 +113,7 @@ export function BackgroundLayers(props: Props) {
   const screen = doc.originalSize ? width : Math.min(width, Math.round(height * 16 / 9))
   const [dragY, drag] = useState<number | null>(null)
   const grab = useRef(0)
+  useEffect(() => drag(null), [layer])
   const line = dragY ?? layer.standingY
   const clamp = (y: number) => Math.max(0, Math.min(height - 1, Math.round(y)))
   const dragged = (clientY: number) => clamp(layer.standingY! + (clientY - grab.current) * height / canvas.current!.getBoundingClientRect().height)
@@ -131,12 +121,14 @@ export function BackgroundLayers(props: Props) {
     if (locked || y === layer.standingY) return
     const before = doc.layers.map(({ tiles: _, ...settings }) => settings)
     const after = [...before]
-    const { standingY, ...settings } = before[index]
-    after[index] = y === undefined ? settings : { ...settings, standingY: y,
-      depth: { ...settings.depth!, speed: standingY === undefined ? 1 : speeds[index] } }
+    const { standingY, speedBeforeLine, ...settings } = before[index]
+    const speed = settings.depth!.speed
+    if (y === undefined) after[index] = { ...settings, depth: { ...settings.depth!, speed: speed === 1 ? speedBeforeLine ?? 1 : speed } }
+    else if (standingY !== undefined) after[index] = { ...before[index], standingY: y }
+    else after[index] = { ...settings, standingY: y, ...(speed !== 1 && { speedBeforeLine: speed }), depth: { ...settings.depth!, speed: 1 } }
     void props.edit([{ type: 'paint-layers', before, after }], '서는 선')
   }
-  const automatic = () => saveLine(standingRow(layers[index]) ?? clamp(height * 8 / 9))
+  const automatic = () => saveLine(standingRow(context(layers[index]).getImageData(0, 0, width, height)) ?? clamp(height * 8 / 9))
   const first = view.design ? 'draw' : 'split'
   const second = view.design ? 'split' : 'draw'
   const name = { draw: '겹마다 그리기', split: '겹으로 나누기' }
@@ -232,7 +224,8 @@ export function BackgroundLayers(props: Props) {
           서는 선 추가{speeds[index] !== 1 && ' · 빠르기 100%로'}</button> : <>
           <strong>서는 선 {line}px</strong><span>끌어서 이동 · ↑↓ 1px</span>
           <button disabled={locked} onClick={automatic} title="겹 너비의 85% 이상이 채워진 첫 줄을 찾습니다. 없으면 그림 높이의 8/9 지점에 놓습니다.">자동으로</button>
-          <button disabled={locked} onClick={() => saveLine()}>선 빼기</button>
+          <button disabled={locked} onClick={() => saveLine()}>선 빼기{speeds[index] === 1 && layer.speedBeforeLine !== undefined &&
+            ` · 빠르기 ${Math.round(layer.speedBeforeLine * 100)}%로`}</button>
           {speeds[index] !== 1 && <button disabled={locked} title="게임에서 선을 맞추려면 방과 같은 빠르기가 필요합니다."
             onClick={() => saveSpeeds(speeds.map((n, i) => i === index ? 1 : n))}>빠르기 100%로</button>}
         </>}

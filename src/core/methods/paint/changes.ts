@@ -3,7 +3,7 @@ import type { BlobStore } from '../../blobs'
 import { canonicalJson } from '../../hash'
 import { asArray, asInt, asRecord, asString } from '../../../shared/json'
 import {
-  PAINT_MAX_LAYERS, parsePaintDocument, parseLayer, parseLayerSettings, parsePaintLayout, parseRect, parseRedrawMask, parseTiles, pngRef, tileKey, tileRows
+  layeredVersion, PAINT_MAX_LAYERS, parsePaintDocument, parseLayer, parseLayerSettings, parsePaintLayout, parseRect, parseRedrawMask, parseTiles, pngRef, tileKey, tileRows
 } from './document'
 import { validatePaintTiles } from './tiles'
 
@@ -97,7 +97,8 @@ export async function applyPaintChange(doc: PaintDocument, value: unknown, blobs
       const recorded = { type: raw.type, before: parseLayerOrder(raw.before, doc), after: parseLayerOrder(raw.after, doc) } as const
       requireCurrent(doc.layers.map(({ tiles: _tiles, ...settings }) => settings), from(recorded))
       const current = new Map(doc.layers.map((layer) => [layer.id, layer.tiles]))
-      return { doc: { ...doc, layers: to(recorded).map((settings) => ({ ...settings, tiles: current.get(settings.id)! })) }, recorded }
+      const layers = to(recorded).map((settings) => ({ ...settings, tiles: current.get(settings.id)! }))
+      return { doc: { ...doc, schemaVersion: doc.schemaVersion === 1 ? 1 : layeredVersion(layers), layers }, recorded }
     }
     case 'paint-layer-presence': {
       const index = asInt(raw.index, '레이어 위치', 0)

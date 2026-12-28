@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { PaintDocument } from '../../../shared/paint'
+import { standingRow, type PaintDocument } from '../../../shared/paint'
 import { aiDraftStageId } from '../../aiDraft'
 import { author, save } from '../../ai/toolBase'
 import { methodDraftTarget } from '../../ai/methodAccess'
@@ -86,6 +86,8 @@ export async function replaceDepth(before: PaintDocument, id: string, image: Rgb
     }
   }
   layers[index] = { ...layer, tiles: await paintTilesFromImage(image, blobs) }
+  // A line belongs to the old ground. Find it again in the new picture, as Paint does.
+  if (!filling && layer.standingY !== undefined) layers[index].standingY = standingRow(image) ?? layer.standingY
   if (!filling) delete exposed[id]
   for (let i = 0; !filling && i < index; i++) {
     const back = layers[i]
@@ -112,10 +114,10 @@ export async function prepareDepth(ctx: MethodRunContext & { pythonPath?: string
   const { document } = await new StageStore<PaintDocument>(asset, aiDraftStageId(id, ctx.run.runId)).readDraft()
   const { directory, resourceRoot } = ctx
   const { picture, precise, canvas } = await inputFor(ctx, document)
-  const size = task.action === 'dots' || document.schemaVersion === 2 ? document.canvas : canvas
+  const size = task.action === 'dots' || document.schemaVersion !== 1 ? document.canvas : canvas
   const given = join(directory, 'given')
   await mkdir(given, { recursive: true })
-  const layers = document.schemaVersion === 2 ? document.layers : []
+  const layers = document.schemaVersion !== 1 ? document.layers : []
   for (const layer of layers) {
     const image = await compositePaint({ ...document, layers: [layer] }, ctx.blobs)
     const tiles = document.exposed?.[layer.id]
@@ -140,7 +142,7 @@ export async function prepareDepth(ctx: MethodRunContext & { pythonPath?: string
     async followUp() {
       try {
         const doc = await result(ctx, task, document)
-        const issues = doc.schemaVersion === 2 ? (await checkDepth(doc, ctx.blobs)).filter(c => c.level === 'block').map(c => c.text) : []
+        const issues = doc.schemaVersion !== 1 ? (await checkDepth(doc, ctx.blobs)).filter(c => c.level === 'block').map(c => c.text) : []
         if (task.action === 'split') {
           const wrong = await readFile(join(directory, 'view', 'wrong.txt'), 'utf8').catch(() => '명령으로 겹 경계를 검사해 주세요.')
           if (wrong) issues.push(wrong.slice(0, 500))

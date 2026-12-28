@@ -14,7 +14,7 @@ import { blankImage, encodePng } from '../../src/core/png'
 import { reviewsDraft } from '../../src/renderer/stage/stageModel'
 import { exportPaintFiles } from '../../src/core/methods/paint/export'
 import { createKindAsset } from '../../src/core/stages/kinds'
-import { BACKGROUND_PAINT_STAGE } from '../../src/shared/paint'
+import { BACKGROUND_PAINT_STAGE, standingRow } from '../../src/shared/paint'
 import { tempDir, tempLibrary } from './helpers'
 
 it('reviews a layer result even on the candidate screen', () => {
@@ -134,4 +134,40 @@ it('keeps the standing line on its own back layer and undoes it with the speed w
     await expect(applyPaintChange(doc, invalid, asset.blobs, 'forward')).rejects.toThrow('서는 선')
   }
   expect(() => parsePaintDocument({ ...doc, layers: [sky, { ...path, standingY: 0, depth: { ...path.depth, front: true, speed: 1 } }] })).toThrow('서는 선')
+})
+
+it('stores a line in a format older apps refuse, and goes back to the old one without it', async () => {
+  const blobs = new BlobStore(await tempDir())
+  const image = blankImage(16, 9)
+  image.data.fill(255)
+  const base = await paintDocumentFromImage(image, blobs, '하늘')
+  const sky = { ...base.layers[0], id: 'sky', depth: { front: false, speed: 0.1, repeat: true } }
+  const doc = parsePaintDocument({ ...base, schemaVersion: 2, layers: [sky, { ...sky, id: 'land', depth: { ...sky.depth, speed: 0.8 } }] })
+  expect(doc.schemaVersion).toBe(2)
+  const before = doc.layers.map(({ tiles: _, ...settings }) => settings)
+  const lined = { ...before[1], standingY: 3, speedBeforeLine: 0.8, depth: { ...before[1].depth!, speed: 1 } }
+  const add = { type: 'paint-layers', before, after: [before[0], lined] }
+  const added = (await applyPaintChange(doc, add, blobs, 'forward')).doc
+  expect(added.schemaVersion).toBe(3)
+  expect(parsePaintDocument(added)).toEqual(added)
+  expect((await applyPaintChange(added, { ...add, before: add.after, after: before }, blobs, 'forward')).doc).toEqual(doc)
+
+  const lower = blankImage(16, 9)
+  lower.data.fill(255, 6 * 64)
+  const redrawn = await replaceDepth(added, 'land', lower, false, blobs)
+  expect(redrawn.layers[1]).toMatchObject({ standingY: 6, speedBeforeLine: 0.8 })
+  expect((await replaceDepth(added, 'sky', lower, false, blobs)).layers[1].standingY).toBe(3)
+  expect((await replaceDepth(added, 'land', lower, true, blobs)).layers[1].standingY).toBe(3)
+  const taken = { type: 'paint-background', before: added, after: redrawn }
+  expect((await applyPaintChange(redrawn, taken, blobs, 'backward')).doc).toEqual(added)
+})
+
+it('finds the same row as Paint', () => {
+  const image = blankImage(100, 20)
+  const row = (y: number, count: number, alpha: number) => { for (let x = 0; x < count; x++) image.data[(y * 100 + x) * 4 + 3] = alpha }
+  row(4, 84, 255)
+  row(6, 100, 180)
+  expect(standingRow(image)).toBeUndefined()
+  row(9, 85, 181)
+  expect(standingRow(image)).toBe(9)
 })

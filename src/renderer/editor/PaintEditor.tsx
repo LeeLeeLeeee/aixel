@@ -220,7 +220,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
       layerId: layer.id, view: { zoom, scrollLeft: pan.x, scrollTop: pan.y } })
   }, [workScreen, target, layer?.id, zoom, pan])
 
-  const showLayers = !!loaded && !!view?.background && (!manual || view.document.schemaVersion === 2)
+  const showLayers = !!loaded && !!view?.background && (!manual || view.document.schemaVersion !== 1)
   useLayoutEffect(() => {
     const box = workspaceRef.current
     if (!box) return
@@ -792,7 +792,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
     </section>
   )
   if (showLayers) {
-    return <BackgroundLayers key={view.document.schemaVersion} target={target} view={view} images={loaded.images} run={run} busy={busy}
+    return <BackgroundLayers key={String(view.document.schemaVersion !== 1)} target={target} view={view} images={loaded.images} run={run} busy={busy}
       message={error} why={confirmWhy} confirm={() => void confirm()} back={onBack} stage={onStage ?? onBack}
       confirmed={!!confirmed} design={() => onOpenStage?.('01-design')} history={history} paint={() => setManual(true)} perform={perform} refresh={publish}
       edit={(changes, label = '겹 빠르기') => perform(() => edit(label, view, changes))} />

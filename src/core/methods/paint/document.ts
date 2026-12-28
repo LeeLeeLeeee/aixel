@@ -73,7 +73,8 @@ export function parseLayerSettings(value: unknown, height: number): PaintLayerSe
   const front = asBool(depth.front, '주인공 앞')
   const standingY = raw.standingY === undefined ? undefined : asInt(raw.standingY, '서는 선', 0)
   if (standingY !== undefined && (front || standingY >= height)) throw new Error('서는 선을 주인공 뒤쪽 겹의 그림 안에 놓아 주세요.')
-  return { ...layer, ...(standingY !== undefined && { standingY }), depth: { front, speed: speed(depth.speed, front), repeat: asBool(depth.repeat, '옆으로 잇기') },
+  const before = standingY === undefined || raw.speedBeforeLine === undefined ? undefined : speed(raw.speedBeforeLine, front)
+  return { ...layer, ...(standingY !== undefined && { standingY }), ...(before !== undefined && { speedBeforeLine: before }), depth: { front, speed: speed(depth.speed, front), repeat: asBool(depth.repeat, '옆으로 잇기') },
     initialSpeed: speed(raw.initialSpeed ?? depth.speed, front) }
 }
 
@@ -81,6 +82,8 @@ export function parseLayer(value: unknown, canvas: PaintSize): PaintLayer {
   const raw = asRecord(value, '레이어')
   return { ...parseLayerSettings(raw, canvas.height), tiles: parseTiles(raw.tiles, canvas) }
 }
+
+export const layeredVersion = (layers: readonly PaintLayerSettings[]) => layers.some(({ standingY }) => standingY !== undefined) ? 3 : 2
 
 export function parseRedrawMask(value: unknown, doc: Pick<PaintDocument, 'layers' | 'canvas'>): PaintRedrawMask | null {
   if (value === null) return null
@@ -124,7 +127,7 @@ export function parsePaintLayout(value: unknown): PaintLayout | null {
 
 export function parsePaintDocument(value: unknown): PaintDocument {
   const raw = asRecord(value, '2D 그림 문서')
-  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2) throw new Error(`2D 그림 문서의 형식 판 ${String(raw.schemaVersion)}을 읽을 수 없습니다.`)
+  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2 && raw.schemaVersion !== 3) throw new Error(`2D 그림 문서의 형식 판 ${String(raw.schemaVersion)}을 읽을 수 없습니다.`)
   const size = asRecord(raw.canvas, '캔버스')
   const canvas = { width: asInt(size.width, '캔버스 너비', 1), height: asInt(size.height, '캔버스 높이', 1) }
   if (canvas.width > PAINT_MAX_CANVAS || canvas.height > PAINT_MAX_CANVAS) throw new Error('캔버스는 가로와 세로가 1–4096px이어야 합니다.')
@@ -132,7 +135,7 @@ export function parsePaintDocument(value: unknown): PaintDocument {
   if (!rows.length || rows.length > PAINT_MAX_LAYERS) throw new Error('레이어는 1–16개여야 합니다.')
   const layers = rows.map((layer) => parseLayer(layer, canvas))
   if (new Set(layers.map(({ id }) => id)).size !== layers.length) throw new Error('레이어 ID가 겹칩니다.')
-  if (raw.schemaVersion === 2) {
+  if (raw.schemaVersion !== 1) {
     const back = layers.filter((layer) => !layer.depth?.front).length
     if (back < 1 || back > 4 || layers.length < 2 || layers.length - back > 1 || !layers[0].depth?.repeat ||
         layers.some((layer, i) => !layer.depth || layer.depth.front !== (i >= back) || !/^[a-z][a-z0-9_-]{0,47}$/.test(layer.id) ||
@@ -148,7 +151,7 @@ export function parsePaintDocument(value: unknown): PaintDocument {
   if (width && width > canvas.width) throw new Error('원본이 배경보다 큽니다.')
   const selection = raw.selection === null ? null : parseTiles(raw.selection, canvas)
   return {
-    schemaVersion: raw.schemaVersion, canvas, layers, selection,
+    schemaVersion: raw.schemaVersion === 1 ? 1 : layeredVersion(layers), canvas, layers, selection,
     ...(raw.pixel === true ? { pixel: true } : {}),
     ...(raw.schemaVersion === 1 && raw.originalSize === true ? { originalSize: true } : {}),
     ...(masks ? { exposed: Object.fromEntries(masks) } : {}),

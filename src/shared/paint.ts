@@ -130,6 +130,8 @@ export interface PaintLayerSettings {
   depth?: BackgroundDepth
   initialSpeed?: number
   standingY?: number
+  /** Adding the line moved this layer to 100%. Removing the line gives this speed back. */
+  speedBeforeLine?: number
   id: string
   name: string
   visible: boolean
@@ -139,6 +141,15 @@ export interface PaintLayerSettings {
 
 export interface PaintLayer extends PaintLayerSettings {
   tiles: PaintTile[]
+}
+
+/** The first row that fills most of a layer. Paint uses the same rule, so narrow blades of grass are skipped. */
+export function standingRow({ data, width, height }: PaintSize & { data: Uint8Array | Uint8ClampedArray }) {
+  for (let y = 0; y < height; y++) {
+    let count = 0
+    for (let x = 0; x < width; x++) if (data[(y * width + x) * 4 + 3] > 180) count++
+    if (count >= width * 0.85) return y
+  }
 }
 
 export interface PaintRedrawMask {
@@ -152,7 +163,8 @@ export type PaintLayout =
   | { kind: 'effect'; anchor: EffectJson['sheet']['anchor'] }
 
 export interface PaintDocument {
-  schemaVersion: 1 | 2
+  /** 1: one picture, 2: background layers, 3: layers with a standing line. Apps that would drop the line refuse 3. */
+  schemaVersion: 1 | 2 | 3
   pixel?: true
   /** A single reference at its own size. The original game grid stays available for a redraw. */
   originalSize?: true

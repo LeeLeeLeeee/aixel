@@ -18,7 +18,7 @@ async function finished(doc: PaintDocument, ctx: MethodContext) {
   const checks = await checkPaintDocument(doc, ctx.blobs, { stageId, settings })
   const blocker = checks.find(({ level }) => level === 'block')
   if (blocker) throw new Error(blocker.text)
-  const image = await compositePaint(doc.schemaVersion === 2
+  const image = await compositePaint(doc.schemaVersion !== 1
     ? { ...doc, layers: doc.layers.filter(layer => !layer.depth?.front) } : doc, ctx.blobs)
   const cuts = paintCuts(settings)
   return { settings, profile, frames: cuts ? Array.from({ length: cuts.count }, (_, i) => crop(image, paintCutRect(doc.canvas, cuts, i))) : [image] }
@@ -68,7 +68,7 @@ export async function exportPaintFiles(doc: PaintDocument, ctx: MethodContext): 
     { path: kind.path, bytes: Buffer.from(JSON.stringify(kind.json, null, 2) + '\n') }
   ] : [{ path: 'background.png', bytes: png }]
   const layers = []
-  if (settings.kind === 'background' && doc.schemaVersion === 2) {
+  if (settings.kind === 'background' && doc.schemaVersion !== 1) {
     for (const layer of doc.layers) {
       const { id, name } = layer
       const { speed, front, repeat } = layer.depth!

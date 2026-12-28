@@ -58,7 +58,7 @@ export const paintRuns: MethodRuns<PaintDocument> = {
         throw new Error('배경 그림에서 실행해 주세요.')
       }
       const one = args.action === 'redraw' || args.action === 'fill'
-      if (one !== (doc.schemaVersion === 2) || (one && !doc.layers.some(l => l.id === args.id))) throw new Error('다시 그릴 겹을 골라 주세요.')
+      if (one !== (doc.schemaVersion !== 1) || (one && !doc.layers.some(l => l.id === args.id))) throw new Error('다시 그릴 겹을 골라 주세요.')
       return { scope: args, permission: 'edit', direct: true, prompt: '' }
     }
     if (args.kind === 'paint-review') {
