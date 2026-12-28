@@ -3,7 +3,7 @@ import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { decodePng, encodePng, pixelAt, type Rgba } from '../../src/core/png'
-import { initialDirectionSet } from '../../src/core/stages/directionParts'
+import { directionPictureChecks, initialDirectionSet } from '../../src/core/stages/directionParts'
 import { directionPictures } from '../../src/core/stages/pictures'
 import { readRigChecks } from '../../src/core/stages/rigStages'
 import { withFlips } from '../../src/shared/rig'
@@ -29,6 +29,24 @@ const colour = (url: string, x: number, y: number): string | null =>
   pixelAt(decodePng(Buffer.from(url.slice('data:image/png;base64,'.length), 'base64')), x, y)
 
 describe('방향 그림을 방향마다 보인다', () => {
+  it('좌우의 실제 키가 3px 넘게 다를 때만 알린다', async () => {
+    const lib = await tempLibrary()
+    const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })
+    const asset = await openAsset(lib, assetId)
+    const cel = async (height: number) => ({
+      image: await asset.blobs.put(encodePng(image(4, 8, [[1, 8 - height, RED], [1, 7, RED]])), 'png'), x: 0, y: 0, z: 0
+    })
+    const check = async (height: number) => {
+      const directions = doc([{
+        id: 'generated-directions', kind: 'pixel', visible: true, name: '방향 그림',
+        cels: { ne: await cel(8), nw: await cel(height) }
+      }], ['ne', 'nw'], { set: 'quarter', base: 'se', drawn: { ne: 'ne', nw: 'nw' }, flip: { sw: 'se' } })
+      return directionPictureChecks(asset, { ...directions, height: 8 })
+    }
+    expect(await check(5)).toEqual([])
+    expect(await check(4)).toMatchObject([{ id: 'ne-pairHeight', level: 'notice', frameId: 'nw' }])
+  })
+
   it('기준 그림, 그린 방향, 뒤집은 방향을 세트 순서대로 낸다', async () => {
     const lib = await tempLibrary()
     const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED, LIGHT] })
@@ -46,6 +64,7 @@ describe('방향 그림을 방향마다 보인다', () => {
     expect(pictures?.map(({ frameId }) => frameId ?? null)).toEqual([null, 'dir-e', 'dir-n', null])
     const [base, east, north, west] = pictures!
     expect(west).toMatchObject({ direction: 'w', kind: 'flip', flipFrom: 'e' })
+    expect(west.size).toEqual({ height: 1, bottom: 2 })
     expect(colour(base.preview, 0, 0)).toBe(RED)
     expect(colour(north.preview, 1, 1)).toBe(LIGHT)
     expect(colour(east.preview, 0, 2)).toBe(DARK)

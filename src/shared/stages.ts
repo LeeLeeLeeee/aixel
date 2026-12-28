@@ -581,6 +581,7 @@ export interface StageView {
   directionInputBases?: Record<number, Direction>
   /** Asset request, editable on 01 디자인 until the first candidate. */
   designRequest?: string
+  hasDesignReferences?: boolean
   /** 01 디자인 only. */
   design: DesignCandidates | null
   checks: CheckReport | null
@@ -960,6 +961,7 @@ export interface DesignPixelizationView {
     phaseAt: string
     phase: 'draft' | 'ai' | 'codex'
     tool?: RunTool
+    lastResponseAt?: number
     engine?: PixelizationDisplay['engine']
     generationNotice?: string
     progress?: string

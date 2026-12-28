@@ -119,7 +119,9 @@ export function PropStage({ value, onChange, sel, onSel, busy, game, gameScene, 
             {startPicture ? <image className="new-pixels" href={startPicture} x={left} y={top} width={right - left} height={bottom - top} preserveAspectRatio="xMidYMax meet" /> : null}
             <rect className="new-frame" x={left} y={top} width={right - left} height={bottom - top} />
           </Part>
-          <Tag x={middle} y={top - 20} text={(sel === 'prop' && canvasOf(form).why) || `바닥 ${cols}×${rows}칸${up ? ` · 위로 ${up}칸` : ''}${canvas ? ` · ${canvas.width}×${canvas.height}px` : ''}`} tone={sel !== 'prop' ? '' : canvas ? 'hot' : 'warn'} />
+          <Part id="prop" label="소품 크기 고치기" on={sel === 'prop'} focusKey="prop-size">
+            <Tag x={middle} y={top - 20} text={(sel === 'prop' && canvasOf(form).why) || `바닥 ${cols}×${rows}칸${up ? ` · 위로 ${up}칸` : ''}${canvas ? ` · ${canvas.width}×${canvas.height}px` : ''} · ✎ 크기 고치기`} tone={sel !== 'prop' ? '' : canvas ? 'hot' : 'warn'} />
+          </Part>
           {sel === 'prop' && drag !== 'turn' ? ([
             ['cols', at(cols, rows / 2), '가로 칸 끌기', `${cols}칸`, flat ? 'ew-resize' : 'nwse-resize'], ['rows', at(cols / 2, rows), '세로 칸 끌기', `${rows}칸`, flat ? 'ns-resize' : 'nesw-resize'],
             ['both', at(cols, rows), '가로와 세로 칸 끌기', `${cols}×${rows}칸`, 'move'], ['up', at(cols / 2, 0, up), '위쪽 여유 끌기', `${up}칸`, 'ns-resize']

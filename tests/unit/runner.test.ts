@@ -1188,6 +1188,47 @@ describe('runner: the stage functions it calls', () => {
     expect((await runner.result(started.run.runId))?.candidateIds).toEqual(['n1', 'n2'])
   })
 
+  it('01 design: 먼저 온 시안만 남고, 멈춘 실행이 나중에 낸 그림은 후보에 섞이지 않는다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '물약', gameId: null, request: '빛나는 물약', settings: { kind: 'item', item: { size: 16, held: false, madeFor: null } }
+    })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
+    const dirs: string[] = []
+    let drawing: (() => void) | null = null
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (r) => ({ target: r.target, task: r.task, aiDraft: null } as never),
+      prepareDesignRun: async (_p, runDir) => { dirs.push(runDir); drawing?.(); return { prompt: '시안', count: 1 } },
+      readDesignOutputs: async (_p, runDir) => {
+        const image = blankImage(32, 32)
+        setPixel(image, dirs.indexOf(runDir), 5, RED)
+        await writeFile(join(runDir, 'late.png'), encodePng(image))
+        return [{ file: join(runDir, 'late.png') }]
+      },
+      appendDesignCandidates: appendDesignCandidates as never
+    }
+    delete (bridge as Partial<StageBridge>).verifyStageInputs
+    const { runner } = await makeRunner({ bridge, termDelayMs: 1500 })
+    const ask = { target, task: { kind: 'stage' as const, design: { count: 1, fromCandidate: null } }, seenDraftHash: null,
+      worker: { type: 'cli' as const, choice: { tool: 'codex' as const, account: null, model: null, effort: null } } }
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [] })
+    const first = await runner.start(ask as never)
+    if (!first.ok) throw new Error(first.error)
+    expect(await runner.settled(first.run.runId)).toMatchObject({ state: 'done' })
+    const [kept] = await readCandidates(asset)
+    await pickCandidate(target, kept.id)
+    const ready = new Promise<void>((resolve) => { drawing = resolve })
+    const second = await runner.start(ask as never)
+    if (!second.ok) throw new Error(second.error)
+    await ready
+    await runner.cancel(second.run.runId)
+    expect(await runner.settled(second.run.runId)).toMatchObject({ state: 'canceled' })
+    expect(new Set(dirs).size).toBe(2)
+    expect(await readCandidates(asset)).toEqual([kept])
+    expect(kept.runId).toBe(first.run.runId)
+  })
+
   it('01 design: Codex gets image generation and the run workspace; checks keep the MCP prompt and read-only sandbox', () => {
     const spec: LaunchSpec = {
       prompt: '단계 지침', cwd: '/run/work', mcpUrl: 'http://localhost', token: 'token', design: false, write: [], commands: [],

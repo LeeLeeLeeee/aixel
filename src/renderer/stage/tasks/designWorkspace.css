@@ -25,6 +25,9 @@
 .dw-pictures, .dw-candidates { display: flex; align-items: center; justify-content: safe center; gap: 16px; height: 100%; overflow: auto; }
 .dw-pictures figure, .dw-candidates figure { display: flex; flex-direction: column; gap: 8px; flex: 0 1 400px; height: 100%; margin: 0; min-width: 0; text-align: center; }
 .dw-candidates { justify-content: safe center; }
+.dw-canvas:has(> .dw-still) { position: relative; padding-right: calc(24% + 24px); }
+.dw-still { position: absolute; inset: 18px 12px 18px auto; width: 24%; overflow: auto; display: flex; align-items: safe end; justify-content: safe end; }
+.dw-still > .ed-ws-preview { position: static; max-width: 100%; max-height: 100%; box-sizing: border-box; overflow: auto; }
 .dw-picked { margin-left: 8px; color: var(--ws-orange); }
 .dw-candidates figure { flex: 1 1 clamp(170px, 28vw, 330px); min-width: 150px; max-width: 760px; }
 .dw-pictures img, .dw-candidates img, .dw-overlay { width: 100%; height: 0; min-height: 0; flex: 1; object-fit: contain; border-radius: 8px; background: #191919; }

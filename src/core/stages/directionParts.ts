@@ -11,7 +11,7 @@ import { characterViewpoint, type CharacterCamera, DIRECTION_AZIMUTH, fitFacing,
 import { cameraFor, fitToBox, guideRgba, partMask, posedModel, screenBounds, toScreen, type PosedModel } from '../../shared/mannequinModel'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { wordJosa } from '../../shared/korean'
-import { DIRECTION_WORDS, DIRECTIONS_STAGE, partsStageDirection, type Direction, type DirectionPlacement, type DirectionSet, directionCheckWords } from '../../shared/rig'
+import { DIRECTION_WORDS, DIRECTIONS_STAGE, MIRRORED, partsStageDirection, type Direction, type DirectionPlacement, type DirectionSet, directionCheckWords } from '../../shared/rig'
 import { skipPatterns } from '../../shared/checkSettings'
 import type { StageCheck } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
@@ -60,8 +60,22 @@ function heightAboveHead(fit: MannequinFit, model: PosedModel, picture: Rgba): n
   return head.top - artTop
 }
 
+/** A sideways adjustment to match the base silhouette should not lengthen just one side of a turn. */
+function centeredFit(fit: MannequinFit, omitPack: boolean): MannequinFit {
+  const rest = { ...fit.rest }
+  const joints = { ...fit.joints }
+  for (const { id, kind } of bodyPlanFor(fit).parts) {
+    if (kind !== 'spine' && kind !== 'head') continue
+    delete rest[`${id}.x`]
+    if (joints[id]) joints[id] = { ...joints[id], x: 0 }
+  }
+  // A bare crawler rests its head on the front of the belly, without the lift fitted over the pack.
+  if (omitPack && fit.template === 'crawler' && rest['head.y'] > 0) delete rest['head.y']
+  return { ...fit, rest, joints }
+}
+
 /** Decide 07's placement once, on the same pixel grid as normalization and 08. */
-export function directionPlacements(fit: MannequinFit | null, base: Direction, directions: Direction[], picture: Rgba) {
+export function directionPlacements(fit: MannequinFit | null, base: Direction, directions: Direction[], picture: Rgba, omitPack = false) {
   const box = opaqueBox(picture)
   if (!box) throw new Error('기준 그림에 칠한 칸이 없습니다')
   const out: NonNullable<DirectionSet['placements']> = {}
@@ -70,19 +84,19 @@ export function directionPlacements(fit: MannequinFit | null, base: Direction, d
     throw new Error('기준 그림 둘레에 투명 여백을 1픽셀 이상 남겨 주세요')
   }
   const baseCx = (box.left + box.right + 1) / 2
-  const baseModel = fit && posedModel(fit)
-  const baseBounds = fit && baseModel && screenBounds(fit, baseModel)
-  const extraTop = fit && baseModel ? heightAboveHead(fit, baseModel, picture) : 0
+  const extraTop = fit ? heightAboveHead(fit, posedModel(fit), picture) : 0
+  const centered = fit && centeredFit(fit, omitPack)
+  const baseBounds = centered && screenBounds(centered, posedModel(centered))
   for (const direction of directions) {
-    if (!fit || !baseBounds) {
+    if (!centered || !baseBounds) {
       out[direction] = { target: { height: bottom - Math.max(1, box.top), bottom, cx: Math.max(1, Math.min(picture.width - 1, baseCx)) } }
       continue
     }
-    const turned = fitFacing(fit, base, direction)
+    const turned = fitFacing(centered, base, direction)
     const posed = posedModel(turned)
     // Arms that point at the camera or away from it would rise above the head or hang under the feet.
     const along = armsAlongView(turned, posed)
-    const model = { ...posed, parts: posed.parts.filter(({ id }) => !along.has(id)) }
+    const model = { ...posed, parts: posed.parts.filter(({ id }) => !along.has(id) && !(omitPack && turned.template === 'crawler' && id === 'pack')) }
     const to = screenBounds(turned, model)
     const projectedCx = baseCx + (to.left + to.right - baseBounds.left - baseBounds.right) / 2
     const head = { ...model, parts: model.parts.filter((part) => part.id === 'head') }
@@ -106,7 +120,8 @@ export function directionPlacements(fit: MannequinFit | null, base: Direction, d
     const headGuide = extraTop ? guideBox(projected, head, picture) : null
     const guideTop = guide.top + dy
     const top = Math.max(1, headGuide ? Math.min(guideTop, headGuide.top + dy - Math.ceil(extraTop * factor)) : guideTop)
-    out[direction] = { target: { height: bottom - top, bottom, cx: (guide.left + guide.right + 1) / 2 }, fit: aligned }
+    const height = bottom - (direction === MIRRORED[base] ? Math.max(1, box.top) : top)
+    out[direction] = { target: { height, bottom, cx: (guide.left + guide.right + 1) / 2 }, fit: aligned }
   }
   return out
 }
@@ -178,14 +193,16 @@ export function initialDirectionSet(meta: AssetHandle['meta'], model: MannequinF
 }
 
 /** The 07 guide of a direction (part colours, joints) and what the projection says about it; null without a 모형. */
-export function directionGuide(turned: MannequinFit | undefined, { width, height }: Rgba, zoom: number): { picture: Rgba; near: string } | null {
+export function directionGuide(turned: MannequinFit | undefined, { width, height }: Rgba, zoom: number, omitPack = false): { picture: Rgba; near: string } | null {
   if (!turned) return null
   const sides = nearSides(turned)
   const without = armsAlongView(turned, posedModel(turned))
+  const omitArms = without.size > 0
+  if (omitPack && turned.template === 'crawler') without.add('pack')
   return {
     picture: guideImage(turned, turned.rest, width, height, { joints: true, zoom, without }),
     near: (sides.length ? ` 이 방향에서 카메라에 가까운 쪽: ${sides.join(', ')}.` : '')
-      + (without.size ? ' 기준 그림에서 옆으로 벌린 팔은 이 방향에서 앞뒤로 겹치므로 모형에서 뺐습니다. 두 팔을 몸 옆에 자연스럽게 내려 그리세요. 먼 팔은 몸에 가려집니다.' : '')
+      + (omitArms ? ' 기준 그림에서 옆으로 벌린 팔은 이 방향에서 앞뒤로 겹치므로 모형에서 뺐습니다. 두 팔을 몸 옆에 자연스럽게 내려 그리세요. 먼 팔은 몸에 가려집니다.' : '')
   }
 }
 
@@ -212,21 +229,35 @@ export async function directionInputChange(asset: AssetHandle, direction: Direct
     ? { same: false, cells, gone: false } : { same: true }
 }
 
-/** Check the current drawing against the floor shared by the guide, direction rig, and export. */
-export async function directionGroundChecks(asset: AssetHandle, doc: PixelDocument): Promise<StageCheck[]> {
+/** Compare painted pixels, including the pinned base picture, even after manual edits. */
+export async function directionPictureChecks(asset: AssetHandle, doc: PixelDocument, base?: InputRef): Promise<StageCheck[]> {
   const checks: StageCheck[] = []
   const directions = doc.directions
   if (!directions) return checks
+  const heights: Partial<Record<Direction, number>> = {}
+  if (base && directions.drawn[MIRRORED[directions.base]]) {
+    const box = opaqueBox(await body(asset, (await readPinned(asset, base)).document))
+    if (box) heights[directions.base] = box.bottom - box.top + 1
+  }
   for (const direction of Object.keys(directions.drawn) as Direction[]) {
+    const box = opaqueBox(await drawnPicture(asset, doc, direction))
+    if (box) heights[direction] = box.bottom - box.top + 1
     const placement = directions.placements?.[direction]
     if (!placement?.fit) continue
     const frameId = directions.drawn[direction]!
     const expected = placement.target.bottom - 1
-    const actual = opaqueBox(await drawnPicture(asset, doc, direction))?.bottom
+    const actual = box?.bottom
     const id = `${direction}-ground`
     const message = actual === undefined ? '칠한 칸이 없습니다.' : `그림의 맨 아래는 ${actual}줄입니다.`
     const text = `${direction} · 목표 발 줄은 ${expected}줄입니다. ${message}`
     checks.push({ ...rigCheck(id, expected === actual, text, 'block'), ...directionCheckWords(id, text), frameId })
+  }
+  for (const right of ['se', 'ne', 'e'] as const) {
+    const left = MIRRORED[right]
+    const a = heights[left], b = heights[right]
+    if (a === undefined || b === undefined || Math.abs(a - b) <= 3) continue
+    const text = `${DIRECTION_WORDS[left]} ${a}px, ${DIRECTION_WORDS[right]} ${b}px입니다. 두 그림의 키를 확인해 주세요.`
+    checks.push({ ...rigCheck(`${right}-pairHeight`, false, text), label: '좌우 키 차이', frameId: directions.drawn[left] ?? directions.drawn[right] ?? null })
   }
   return checks
 }

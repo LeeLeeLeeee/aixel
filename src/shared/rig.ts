@@ -269,6 +269,7 @@ export type DirectionPicture = {
   direction: Direction
   /** data: URL of the PNG. */
   preview: string
+  size?: { height: number; bottom: number }
   /** The document frame a drawn direction is (its checks name it), or null for the base and flipped pictures. */
   frameId?: string | null
 } & ({ kind: 'base'; inputVersion?: number } | { kind: 'drawn' } | { kind: 'flip'; flipFrom: Direction })

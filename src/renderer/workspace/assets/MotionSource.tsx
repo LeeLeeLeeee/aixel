@@ -288,7 +288,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   }
   const next: WorkspaceCommand = context ? {
     id: 'open-pose', label: copy ? '자세 열기' : '자세 만들기',
-    disabledWhy: a.busy ?? (a.standing && !card?.template ? noIdleTemplate : !name.trim() ? '이름을 입력하세요' : card?.problem),
+    disabledWhy: a.busy ?? (a.standing && context.fit.template !== 'crawler' && !card?.template ? noIdleTemplate : !name.trim() ? '이름을 입력하세요' : card?.problem),
     run: () => void start(false)
   } : { id: 'blocks', label: '모형 맞추기', run: a.onBlocks, disabledWhy: a.busy }
   const groupOf = (c: SourceCard): string => c.problem ? '쓸 수 없음' : c.otherBody ? '다른 몸 틀' : c.choice.kind !== 'library' ? '기본 동작'

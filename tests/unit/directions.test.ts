@@ -20,7 +20,7 @@ import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba }
 import { BODY_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
-import { basisColorOwners, runDirectionParts, directionPartsInputs, directionPlacements, flipNotice, legacyDirectionPlacements, nearSides } from '../../src/core/stages/directionParts'
+import { basisColorOwners, runDirectionParts, directionPartsInputs, directionGuide, directionPlacements, flipNotice, legacyDirectionPlacements, nearSides } from '../../src/core/stages/directionParts'
 import { completeRigStageCli, prepareRigStageCli } from '../../src/core/stages/rigStageCli'
 import { createModelMotion, planFromModel } from '../../src/core/stages/modelMotion'
 import { poseContext } from '../../src/core/stages/motionPose'
@@ -150,6 +150,30 @@ it('512×512 보정은 이동 후보마다 실루엣의 모든 칸을 다시 세
 })
 
 describe('여러 방향의 바탕 (M10f)', () => {
+  it('엎드린 몸의 옆 치우침은 새 방향의 키에 넣지 않고 기준 모형에는 남긴다', () => {
+    const picture = filled(15, 62, 9, 54)
+    const fit: MannequinFit = {
+      template: 'crawler', templateVersion: 1, view: QUARTER, scale: 42, ground: { x: 30, y: 55 }, extras: [],
+      body: { length: 0.75, belly: 0.19, headSize: 0.25, load: 0.23 },
+      rest: { 'belly_front.x': -0.14, 'belly_front.z': -0.07, 'head.nod': 11, 'head.y': 0.05 },
+      joints: { head: { x: 0.03, y: 0.05, z: 0 } }
+    }
+    const before = structuredClone(fit)
+    const result = directionPlacements(fit, 'se', ['ne', 'nw', 'sw'], picture)
+    expect(result.sw!.target.height).toBe(48)
+    expect(result.ne!.target.height).toBe(result.nw!.target.height)
+    expect(result.ne!.target.height).toBeGreaterThan(48)
+    expect(result.ne!.fit!.joints.head).toEqual({ x: 0, y: 0.05, z: 0 })
+    expect(result.ne!.fit!.rest['belly_front.z']).toBe(-0.07)
+    expect(result.ne!.fit!.rest['head.y']).toBe(0.05)
+    const low = directionPlacements(fit, 'se', ['ne'], picture, true).ne!.fit!
+    expect(low.rest['head.y']).toBeUndefined()
+    const guide = directionGuide(low, picture, 1, true)!
+    expect(guide.near).not.toContain('팔')
+    expect(guide.picture.data).not.toEqual(directionGuide(low, picture, 1)!.picture.data)
+    expect(fit).toEqual(before)
+  })
+
   it('그리지 않은 거울 방향만 뒤집기로 채운다', () => {
     expect(withFlips({ set: 'quarter', base: 'se', drawn: { ne: 'dir-ne' }, flip: {} }).flip).toEqual({ sw: 'se', nw: 'ne' })
     expect(withFlips({ set: 'quarter', base: 'se', drawn: {}, flip: { nw: 'ne' } }).flip).toEqual({ sw: 'se' })
@@ -302,6 +326,16 @@ describe('여러 방향의 바탕 (M10f)', () => {
       expect(encodePng(await renderFrame(document, { blobs: asset.blobs }, `dir-${direction}`, BODY_KINDS))).toEqual(encodePng(turnedPicture))
       await acceptPixelStage(prepared, { document, checks: [], proposals: [], skipped: [] }, 'r-direction')
       const view = await openStage(target(DIRECTIONS_STAGE))
+      const edit = (frameId: string) => prepareStageRun({
+        target: target(DIRECTIONS_STAGE), worker: prepared.worker,
+        task: { kind: 'redo', redo: { kind: 'painted', reason: '모자', cells: [{ x: 32, y: 16 }] } },
+        editorSelection: { frameId, layerId: 'generated-directions' }, seenDraftHash: view.draft!.documentHash
+      }, options)
+      await expect(edit('mirrored')).rejects.toThrow(/직접 그린 방향/)
+      const partial = await edit(`dir-${direction}`)
+      expect(partial.aiDraft).toEqual({ from: 'draft' })
+      expect(await prepareRigStageCli(partial, dir)).toBeNull()
+      expect(await completeRigStageCli(partial, dir, null, () => {})).toBeNull()
       const check = await prepareStageRun({
         target: target(DIRECTIONS_STAGE), worker: { type: 'app', job: 'script', name: '방향 검사' },
         task: { kind: 'check', question: '방향 검사' }, seenDraftHash: view.draft!.documentHash

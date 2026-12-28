@@ -656,8 +656,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         {p.failed.openError && <button type="button" className="ws-btn" onClick={p.failed.openError}>오류 자세히</button>}</> : null}
       {p.kind === 'material' && cut && !crop && !resultPicture ? <>
         <select className="ws-btn tw-select-repeat" aria-label="반복 보기" value={repeat} onChange={(event) => setRepeat(Number(event.target.value))}>
-          {[1, 2, 3].map((n) => <option key={n} value={n}>{n} × {n} 반복</option>)}
+          {[1, 2, 3, 5].map((n) => <option key={n} value={n}>{n} × {n} 반복</option>)}
         </select>
+        <button type="button" className="ws-btn" onClick={() => {
+          setRepeat(5)
+          setGrid(false)
+          scale(gameZoom ?? 1)
+        }}>{gameZoom ? '게임 크기로 이어 보기' : '1배로 이어 보기'}</button>
         {cuts.length > 1 || stageId === MATERIAL_FINISH_STAGE ? <select className="ws-btn tw-select-piece" aria-label="변형" value={cut.id} onChange={(event) => pickItem(event.target.value)}>
           {cuts.map(({ id }, i) => <option key={id} value={id}>변형 {i + 1}</option>)}
         </select> : null}

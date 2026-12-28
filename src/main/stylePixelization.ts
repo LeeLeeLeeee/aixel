@@ -53,6 +53,14 @@ export async function pixelizeStyle(
     display.progress = text
     onProgress?.(display)
   }
+  const track = (output: (line: string) => void) => (line: string): void => {
+    output(line)
+    if (!line.trim() || line.startsWith('[stderr]')) return
+    const now = Date.now()
+    const publish = !display.lastResponseAt || Math.floor(now / 1000) !== Math.floor(display.lastResponseAt / 1000)
+    display.lastResponseAt = now
+    if (publish) onProgress?.(display)
+  }
   await runDesignPixelization(asset, { ...input, tool }, design, target, signal, async (source, startAi) => {
     const { styleSnapshotId } = await readCandidateDesignStyle(asset, candidate)
     const style = styleSnapshotId ? await readAssetStyleSnapshot(asset, styleSnapshotId) : null
@@ -88,7 +96,8 @@ export async function pixelizeStyle(
       await startAi()
       const warnings: string[] = []
       const png = await recordStyleRun(asset.lib.root, '첫 그림', prompt, signal, async (output) => {
-        await runDirect(choice, cwd, signal, { prompt, command, images, followUp }, output)
+        await runDirect(choice, cwd, signal, { prompt, command, images, followUp }, track(output))
+        progress('결과 확인 중')
         return (await readStills(cwd, job, tools, (text) => warnings.push(text)))[0]
       })
       const image = decodePng(png)
@@ -125,7 +134,8 @@ export async function pixelizeStyle(
     const run = await prepareFirstPicture(cwd, picture, { ...tools, worker: { type: 'cli', choice } })
     progress('격자에 그리는 중')
     await startAi()
-    await recordStyleRun(asset.lib.root, '격자에 바로 그리기', run.prompt, signal, (output) => runDirect(choice, cwd, signal, run, output))
+    await recordStyleRun(asset.lib.root, '격자에 바로 그리기', run.prompt, signal, (output) => runDirect(choice, cwd, signal, run, track(output)))
+    progress('결과 확인 중')
     const { png, palette, warnings } = await readFirstPicture(cwd, picture, tools)
     const result: StyleImageRef = { ...await asset.blobs.put(png, 'png'), ext: 'png', width: target.width, height: target.height, name: '픽셀화 결과' }
     return { result, palette, settingsHash: kind.settingsHash, warnings: warnings.length ? warnings : undefined }

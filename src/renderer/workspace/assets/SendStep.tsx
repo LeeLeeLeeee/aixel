@@ -15,6 +15,8 @@ import { blockerLabel, compareFacts, sendActionKind, sentBlocker, sourceLabel, t
 import { TaskCompareBar, TaskPicture, taskCompareLine, useTaskCompare, useTaskDiff } from '../../stage/tasks/TaskCompare'
 import type { CharacterNavigation, WorkspaceCommand } from '../contract'
 import { SendPaletteIssues } from './CharacterPaletteFix'
+import { BackMotionWarning } from './SendBox'
+import type { Direction } from '../../../shared/rig'
 import { TrailSend } from './trail/TrailSend'
 import { WeaponFilling } from './WeaponFilling'
 import './sendStep.css'
@@ -78,7 +80,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   onLibrary: () => void
   onSaved: () => void
   onFix: (row: ExportPreviewRow, rows: readonly ExportPreviewRow[]) => void
-  onStage: (stageId: string) => void
+  onStage: (stageId: string, direction?: Direction) => void
   stand: WorkspaceCommand
 }): React.JSX.Element {
   const { gameId, gameName, picker } = useSendGame(root, assetId)
@@ -304,6 +306,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
         </section>}
         {!!omitted.length && <OmittedMotionsAsk names={omitted} confirming={!!ask} hasOlder={!!older.length} disabled={pending || !canSend}
           onSend={() => press(true)} onCancel={() => { setQueued(null); setAsk(null) }} />}
+        {preview && <BackMotionWarning preview={preview} onStage={onStage} />}
         {rows.some(item => item.sideUnknown) && <p className="hint hint-warn">{UNKNOWN_HAND_SIDE_NOTE}</p>}
         {!readError && attempt?.kind === 'changed' && <p role="status"><span>보낼 내용이 바뀌었습니다</span>{changeHint && `. ${changeHint}`}</p>}
         {error && (readError || !changeHint) && <details open={!!readError}><summary>실패 상세</summary><p role="alert">{error}</p></details>}

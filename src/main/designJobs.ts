@@ -9,21 +9,22 @@ export const designJobs = (): DesignJob[] => [...jobs]
 
 export async function trackDesignJob<T>(
   sender: WebContents, scope: StageTarget | string, progress: string,
-  work: (update: (text: string) => void) => T
+  work: (update: (text: string, lastResponseAt?: number) => void) => T
 ): Promise<Awaited<T>> {
   const target = typeof scope === 'string' ? undefined : {
     root: scope.root, assetId: scope.assetId, stageId: scope.stageId
   }
   const root = typeof scope === 'string' ? scope : scope.root
-  const job = { root, target, runId: randomUUID(), progress, startedAt: new Date().toISOString() }
+  const job: DesignJob = { root, target, runId: randomUUID(), progress, startedAt: new Date().toISOString() }
   const publish = (): void => {
     if (!sender.isDestroyed()) sender.send(STYLE_IPC.onDesignJobs, designJobs())
   }
   jobs.add(job)
   try {
     publish()
-    return await work((text) => {
-      if (job.progress === text || !jobs.has(job)) return
+    return await work((text, lastResponseAt) => {
+      if ((job.progress === text && job.lastResponseAt === lastResponseAt) || !jobs.has(job)) return
+      job.lastResponseAt = lastResponseAt
       job.progress = text
       publish()
     })

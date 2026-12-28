@@ -372,6 +372,7 @@ export function redoBlock(stage: StageView, form: RedoForm, run: RunView | null)
   if (run && !isEnded(run)) return '이 단계의 실행이 끝난 뒤 다시 요청할 수 있습니다.'
   if (run?.state === 'done' && run.decision === 'waiting') return '실행 결과를 받아들이거나 버린 뒤 다시 요청할 수 있습니다.'
   if (stage.redoWhy) return stage.redoWhy
+  if (form.kind === 'restart' && stage.designRequest === '' && stage.hasDesignReferences === false && !form.reason.trim()) return '요청 글을 적거나 참고할 그림을 골라 주세요.'
   if (form.kind !== 'restart' && !marksPoints(stage, form) && stage.kindPanel?.panel !== 'states' && !form.reason.trim()) return '무엇이 아쉬운지 적어야 보낼 수 있습니다.'
   if (form.kind === 'painted' && form.painted.length === 0) return '그림 위에 고칠 곳을 한 칸 이상 칠해 주세요.'
   // W74 t-dp 흠 4: a redo that goes on from the draft (not 처음부터 다시, not 시안) waits until the screen has read it.
@@ -437,7 +438,11 @@ function finishTarget(stage: StageView, first: boolean): string | null {
 }
 
 /** 범위: … line under the redo text box. */
-export function scopeText(stage: StageView, task: RunTask, inputText: string | null, tool: string): string {
+export function designCountText(count: number, both: boolean): string {
+  return both ? `각 ${count}장, 최대 ${count * 2}장` : `${count}장`
+}
+
+export function scopeText(stage: StageView, task: RunTask, inputText: string | null, tool: string, both = false): string {
   const where = (() => {
     if (task.kind === 'check') return '읽기만 · 고치지 않음'
     if (task.kind === 'method') return inputText ? `${stage.def.label} · ${inputText}에서` : stage.def.label
@@ -458,7 +463,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
       return `움직임 · ${inputText ?? '마무리 확정 판'}에서`
     }
     if (task.kind === 'stage') {
-      if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
+      if (stage.def.candidates) return `시안 ${designCountText(task.design?.count ?? 1, both)} · 요청 글에서`
       if (task.rig?.job === 'redraw-part') return '가려진 칸 다시 받기'
       if (task.rig) {
         const names = bodyPartNames(stage.body)
@@ -472,9 +477,9 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     }
     const { redo } = task
     if (stage.def.candidates) {
-      const count = task.design?.count ?? 1
+      const count = designCountText(task.design?.count ?? 1, both)
       if (redo.kind === 'reason' && pickedDots(stage)) return '고른 도트 그림 고치기 · 한 장'
-      return redo.kind === 'restart' ? `새 시안 ${count}장 · 요청 글에서` : `새 시안 ${count}장 · 같은 요청과 이유로`
+      return redo.kind === 'restart' ? `새 시안 ${count} · 요청 글에서` : `새 시안 ${count} · 같은 요청과 이유로`
     }
     if (redo.kind === 'painted') return `칠한 곳 ${redo.cells.length}칸 · 지금 작업본에서`
     if (redo.kind === 'cuts') {
@@ -484,7 +489,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     if (redo.kind === 'restart') return `그림 전체 · ${inputText ?? '앞 단계 최신 판'}에서 새로`
     return `${finishTarget(stage, false) ?? '그림 전체'} · 지금 작업본에서`
   })()
-  return `${where} · ${tool}`
+  return `${where} · ${both ? 'Codex + agy' : tool}`
 }
 
 // ── 겹친 칸 고르기 ─────────────────────────────────────────
@@ -514,6 +519,31 @@ export function brushCells(center: CellPoint, size: number, width: number, heigh
     }
   }
   return cells
+}
+
+export function propCheckText(stage: StageView, waiting: boolean): string {
+  const subject = stage.checks?.subject
+  if (!subject) return waiting ? '새 결과는 받은 뒤 검사합니다' : ''
+  if (subject.kind === 'version') return `검사 대상 · 확정 ${subject.version}판`
+  if (subject.kind === 'ai-draft') return '검사 대상 · 실행 결과'
+  return waiting ? '검사 대상 · 받기 전 작업본' : '검사 대상 · 현재 작업본'
+}
+
+export function canConfirmProp(stage: StageView, preview: string): boolean {
+  return !!preview && stage.draft?.preview === preview && !stage.versions.length &&
+    (stage.def.id === '02-pixel' || !stage.draft.changedCells) && !stage.upstream.length && !stage.heldWhy &&
+    !stage.blocked && !stage.confirmWhy && !stage.confirmReason &&
+    stage.checks?.subject.kind === 'draft' && stage.checks.documentHash === stage.draft.documentHash
+}
+
+/** What the one-click confirm passed over: a notice stops no confirm, but nobody has seen it yet. */
+export function propNoticeText(stage: StageView): string | null {
+  const labels = [...new Set((stage.checks?.checks ?? []).filter(({ level, ok }) => level === 'notice' && !ok).map(({ label }) => label))]
+  return labels.length ? `마무리까지 확정했습니다. 알림을 확인해 주세요 · ${labels.join(', ')}` : null
+}
+
+export function lastResponseText(at: number | undefined, now: number): string {
+  return at === undefined ? '' : ` · 마지막 응답 ${Math.max(0, Math.floor((now - at) / 1000))}초 전`
 }
 
 export function elapsedText(fromIso: string | null, now: number, toIso: string | null = null): string {

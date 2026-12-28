@@ -18,7 +18,7 @@ import { EFFECT_LAYERED_START, effectLayeredRequestFor, EffectTemplatePanel, Eff
 import { boardForHeight, type CharacterSize, type LibraryDesign, type RigBody } from '../../shared/stageSetup'
 import { wordRo } from '../../shared/korean'
 import { exitSetClash, type ExitSetRow } from '../../shared/exitSets'
-import { boxWallWords, isBoxWall, isTileKind, joinedTilesetWords, MATERIAL_FINISH_STAGE, tilesetJoinsMaterials, tilesetJoinsShape, tilesetDrawsPack, tileUsesLight, type CoverPlan, type TileKindSettings } from '../../shared/tileKinds'
+import { boxWallWords, isBoxWall, isTileKind, joinedTilesetWords, MATERIAL_FINISH_STAGE, TILESET_WORDS_LIMIT, tilesetJoinsMaterials, tilesetJoinsShape, tilesetDrawsPack, tileUsesLight, type CoverPlan, type TileKindSettings } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, RunPopover, saveTool, useRunChoice } from '../common/RunChoice'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
@@ -39,7 +39,7 @@ import { assetViewpoint } from '../../shared/mannequin'
 import type { CharacterComposition } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
 import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, tilesetMaterials, wallGameView, wallView, type TilesetRemake } from './TileFields'
-import { goalWords, nameFromRequest } from '../stage/words'
+import { designCountText, goalWords, nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { HELD_SIZE_HINT, itemScene } from '../../shared/gameScene'
 import type { SceneView } from '../../shared/scene'
@@ -865,7 +865,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : pixelCharacter ? sourceName ?? numberedName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
   const typed = sizeFrom(size, ownHeight && (!pixelCharacter || !portrait))
   const sizeBase = chosen ?? NO_PROFILE_DEFAULTS
-  const tile = isTileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
+  const tileWords = kind === 'tileset' && !tileForm.upperAsset && !tileForm.upper.trim() && request.trim()
+    ? { ...tileForm, upper: [...request.trim()].slice(0, TILESET_WORDS_LIMIT).join('') } : tileForm
+  const tile = isTileKind(kind) ? buildTile(kind, tileWords, chosen, palette.colors) : null
   const tileset = tile?.settings.kind === 'tileset' ? tile.settings.tileset : null
   const nativeTileset = !!tileset
   const aiTileset = !!tileset && tilesetDrawsPack(tileset)
@@ -1269,7 +1271,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       batchStyleCounts.set(label, (batchStyleCounts.get(label) ?? 0) + 1)
     }
   }
-  const batchWords = [`${batchPlan.entries.length}개`, `줄마다 시안 ${count}장`,
+  const countText = designCountText(count, pick.both && !painting)
+  const batchWords = [`${batchPlan.entries.length}개`, `줄마다 시안 ${countText}`,
     ...Array.from(batchStyleCounts, ([label, count]) => `${label} ${count}줄`)].join(' · ')
   /** 막힌 까닭의 칸. 그림에서 고르는 값이면 그것을 골라 오른쪽 칸을 엽니다. */
   const fix: { id: string; sel?: string } | null = !why || busy ? null
@@ -1288,8 +1291,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : materialFirst ? (join ? '재질부터 만들기 · 확정 뒤 두 재질 합치기' : aiTileset ? '재질부터 만들기 · 확정 뒤 AI 타일' : '재질부터 만들기 · 확정 뒤 덮개')
       : batchMode ? batchWords
       : styleEnabled && selectedStyle
-        ? `시안 ${count}장 · ${selectedStyle.name} ${selectedStyle.version}판 ${pixel ? ` · 대표 그림 ${selectedStyle.representativeImages.length}장` : ''}`
-        : `시안 ${count}장${requests === null ? '' : ` · AI 요청 ${requests}회`}`)
+        ? `시안 ${countText} · ${selectedStyle.name} ${selectedStyle.version}판 ${pixel ? ` · 대표 그림 ${selectedStyle.representativeImages.length}장` : ''}`
+        : `시안 ${countText}${requests === null ? '' : ` · AI 요청 ${requests}회`}`)
   const usedColors = new Set(scene?.colors.map((color) => color.toLowerCase()))
   const inScene = (color: string) => usedColors.has(color.toLowerCase())
   const firstColors = palette.colors?.filter(inScene) ?? []
@@ -1511,7 +1514,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         </div>
       </SceneStage>
       : kind === 'material' && normal ? <MaterialStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} startPicture={startPicture}>{corner}</MaterialStage>
-      : kind === 'tileset' && normal ? <TilesetStage {...stage} native={nativeTileset} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs}>{corner}</TilesetStage>
+      : kind === 'tileset' && normal ? <TilesetStage {...stage} native={nativeTileset} value={tileWords}
+        onChange={edit(next => setTileForm(next.upper === tileWords.upper ? { ...next, upper: tileForm.upper } : next))} game={chosen} profiles={profiles} outputs={outputs}>{corner}</TilesetStage>
       : kind === 'wall' && normal ? <WallStage {...stage} root={root} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs} onRedoMaterial={onRedoMaterial}>{corner}</WallStage>
       : kind === 'door' && normal ? <DoorStage {...stage} value={tileForm} onChange={edit(setTileForm)} game={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken}>{corner}</DoorStage>
       : <div className="new-stage" role="region" aria-label="그림 세트 가져오기">
@@ -1620,7 +1624,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               </select></label> : null}
             {usesAi ? <label className="new-chip"><b>시안</b>
               <select aria-label="시안 수" disabled={busy} value={count} onChange={(e) => edit(setDesignCount)(Number(e.target.value))}>
-                {Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 1}>{i + 1}장</option>)}
+                {Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 1}>{designCountText(i + 1, pick.both && !painting)}</option>)}
               </select></label> : null}
             {normal && !background ? <div className="new-count" role="group" aria-label="만들 개수">
               <button type="button" className="new-chip" aria-pressed={!batchMode} disabled={busy} onClick={() => edit(pickBatch)(false)}>하나만</button>

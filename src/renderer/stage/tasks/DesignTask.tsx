@@ -138,7 +138,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const requestForm: RedoForm = !firstRun && !picked ? { ...form, kind: 'restart' } : form
   const runTask = firstRun ? firstTask(stage, form.count, form.designRequest) : redoTask(stage, requestForm)
   const worker = workerFor(stage.def, pickedWorker.choice)
-  const scope = scopeText(stage, runTask, null, workerLabel(worker))
+  const scope = scopeText(stage, runTask, null, workerLabel(worker), pickedWorker.both)
   const sendWhy = busy === 'sending' ? '보내는 중입니다…' : refreshing ? '작업본을 읽는 중입니다…'
     : busy ? '작업 중입니다…' : going ? '시안 요청 중' : redrawing ? '이미지 개선 중' : pixelizing ? '픽셀화 중'
     : (firstRun ? stage.redoWhy : redoBlock(stage, requestForm, run)) ?? (worker.type === 'cli' ? pickedWorker.why : null)
@@ -177,12 +177,12 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const pick = <RunChoiceFields pick={pickedWorker} />
   const batch = designBatch(stage, runs)
   const request = firstRun
-    ? <StartCard stage={stage} form={form} setForm={setForm} input={null} pickInput={false} scope={scope} pick={pick} why={sendWhy} onSend={() => void send()} />
+    ? <StartCard withAgy={pickedWorker.both} stage={stage} form={form} setForm={setForm} input={null} pickInput={false} scope={scope} pick={pick} why={sendWhy} onSend={() => void send()} />
     : <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both)} form={form} setForm={setForm} input={null}
       scope={scope} pick={pick} why={sendWhy} onSend={() => void send()} cardRef={redoCard} />
 
   return {
-    improve, form, setForm, firstRun, pick, send, sendWhy, scope, choose, confirm, confirmHash, confirmWhy, asIs: record !== null && !record.bigDrawing, asIsBlock, locked, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null,
+    improve, form, setForm, firstRun, both: pickedWorker.both, pick, send, sendWhy, scope, choose, confirm, confirmHash, confirmWhy, asIs: record !== null && !record.bigDrawing, asIsBlock, locked, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null,
     work: improve.work, features: improve.features, improveCard: improve.improveCard, pixelizeCard: improve.pixelizeCard, status: improve.status
   }
 }
@@ -194,7 +194,7 @@ export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
   const d = useDesignTask(p)
   return <DesignWorkspace {...p.workspace} root={p.root} assetId={p.assetId} stage={p.stage} runs={p.runs}
     flow={d.improve} busy={d.locked} onPick={d.choose} handoff={p.onPixel}
-    request={{ first: d.firstRun, count: d.form.count, setCount: (count) => d.setForm({ ...d.form, count }),
+    request={{ first: d.firstRun, both: d.both, count: d.form.count, setCount: (count) => d.setForm({ ...d.form, count }),
       text: d.firstRun ? d.form.designRequest ?? p.stage.designRequest ?? '' : d.form.reason,
       setText: (text) => d.setForm({ ...d.form, [d.firstRun ? 'designRequest' : 'reason']: text }),
       restart: d.form.kind === 'restart' || !p.stage.design?.pickedId,

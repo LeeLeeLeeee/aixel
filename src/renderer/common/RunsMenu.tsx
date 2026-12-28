@@ -7,7 +7,7 @@ import type { StageView } from '../../shared/stages'
 import { assetStageKey, codexFailures, runDestination, targetKey } from './runQueue'
 import { usePopClose } from '../stage/usePopClose'
 import { aiRun, waitText, waitWords } from '../workspace/runWaitWords'
-import { elapsedText, queueText, workerLabel } from '../stage/words'
+import { elapsedText, lastResponseText, queueText, workerLabel } from '../stage/words'
 
 /** U2 (27): what the top bar's run list needs from the app: the screen a run belongs to, and names to show. */
 export interface RunNav {
@@ -155,7 +155,7 @@ export function RunsMenu({ root, queue, localWork, disabledWhy }: { disabledWhy?
   useEffect(() => {
     if (!runs.length && !actions.length && !jobs.length) setOpen(false)
   }, [runs.length, actions.length, jobs.length])
-  const activity = drawing ? [drawing.progress, elapsedText(drawing.startedAt, now),
+  const activity = drawing ? [drawing.progress + lastResponseText(drawing.lastResponseAt, now), elapsedText(drawing.startedAt, now),
     jobs.length + active.length > 1 ? queueText(jobs.length + (queue?.running.length ?? 0), queue?.waiting.length ?? 0) : '',
     pending.length ? waitWords.pending(pending.length) : ''].filter(Boolean).join(' · ')
     : pending.length ? waitWords.pending(pending.length)
@@ -170,7 +170,7 @@ export function RunsMenu({ root, queue, localWork, disabledWhy }: { disabledWhy?
       <button type="button" className={pending.length ? 'btn btn-sm run-pending' : 'btn btn-sm'} aria-expanded={open} onClick={() => setOpen(!open)}>{text} {open ? '▴' : '▾'}</button>
       {open ? (
         <ul className="runs-menu" aria-label="도는 실행">
-          {jobs.map(({ target, progress, startedAt, runId }) => {
+          {jobs.map(({ target, progress, startedAt, runId, lastResponseAt }) => {
             if (!target) return <li key={runId}><p>{progress} · {elapsedText(startedAt, now)}</p></li>
             const { assetId, stageId } = target
             const here = nav.current?.assetId === assetId && nav.current.stageId === stageId
@@ -178,7 +178,7 @@ export function RunsMenu({ root, queue, localWork, disabledWhy }: { disabledWhy?
               <li key={runId}>
                 <div>
                   <p className="strong">{nav.nameOf(assetId)}</p>
-                  <p className="hint">{progress} · {elapsedText(startedAt, now)}</p>
+                  <p className="hint">{progress} · {elapsedText(startedAt, now)}{lastResponseText(lastResponseAt, now)}</p>
                 </div>
                 <button type="button" className="btn btn-sm" disabled={here || !!disabledWhy} title={disabledWhy} onClick={() => {
                   setOpen(false)

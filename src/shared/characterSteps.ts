@@ -20,11 +20,12 @@ export interface CharacterStep {
   version?: number
   stale?: boolean
   needsChoice?: boolean
+  blocked?: boolean
   add?: boolean
   running?: boolean
   lockedWhy?: string | null
   /** A motion with no confirmed picture: what it still needs, said on the map in place of the status. */
-  need?: '그림 필요' | '확정 필요'
+  need?: '그림 받기' | '그림 필요' | '확정 필요'
   /** W148: a motion drawn whole from a pose. */
   whole?: true
 }
@@ -111,7 +112,8 @@ export function hasDesignPixelDraft(stages: CharacterTasksView['stages']): boole
 
 /** Graph and base motions are the renderer views of meta. Use confirmed inputs even when the draft was restarted. */
 export function characterSteps(view: CharacterTasksView, motions: MotionSummary[], running: ReadonlySet<string> = new Set(),
-  improvement: { record?: DesignCandidateRedraw; skipped?: boolean; initialStandRequired?: boolean; directionStageId?: string } = {}): CharacterStep[] {
+  improvement: { record?: DesignCandidateRedraw; skipped?: boolean; initialStandRequired?: boolean; directionStageId?: string
+    resting?: boolean; receiving?: ReadonlySet<string> } = {}): CharacterStep[] {
   const stages = new Map(view.stages.map((stage) => [stage.def.id, stage]))
   const last = (id: string) => stages.get(id)?.versions.at(-1)
   const changed = new Set<string>()
@@ -137,7 +139,7 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
     const untouched = kind === 'blocks' && view.pose?.status === 'fit' && view.blocks !== 'draft' && !needsChoice && !running.has(id)
     const active = !ready && !confirmed && !untouched && ((needsChoice && changedDraft && !(group === 'body' && version)) || row?.state === 'working' || row?.state === 'review' || running.has(id) || (kind === 'blocks' && view.blocks === 'draft'))
     const status = add ? '선택' : active ? '지금' : version || ready ? '끝' : initial
-    steps.push({ id: kind, kind, group, status, add, running: running.has(id), lockedWhy: row?.heldWhy ?? view.tasks.find((t) => t.representativeStageId === id)?.lockedWhy,
+    steps.push({ id: kind, kind, group, status, add, ...(row?.blocked ? { blocked: true } : {}), running: running.has(id), lockedWhy: row?.heldWhy ?? view.tasks.find((t) => t.representativeStageId === id)?.lockedWhy,
       version: numbered && status === '끝' ? version : undefined, stale: group === 'body' || kind === 'directions' ? staleConfirmed.has(id) : needsChoice || changed.has(id), needsChoice })
   }
   stage('drawing', 'design', design, '필요', false)
@@ -173,18 +175,21 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
   const standing = standingMotion(motions)
   const stands = standsInGame(motions.map(({ name, version, direction }) => ({ name, confirmed: !!version, direction: !!direction })), view.baseMotions ?? [])
   const standRequired = !!improvement.initialStandRequired && !stands
-  if (!standing) steps.push({ id: 'stand', kind: 'stand', group: 'motions', status: standRequired ? '필요' : stands ? '끝' : '해당 없음' })
+  if (!standing) steps.push({ id: 'stand', kind: 'stand', group: 'motions', ...(improvement.resting && { name: '쉬기' }),
+    status: standRequired ? '필요' : stands ? '끝' : improvement.resting ? '선택' : '해당 없음' })
   for (const m of standing ? [standing, ...motions.filter((item) => item !== standing)] : motions) {
     const busy = running.has(m.stageId)
     const state = stages.get(m.stageId)?.state
     const needsChoice = m.upstreamChanged || state === 'upstream-changed'
-    const active = busy || state === 'review' || state === 'working' || (m.draftChanged ?? (needsChoice && m.hasDraft))
+    const receiving = !busy && improvement.receiving?.has(m.stageId)
+    const active = busy || receiving || state === 'review' || state === 'working' || (m.draftChanged ?? (needsChoice && m.hasDraft))
     const status = m.version && !active ? '끝' : m === standing && standRequired && !m.version ? '필요'
       // The game plays the confirmed other side mirrored, so this side is there to draw apart, not left to do.
       : m.mirroredFrom && !busy ? '선택' : '지금'
-    steps.push({ id: m.stageId, group: 'motions', kind: m === standing ? 'stand' : 'motion', name: m.name,
+    steps.push({ id: m.stageId, group: 'motions', kind: m === standing ? 'stand' : 'motion',
+      name: improvement.resting && m === standing && m.name === '서 있기' ? '쉬기' : m.name,
       status, version: status === '끝' ? m.version ?? undefined : undefined, running: busy,
-      ...(m.version === null && !busy && !(m.mirroredFrom && !m.hasDraft) && { need: m.hasDraft ? '확정 필요' as const : '그림 필요' as const }),
+      ...(receiving ? { need: '그림 받기' as const } : m.version === null && !busy && !(m.mirroredFrom && !m.hasDraft) && { need: m.hasDraft ? '확정 필요' as const : '그림 필요' as const }),
       ...(m.whole && { whole: true as const }), needsChoice, stale: staleConfirmed.has(m.stageId) })
   }
   // B9·W132: 서 있기 is drawn from the 모형's pose, so a needed one needs the 모형. 관절 and 부위 stay optional.

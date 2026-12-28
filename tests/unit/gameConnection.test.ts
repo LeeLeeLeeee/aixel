@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { GameConnection } from '../../src/renderer/workspace/assets/SendStep'
-import type { ExportPreview, ExportPreviewRow } from '../../src/shared/exportPreview'
+import { missingBackMotions, type ExportPreview, type ExportPreviewRow } from '../../src/shared/exportPreview'
 import type { Direction } from '../../src/shared/rig'
 
 const row = (extra: Partial<ExportPreviewRow>): ExportPreviewRow => ({ id: extra.name!, stageId: '', kind: 'motion', name: '', label: extra.name!, version: 1, frameCount: 1, ...extra })
@@ -12,6 +12,20 @@ const lines = (rows: ExportPreviewRow[]) => {
   const preview = { rows, sideView: false, baseDirection: 's', gameDirections: ['s', 'e', 'n', 'w'] } as unknown as ExportPreview
   return [...renderToStaticMarkup(createElement(GameConnection, { preview })).matchAll(/<li>(.*?)<\/li>/g)].map(([, text]) => text)
 }
+
+it('뒤쪽 동작이 없을 때만 알리고, 뒤집어 쓸 수 있는 동작과 대기 그림은 빼 준다', () => {
+  const rows = [motion('기어가기'), motion('대기'), picture('ne'), picture('nw', 'ne')]
+  const preview = { rows, baseDirection: 'se' as const, sideView: false }
+  expect(missingBackMotions(preview).map(row => row.name)).toContain('기어가기')
+  expect(missingBackMotions(preview)[0].direction).toBe('ne')
+  expect(missingBackMotions(preview).map(row => row.name)).not.toContain('대기')
+  expect(missingBackMotions({ ...preview, sideView: true })).toEqual([])
+  expect(missingBackMotions({ ...preview, rows: [motion('기어가기')] })).toEqual([])
+  rows.push(motion('기어가기', 'ne'))
+  expect(missingBackMotions(preview)).toEqual([])
+  rows[3] = picture('nw')
+  expect(missingBackMotions(preview).map(row => row.name)).toContain('기어가기')
+})
 
 // The same cases as game-workbench `tests/godot/directions.test.ts` (2aba5645).
 it('W148: 왼쪽 대기 → 오른쪽 대기 뒤집기 → 왼쪽 기준 그림 순으로 안내한다', () => {

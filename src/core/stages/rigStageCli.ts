@@ -19,7 +19,7 @@ import { body, pixelDocument } from './pictures'
 import { runRigPython } from './rigPython'
 import { readRigCheckReport, rigCheck, setupInputs } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PreparedStageRun } from './runs'
-import { directionGroundChecks, directionGuide, directionPlacements, initialDirectionSet, legacyDirectionPlacements, modelBehind } from './directionParts'
+import { directionPictureChecks, directionGuide, directionPlacements, initialDirectionSet, legacyDirectionPlacements, modelBehind } from './directionParts'
 import { readJson, writeJsonAtomic } from '../fsx'
 import { asRecord } from '../../shared/json'
 import { wordJosa } from '../../shared/korean'
@@ -66,14 +66,14 @@ export async function usedDesign(asset: AssetHandle, input: InputRef): Promise<B
   return null
 }
 
-function directionJob(base: Rgba, palette: string[], placements: NonNullable<DirectionSet['placements']>, selected: Direction[]): StillJob {
+function directionJob(base: Rgba, palette: string[], placements: NonNullable<DirectionSet['placements']>, selected: Direction[], omitPack = false): StillJob {
   const zoom = stillZoom(base)
   return { base, palette, zoom, stills: selected.map((name) => {
     const { target, fit } = placements[name]!
     const top = target.bottom - target.height
     return {
       id: name, name: directionNames[name], top, limit: { ...insideCanvas(base, target.bottom - 1), top: Math.max(0, top - Math.ceil(target.height * AREA_SPARE)) },
-      guide: directionGuide(fit, base, zoom)?.picture ?? resize(base, base.width * zoom, base.height * zoom, true)
+      guide: directionGuide(fit, base, zoom, omitPack)?.picture ?? resize(base, base.width * zoom, base.height * zoom, true)
     }
   }) }
 }
@@ -127,10 +127,10 @@ export async function runDirectionCheck(prepared: PreparedStageRun, dir: string,
     const frameId = baseDocument.directions?.drawn[direction]
     return frameId ? { ...check, frameId } : check
   })
-  const floors = await directionGroundChecks(asset, baseDocument)
+  const floors = await directionPictureChecks(asset, baseDocument, prepared.inputs[0])
   const floorIds = new Set(floors.map(({ id }) => id))
   const artifacts = {
-    checks: [...located.filter(({ id }) => !floorIds.has(id)), ...floors],
+    checks: [...located.filter(({ id }) => !id.endsWith('-pairHeight') && !floorIds.has(id)), ...floors],
     skipped: skipped.filter(({ id }) => !floorIds.has(id)),
     proposals: []
   }
@@ -147,7 +147,7 @@ export async function runDirectionCheck(prepared: PreparedStageRun, dir: string,
 export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string) {
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'check') return prepareRigLook(prepared, dir)
   if (drawsParts(prepared)) return prepareRigDraw(prepared, dir)
-  if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
+  if (prepared.ctx.id !== DIRECTIONS_STAGE || prepared.aiDraft?.from === 'draft') return null
   const { asset, task, baseDocument } = prepared
   if (!baseDocument) throw new Error('방향에 쓸 기준 그림이 없습니다')
   if (task.kind === 'check') {
@@ -170,11 +170,13 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   const base = await body(asset, setup)
   const model = await modelBehind(asset, prepared.inputs[0])
   const { set, selected } = await directionsOf(prepared, model)
-  const placements = directionPlacements(model, set.base, selected, base)
+  const crawling = model?.template === 'crawler' || asset.meta.bodyPlan?.id === 'crawler'
+  const omitPack = crawling && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') && !!prepared.task.omitDirectionPack
+  const placements = directionPlacements(model, set.base, selected, base, omitPack)
   await writeJsonAtomic(join(dir, PLACEMENTS_FILE), { set: set.set, base: set.base, placements })
-  const job = directionJob(base, setup.palette, placements, selected)
+  const job = directionJob(base, setup.palette, placements, selected, omitPack)
   const given: string[] = selected.map((name, index) => {
-    const guide = directionGuide(placements[name]?.fit, base, job.zoom)
+    const guide = directionGuide(placements[name]?.fit, base, job.zoom, omitPack)
     return `pose-${index + 1}.png: ${guide
       ? `${directionNames[name]} 방향으로 돌린 모형을 같은 판에서 ${job.zoom}배로 확대한 것입니다. 부위마다 색이 다르고 검은 점이 관절입니다.${guide.near}`
       : `base.png를 ${job.zoom}배로 확대한 것입니다. ${directionNames[name]} 방향에서도 이 키와 발 줄을 지킵니다.`}`
@@ -209,10 +211,11 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     await writeLook(dir, `drawn-${name}.png`, await renderFrame(baseDocument, { blobs: asset.blobs }, frameId, BODY_KINDS), job.zoom)
     given.push(`drawn-${name}.png: ${now ? `지금까지 그린 ${directionNames[name]} 그림입니다. 요청한 곳을 고칩니다.` : `이미 그린 ${directionNames[name]} 방향입니다. 옷과 물건이 이 그림과 이어져야 합니다.`}`)
   }
+  if (omitPack) given.push('등 짐이 없는 몸입니다. 머리를 몸통 위에 얹지 말고 배와 같은 높이로 앞에 놓으세요. 등과 몸 옆이 넓게 보이게 그리세요.')
   return prepareStills(dir, job, prepared, {
-    request: prepared.prompt, rules: ['방향'], given,
+    request: prepared.prompt, rules: [crawling ? '기는 방향' : '방향'], given,
     base: `확정한 캐릭터의 ${directionNames[set.base]} 방향 그림`,
-    compare: '방향이 틀린 곳, 얼굴, 머리 크기, 옷차림 목록, 몸의 높이, 끊긴 관절'
+    compare: crawling ? '엎드린 자세, 머리와 몸의 비율, 등과 꼬리 모양, 좌우의 키 차이' : '방향이 틀린 곳, 얼굴, 머리 크기, 옷차림 목록, 몸의 높이, 끊긴 관절'
   })
 }
 
@@ -221,7 +224,7 @@ export async function completeRigStageCli(
 ): Promise<PixelDocument | null> {
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'check') return completeRigLook(prepared, dir, message, first, guard)
   if (drawsParts(prepared)) return completeRigDraw(prepared, dir, guard, note)
-  if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
+  if (prepared.ctx.id !== DIRECTIONS_STAGE || prepared.aiDraft?.from === 'draft') return null
   const { asset, task, baseDocument } = prepared
   if (!baseDocument) throw new Error('방향에 쓸 기준 그림이 없습니다')
   guard()

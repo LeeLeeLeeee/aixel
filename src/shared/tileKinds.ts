@@ -648,6 +648,8 @@ export function tilesetSettingsProblem(tileset: TilesetSettings, kept?: Pick<Til
     if (motion) return motion
   }
   if (tileset.upper.source !== 'asset' && tileset.upper.source !== 'words') return '위 재질을 골라 주세요.'
+  if (tileset.upper.source === 'words' && !tileset.upper.description.trim()) return '위 재질을 고르거나 설명해 주세요.'
+  if (tileset.lower.source === 'words' && !tileset.lower.description.trim()) return '아래 재질을 고르거나 설명해 주세요. 바탕이 필요 없으면 빈 곳을 고르세요.'
   const words = wordsProblem(tileset.upper) ?? wordsProblem(tileset.lower)
   if (words) return words
   const sidesKept = kept !== undefined && JSON.stringify([kept.upper, kept.lower]) === JSON.stringify([tileset.upper, tileset.lower])

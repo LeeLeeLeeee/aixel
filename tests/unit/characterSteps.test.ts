@@ -113,6 +113,12 @@ describe('이 캐릭터의 목표', () => {
 })
 
 describe('픽셀 캐릭터 단계 지도', () => {
+  it('선택 단계인 관절의 막힘도 단계 지도에 전달한다', () => {
+    const joints = { ...stage('05-joints'), blocked: 1 }
+    const steps = characterSteps(character([...drawing, joints]), [])
+    expect(steps.find(s => s.id === 'joints')?.blocked).toBe(true)
+  })
+
   it.each(['modelOverlap', 'modelJoints'])('%s가 실패한 관절 작업본에는 끝을 표시하지 않는다', (failed) => {
     const joints = stage('05-joints')
     joints.state = 'review'
@@ -203,6 +209,12 @@ describe('픽셀 캐릭터 단계 지도', () => {
       .toEqual([{ name: '서 있기', status: '끝', version: 1 }])
     expect(stand([motion('서 있기-e', 1, { direction: { dir: 'e', of: '서 있기' } })])).toEqual([{ name: undefined, status: '필요', version: undefined }])
     expect(stand([motion('기준그림', 1)])).toEqual([{ name: undefined, status: '필요', version: undefined }])
+  })
+
+  it('기는 몸은 쉬기를 선택할 수 있고 도착한 그림은 받기로 표시한다', () => {
+    const steps = characterSteps(character(drawing), [walk], new Set(), { resting: true, receiving: new Set([walk.stageId]) })
+    expect(steps.find(s => s.kind === 'stand')).toMatchObject({ name: '쉬기', status: '선택' })
+    expect(steps.find(s => s.id === walk.stageId)?.need).toBe('그림 받기')
   })
 
   it('자세만 정한 동작과 그림까지 확정한 동작을 다른 말로 표시한다', () => {

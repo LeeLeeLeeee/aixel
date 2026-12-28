@@ -202,6 +202,10 @@ describe('stage situation and next step', () => {
 
 describe('W60l 리뷰 고침: 이어 만들기 질문과 「다시 시작」 실행', () => {
   const DIRECTIONS = def('07-directions', '방향 그림', { runner: 'ai', inputs: ['06-parts'] })
+  it('방향 그림이 도착하면 작업본이 없어도 그림 받기로 표시한다', () => {
+    const waiting = run({ state: 'done', decision: 'waiting' })
+    expect(titleLine(situation(view(DIRECTIONS, { state: 'review', activeRunId: 'r1' }), [waiting]))).toBe('그림 받기')
+  })
   it('리뷰 6: 「다시 시작」 뒤 할 일의 「실행」은 관절과 부위에만 둡니다(방향 그림은 다시 요청 칸에서 방향을 골라 실행)', () => {
     const pending = (d: StageDef) => situation(view(d, { state: 'confirmed', versions: [version(1)], draft: draft('d2'), restartPending: true }))
     expect(nextStep(pending(JOINTS), none)).toMatchObject({ kind: 'restart-run' })

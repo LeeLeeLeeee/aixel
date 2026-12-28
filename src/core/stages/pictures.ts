@@ -7,6 +7,7 @@ import { modelPreview } from '../methods/pixel/mannequin'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { rigPartPicture } from '../methods/pixel/rigOverlay'
 import { blankImage, encodePng, paste, type Rgba } from '../png'
+import { opaqueBox } from '../../shared/mannequinHandles'
 import { DIRECTION_SETS, type Direction, type DirectionPicture } from '../../shared/rig'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../shared/kinds'
 import type { CellPoint, FrameSheet } from '../../shared/stages'
@@ -205,20 +206,23 @@ export async function directionPictures(asset: AssetHandle, doc: PixelDocument, 
     if (doc.frames.some(({ id }) => id === frameId)) images.set(name, await renderFrame(doc, { blobs: asset.blobs }, frameId, BODY_KINDS))
   }
   const out: DirectionPicture[] = []
-  const url = (image: Rgba): string => pngUrl(encodePng(image))
+  const preview = (image: Rgba) => {
+    const box = opaqueBox(image)
+    return { preview: pngUrl(encodePng(image)), size: box ? { height: box.bottom - box.top + 1, bottom: box.bottom } : undefined }
+  }
   const base = images.get(directions.base)
-  if (base) out.push({ direction: directions.base, kind: 'base', preview: url(base), inputVersion })
+  if (base) out.push({ direction: directions.base, kind: 'base', ...preview(base), inputVersion })
   for (const name of DIRECTION_SETS[directions.set].allowed) {
     if (name === directions.base) continue
     const drawn = directions.drawn[name] !== undefined ? images.get(name) : undefined
     if (drawn) {
-      out.push({ direction: name, kind: 'drawn', preview: url(drawn), frameId: directions.drawn[name] })
+      out.push({ direction: name, kind: 'drawn', ...preview(drawn), frameId: directions.drawn[name] })
       continue
     }
     const source = directions.flip[name]
     if (!source) continue
     const from = images.get(source)
-    if (from) out.push({ direction: name, kind: 'flip', flipFrom: source, preview: url(mirrored(from)) })
+    if (from) out.push({ direction: name, kind: 'flip', flipFrom: source, ...preview(mirrored(from)) })
   }
   return out
 }

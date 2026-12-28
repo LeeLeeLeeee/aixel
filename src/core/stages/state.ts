@@ -38,7 +38,7 @@ import { directionsLink } from '../exportBundle'
 import { withTaskGraphLock } from './taskCommit'
 import { pixelTaskBase } from './taskCleanup'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
-import { directionGroundChecks, directionInputChange, initialDirectionSet, modelBehind } from './directionParts'
+import { directionPictureChecks, directionInputChange, initialDirectionSet, modelBehind } from './directionParts'
 import { withoutPropShadow, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, PROP_STATES_STAGE, topExitFrameProblem, type KindFinish, type PropSettings } from '../../shared/kinds'
 import { itemTip, shiftedGrip } from '../kinds/rotateItem'
 import { WEAPON_POSES, WEAPON_POSE_ANGLES } from '../../shared/kinds'
@@ -784,11 +784,11 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
   if (ctx.id === MANNEQUIN_STAGE) return { checks: await modelChecks(ctx, doc), proposals: [] }
   const { found, own } = await savedChecks(ctx, doc, inputs, base)
   const rule = stageCheckRule(ctx.id)
-  const floors = ctx.id === DIRECTIONS_STAGE ? await directionGroundChecks(ctx.asset, doc) : []
+  const floors = ctx.id === DIRECTIONS_STAGE ? await directionPictureChecks(ctx.asset, doc, inputs[0]) : []
   const floorIds = new Set(floors.map(({ id }) => id))
   const saved = {
     ...found,
-    checks: [...found.checks.filter(({ id }) => id !== rule.redo && !floorIds.has(id)), ...floors],
+    checks: [...found.checks.filter(({ id }) => id !== rule.redo && !id.endsWith('-pairHeight') && !floorIds.has(id)), ...floors],
     skipped: found.skipped?.filter(({ id }) => !floorIds.has(id))
   }
   const strayOff = checkIsOff(ctx.id, { id: 'stray', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
@@ -1024,9 +1024,9 @@ export async function viewStage(ctx: StageContext, reading = false, poseKeptTouc
   return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
 }
 
-async function designRequestText(asset: AssetHandle): Promise<string> {
+async function designRequestText(asset: AssetHandle) {
   const spec = asset.meta.kind === 'character' ? await readCharacterSpec(asset) : await readKindRequest(asset)
-  return spec?.request ?? ''
+  return spec ? { designRequest: spec.request, hasDesignReferences: !!spec.references.length } : { designRequest: '' }
 }
 
 async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: InputRef): Promise<StageView> {
@@ -1203,7 +1203,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const iconRef = (origin?.inputs ?? latest?.inputs)?.find(({ stageId }) => stageId === ITEM_FINISH_STAGE)
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
-    ...(candidates ? { designRequest: await designRequestText(ctx.asset).catch(() => '') } : {}),
+    ...(candidates ? await designRequestText(ctx.asset).catch(() => ({ designRequest: '' })) : {}),
     ...(model ? { model } : {}),
     ...(layers && { layers }),
     ...(limbDepthWarnings?.length && { limbDepthWarnings }),

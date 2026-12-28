@@ -470,6 +470,7 @@ export function Library({ stageViews, hidden, result, onResult, onOpen, onMoved,
           <p role="status">{result.error ? '라이브러리 열기 실패' : '라이브러리 없음'}</p>
           {result.error ? <details><summary>오류 상세</summary><p className="hint">{result.error}</p></details> : null}
           <button type="button" className="btn-primary lib-new" onClick={() => void open()} disabled={opening}>라이브러리 열기</button>
+          <p className="hint">빈 폴더를 고르면 새로 만듭니다.</p>
         </div> : null}
         {library ? <LibraryTabs tab={tab} count={rows.length} panel="lib-tab-panel"
           onTab={(id) => { if (id !== tab) setSketchBackTab(null); setOpenPicked(false); setTab(id) }} /> : null}

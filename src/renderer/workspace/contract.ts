@@ -72,7 +72,7 @@ export interface CharacterNavigation {
    * 동작 이름과 방향 동작의 원래 이름(of)은 NFC로 맞추고 양끝 공백과 대소문자 차이를 무시한다. */
   goal?: { value: CharacterGoal; set: (goal: CharacterGoal) => Promise<void> }
   map?: (CharacterStep & { open?: () => void })[]
-  basis?: { next: WorkspaceCommand; reason?: string; plan: WorkspaceCommand; send: WorkspaceCommand; confirmModel?: WorkspaceCommand; refit: () => void }
+  basis?: { next: WorkspaceCommand; reason?: string; directionPack?: { omit: boolean; toggle: () => void }; send: WorkspaceCommand; confirmModel?: WorkspaceCommand; refit: () => void }
   todo?: {
     current: string
     name?: string
@@ -95,6 +95,7 @@ export interface WorkspaceCommand {
   ai?: ReturnType<typeof useRunChoice>
   openAiOptions?: boolean
   aiOptions?: React.ReactNode
+  reasonField?: React.ReactNode
   generations?: number
   aiTask?: RunView['task']['kind']
   /** Keep a disabled action's caption and position instead of opening the check list. */

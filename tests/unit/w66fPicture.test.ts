@@ -86,7 +86,7 @@ function renderStage(outcome: 'waiting' | 'accepted' | 'failed' | 'canceled'): s
   const body = createElement(StageBody, {
     ...stageTarget, assetName: '소품', note: null, graph: { kind: 'prop', method: 'pixel', stages: [step] },
     stage, stages: [stage], labels: new Map([[step.id, step.label]]), runs: [run], message: null, busy: false,
-    continuingMaterial: false, onMaterialStep: noop, onTodo: noop, onLibrary: noop, onCreateFromRender: noop, onStage: noop, onEditor: noop, onMotions: noop,
+    propPreview: null, continueProp: noop, continuingMaterial: false, onMaterialStep: noop, onTodo: noop, onLibrary: noop, onCreateFromRender: noop, onStage: noop, onEditor: noop, onMotions: noop,
     onOpenBody: noop, onGraphChanged: noop, setMessage: noop, setBusy: noop, applyStage: noop
   })
   return renderToStaticMarkup(createElement(StageSettingsProvider, { children: body }))

@@ -49,6 +49,7 @@
 .new-grip:hover .new-knob { fill: #ffc3a8; }
 .new-grip:focus-visible .new-knob { stroke: #fff; stroke-width: 3; }
 .new-tag { pointer-events: none; }
+.new-part[data-k="prop-size"] .new-tag rect { pointer-events: all; }
 .new-tag rect { fill: #0f0f0fdd; stroke: #383838; }
 .new-tag.hot rect { fill: var(--new-hot); stroke: none; }
 .new-stage-svg .new-tag.hot text { fill: #14121a; }

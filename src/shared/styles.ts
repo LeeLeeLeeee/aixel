@@ -226,6 +226,7 @@ export function pixelizationChoice(tool: RunTool, defaults?: StageSettings['runD
 }
 
 export interface PixelizationDisplay {
+  lastResponseAt?: number
   generationNotice?: string
   progress: string
   engine: Pick<RunChoice, 'tool' | 'model' | 'effort'>
@@ -252,6 +253,7 @@ export interface AixelStyleRunApi {
 }
 
 export interface DesignJob {
+  lastResponseAt?: number
   root: string
   target?: StageTarget
   runId: string

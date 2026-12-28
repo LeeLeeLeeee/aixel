@@ -588,7 +588,9 @@ export function DirectionStrip({ pictures, label, backdrop, compare = null, mark
           <figcaption>{picture && (before || onlyOne) && slots ? <button type="button" className="dir-view" aria-label={`${caption} 미리 보기`} onClick={show}>{caption}</button> : caption}
             {picture?.kind === 'base' && picture.inputVersion ? ` · ${picture.inputVersion}판` : ''}
             {picture && marked && version && picture.kind === 'drawn' ? ` · ${version}` : ''}
-            {source ? ` · 이 그림을 반전해 ${DIRECTION_WORDS[source.direction]}에 사용` : ''}</figcaption>
+            {source ? ` · 이 그림을 반전해 ${DIRECTION_WORDS[source.direction]}에 사용` : ''}
+            {picture?.size && <><br />키 {picture.size.height}px · 바닥 {picture.size.bottom}줄</>}
+          </figcaption>
           {marked && draw && direction !== draw.base && (!picture || picture.kind === 'flip') ?
             <button type="button" className="btn btn-sm dir-request" disabled={!!draw.why} title={draw.why ?? undefined}
               onClick={() => draw.run(direction)}>{DIRECTION_WORDS[direction]} 그리기 · AI ▾</button> : null}

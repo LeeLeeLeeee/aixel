@@ -48,6 +48,7 @@ interface Props {
   assetId: string
   initial: PoseSession
   initialDetails: boolean
+  initialDirection?: PoseDirection['dir']
   hasTrail: boolean
   pickAI: ReturnType<typeof useRunChoice>
   runs: RunView[]
@@ -56,7 +57,7 @@ interface Props {
   onBack: () => void
 }
 
-export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrail, onBack, onDirection, onPolish, pickAI, runs }: Props) {
+export function MotionPoseWork({ root, assetId, initial, initialDetails, initialDirection, hasTrail, onBack, onDirection, onPolish, pickAI, runs }: Props) {
   const worker = { type: 'cli' as const, choice: pickAI.choice }
   const workerWhy = pickAI.why
   const [session, update] = useState(initial)
@@ -69,7 +70,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const cut = doc.cuts[i]
   const key = doc.keys[cut.id]
   // A sketch shows the motion from the side, so the model beside it starts there too.
-  const [dir, choose] = useState(directions.find(d => copy.sketch && d.dir === 'e')?.dir ?? directions[0].dir)
+  const [dir, choose] = useState(directions.find(d => d.dir === initialDirection)?.dir ?? directions.find(d => copy.sketch && d.dir === 'e')?.dir ?? directions[0].dir)
   const [sketch, setSketch] = useState<MotionSketchView>()
   const chip = directions.find(d => d.dir === dir)!
   const source = directions.find(d => d.dir === (chip.flip ?? dir))!
@@ -91,8 +92,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
   const [readError, setReadError] = useState<string | null>(null)
   const [readAttempt, setReadAttempt] = useState(0)
   /** The AI's whole answer behind the one-line result. */
-  const [answer, setAnswer] = useState('')
-  const tell = (text: string, full = '') => { setNote(text); setAnswer(full) }
+  const [answer, setAnswer] = useState<{ text: string; expanded: boolean }>()
+  const tell = (text: string, full = '', expanded = false) => { setNote(text); setAnswer({ text: full, expanded }) }
   const [naming, name] = useState(false)
   const [details, more] = useState(initialDetails)
   const [locked, lock] = useState(true)
@@ -336,7 +337,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
         if (!data.view) return onBack()
         update(data)
         change((data.view.document as MotionDoc).from?.values ?? {})
-        if (item.state === 'done') tell(same ? '자세 잡기 끝 · 바뀐 자세 없음' : '자세 잡기 끝', item.message ?? '')
+        if (item.state === 'done') tell(same ? '자세 잡기 끝 · 바뀐 자세 없음' : '자세 잡기 끝', item.message ?? '', same)
         else tell(`자세 잡기 안 됨 · ${item.failure?.reason ?? '취소'}`)
         track('')
       } catch (error) {
@@ -558,7 +559,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, hasTrai
       {poseNote}
       <button disabled={busy} onClick={() => request({ type: 'restoreCuts', id: view.id, hash: view.hash })}>등록한 컷 구성으로 되돌리기</button>
     </> : poseNote || (confirmed ? status : whole ? '관절을 끌어 컷마다 자세를 고칩니다 · 오른쪽 모형 시트를 보고 AI가 모든 컷을 새로 그립니다' : '관절을 끌어 컷마다 자세를 고칩니다 · 놓으면 1배 초안이 바뀝니다')}{questions > 0 && ` · 물을 컷 ${questions}`}
-      {answer && <details className="mp-answer"><summary>AI 답 ▾</summary><p>{answer}</p></details>}
+      {answer?.text && <details className="mp-answer" open={answer.expanded}><summary>AI 답 ▾</summary><p>{answer.text}</p></details>}
       {turned && <p className="mp-turned">{turned}{!turnMismatch(reversed) && <button disabled={busy} onClick={() => void turnBack()}>도는 방향 뒤집기</button>}</p>}
       {kept && <p>{kept} {copy.name}은(는) 바꾸지 않고 지금 그림을 그대로 씁니다.</p>}</div>
     <div className="mp-stage" onPointerDown={e => { if (e.target === e.currentTarget || e.target === canvas.current) pick('') }}>

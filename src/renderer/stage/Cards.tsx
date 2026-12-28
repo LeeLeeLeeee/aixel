@@ -9,7 +9,7 @@ import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
 import { CLEANUP_RULE_LABELS, isDepthRun, type CleanRule, type CleanupFocus, type cleanupGroups } from './stageModel'
-import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, generationMessage, josa, marksPoints, pickedDots, poseCuts, queueWaitText, ro, runFailureDetail, takesCuts, upstreamCellCount, type RedoForm, type RedoKind } from './words'
+import { cellKey, CHIP_WORDS, designCountText, elapsedText, frameTimeChange, generationMessage, josa, marksPoints, pickedDots, poseCuts, queueWaitText, ro, runFailureDetail, takesCuts, upstreamCellCount, type RedoForm, type RedoKind } from './words'
 import { groupCuts, type CutRow } from './cutChecks'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -697,11 +697,11 @@ const REDO_TABS: { kind: RedoKind; label: string }[] = [
   { kind: 'restart', label: '처음부터 다시' }
 ]
 
-function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): string {
+function tabText(stage: StageView, form: RedoForm, input: InputChoice | null, both: boolean): string {
   if (stage.def.candidates) {
     return form.kind === 'restart'
-      ? `요청 글로 새 시안 ${form.count}장 · 기존 시안 보관`
-      : designReasonText(stage, form.count)
+      ? `요청 글로 새 시안 ${designCountText(form.count, both)} · 기존 시안 보관`
+      : designReasonText(stage, form.count, both)
   }
   if (form.kind === 'painted') return '칠한 곳만 다시 그리기'
   if (form.kind === 'cuts') {
@@ -720,11 +720,12 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
 }
 
 /** W66 T2-d: 「이유만 적고 다시」 on the design stage starts from the picked 시안 (`words.ts` designRedo); it says which. */
-export function designReasonText(stage: StageView, count: number): string {
+export function designReasonText(stage: StageView, count: number, both = false): string {
+  const amount = designCountText(count, both)
   const picked = stage.design?.candidates.find(({ id }) => id === stage.design?.pickedId)
   if (picked?.pixel === 'drawn') return `고른 시안 ${picked.number}의 도트 그림을 이유대로 고쳐 한 장 더 받습니다. 지금 그림은 남습니다.`
-  if (!picked) return `고른 시안이 없어 요청 글에 이유만 붙여 시안 ${count}장을 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
-  return `고른 시안 ${picked.number}${josa(picked.number, '을', '를')} 바탕으로 이유대로 고친 시안 ${count}장을 더 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
+  if (!picked) return `고른 시안이 없어 요청 글에 이유만 붙여 시안 ${amount}을 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
+  return `고른 시안 ${picked.number}${josa(picked.number, '을', '를')} 바탕으로 이유대로 고친 시안 ${amount}을 더 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
 }
 
 /** M10c: 05 of a character with the 모형 stage fills its joints from the model. */
@@ -749,14 +750,14 @@ function InputPick({ input, value, onChange }: { input: InputChoice; value: numb
   )
 }
 
-function CountPick({ value, onChange }: { value: number; onChange: (n: number) => void }): React.JSX.Element {
+function CountPick({ value, both, onChange }: { value: number; both: boolean; onChange: (n: number) => void }): React.JSX.Element {
   return (
     <label className="run-pick">
       <span className="hint">시안 수</span>
       <select className="input input-sm" value={value} onChange={(e) => onChange(Number(e.target.value))}>
         {[1, 2, 3, 4, 5, 6].map((n) => (
           <option key={n} value={n}>
-            {n}장
+            {designCountText(n, both)}
           </option>
         ))}
       </select>
@@ -764,7 +765,8 @@ function CountPick({ value, onChange }: { value: number; onChange: (n: number) =
   )
 }
 
-export function StartCard({ stage, form, setForm, input, pickInput, scope, pick, why, onSend, before = null, sendAbove = false }: {
+export function StartCard({ stage, form, setForm, input, pickInput, scope, pick, why, onSend, before = null, sendAbove = false, withAgy = false }: {
+  withAgy?: boolean
   stage: StageView
   form: RedoForm
   setForm: (f: RedoForm) => void
@@ -789,7 +791,7 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
       {pickInput && !stage.def.candidates && !fromModel(stage) && input?.draftVersion !== undefined ? (
         <p className="hint">현재 기준 {input.label} {input.draftVersion}판 · 고른 판으로 다시 시작</p>
       ) : null}
-      {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
+      {stage.def.candidates ? <CountPick both={withAgy} value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
       {pickInput && input && input.versions.length > 0 && !stage.def.candidates ? <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} /> : null}
       <p className="strong scope-line">범위: {scope}</p>
       {before}
@@ -880,17 +882,17 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       <p className="hint tab-text">{cleanup
         ? form.kind === 'painted' ? '작업본의 칠한 곳만 확인'
           : '고른 픽셀 판에서 정리 후보 찾기'
-        : tabText(stage, form, input)}</p>
+        : tabText(stage, form, input, withAgy)}</p>
       <textarea
         className="input textarea textarea-sm"
         aria-label={cleanup ? '다시 계산할 이유' : undefined}
-        placeholder={form.kind === 'restart' || states || marksPoints(stage, form) ? '이유 (적지 않아도 됩니다)' : '무엇이 아쉬운지 적어 주세요'}
+        placeholder={form.kind === 'restart' && stage.designRequest === '' && stage.hasDesignReferences === false ? '요청 글' : form.kind === 'restart' || states || marksPoints(stage, form) ? '이유 (적지 않아도 됩니다)' : '무엇이 아쉬운지 적어 주세요'}
         value={form.reason}
         onChange={(e) => setForm({ ...form, reason: e.target.value })}
       />
       {/* Keeps the version row's height on every tab, so switching tabs moves nothing below it. */}
       <div className={stage.def.candidates || (input && input.versions.length > 0) || poses.length > 0 ? 'pick-row pick-row-kept' : 'pick-row'}>
-        {stage.def.candidates && !(form.kind === 'reason' && pickedDots(stage)) ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
+        {stage.def.candidates && !(form.kind === 'reason' && pickedDots(stage)) ? <CountPick both={withAgy} value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
         {form.kind === 'cuts' && poses.length > 0 ? (
           <span className="seg" role="group" aria-label={states ? '그릴 상태' : '다시 그릴 자세'}>
             {poses.map(({ frameId, label }) => {

@@ -513,7 +513,9 @@ export function CharacterStage(props: CharacterStageProps): React.JSX.Element {
               <span className="body-thumb-selected" aria-hidden="true">선택됨</span>
             </button>)}
           </div>
-          <p className="hint body-hint" id="new-part-rig-hint">{body.hint}</p>
+          <p className="hint body-hint" id="new-part-rig-hint">{body.hint}
+            {plan && <><br />움직이는 부위 · {plan.parts.map(p => p.label).join(', ')}</>}
+          </p>
           <button type="button" className="btn" disabled={busy} onClick={onNewBodySketch}>그림으로 새 몸 틀</button>
         </>
       }

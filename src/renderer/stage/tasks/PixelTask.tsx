@@ -538,7 +538,7 @@ export function PixelTask(p: {
   const basisNext = basis?.next.id === 'send' ? send : basis?.next
   const refitCommand = sourceHash ? command('몸 다시 맞추기', () => setRefit(sourceHash)) : null
   const basisSecondary: NonNullable<CharacterNavigation['todo']>['secondary'] = !basis || !send ? []
-    : basis.next.id === 'blocks' ? [basis.plan, refitCommand ?? send]
+    : basis.next.id === 'blocks' ? [refitCommand ?? send]
       : basis.next.id === 'send' ? refitCommand ? [refitCommand] : []
         : refitCommand ? [refitCommand, send] : [send]
   const recommendation = basis?.next.id === 'blocks' ? { label: '모형', reason: '동작 그림이 몸 비율과 바닥선을 지킵니다.' }

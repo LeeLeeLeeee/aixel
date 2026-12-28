@@ -17,8 +17,9 @@ function cellsInSelection(selection: Area | null, width: number, height: number)
   return selection ? areaCells({ width, height }, selection).map((i) => ({ x: i % width, y: Math.floor(i / width) })) : []
 }
 
-export function EditorRun({ character, target, stage, run, savedHash, canvas, layer, selection, onStarted }: {
+export function EditorRun({ character, omitDirectionPack, target, stage, run, savedHash, canvas, layer, selection, onStarted }: {
   character: boolean
+  omitDirectionPack?: boolean
   target: EditorTarget
   stage: StageView | null
   run: RunView | null
@@ -40,7 +41,7 @@ export function EditorRun({ character, target, stage, run, savedHash, canvas, la
   const worker: RunWorker = { type: 'cli', choice: pick.choice }
   const { width, height, frameId } = canvas
   const canPick = stage && !stage.def.candidates && stage.kindPanel?.firstCut !== frameId &&
-    stage.def.id !== '05-item' && stage.def.id !== '06-poses' && stage.def.id !== DIRECTIONS_STAGE &&
+    stage.def.id !== '05-item' && stage.def.id !== '06-poses' &&
     layer?.visible && (layer.kind === 'pixel' || layer.kind === 'fx')
   const cells = useMemo(() => open && canPick ? cellsInSelection(selection, width, height) : [], [open, canPick, selection, width, height])
   const selectedLayer = pickedOnly && cells.length ? layer : null
@@ -48,11 +49,12 @@ export function EditorRun({ character, target, stage, run, savedHash, canvas, la
   const task: RunTask = {
     kind: 'redo',
     redo: selectedLayer ? { kind: 'painted', reason: reason.trim(), cells, ...(reference && omitReference ? { omitReference } : {}) } : { kind: 'reason', reason: reason.trim() },
-    ...(stage?.def.id === '05-tileset' ? { tileCut: frameId } : {})
+    ...(stage?.def.id === '05-tileset' ? { tileCut: frameId } : {}),
+    ...(stage?.def.id === DIRECTIONS_STAGE && !selectedLayer && omitDirectionPack ? { omitDirectionPack: true } : {})
   }
   const tool = workerLabel(worker)
   const why = stage
-    ? redoBlock(stage, { kind: task.redo.kind, reason, painted: cells, count: 1, inputVersion: null, cuts: [] }, run) ?? pick.why
+    ? redoBlock(stage, { kind: task.redo.kind, reason, painted: cells, count: 1, inputVersion: null, cuts: [] }, run) ?? (selectedLayer && pick.choice.tool === 'agy' ? '고른 곳만 고치려면 칸을 편집할 수 있는 AI를 골라 주세요.' : pick.why)
     : '단계 읽는 중…'
 
   const send = async (): Promise<void> => {

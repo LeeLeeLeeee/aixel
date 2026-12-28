@@ -194,7 +194,7 @@ export function registerStyleIpc(): void {
   registerRun('cancelRedraw', (api, input) => api.cancelRedraw?.(input))
   registerRun('pixelize', (api, input, { sender }) =>
     trackDesignJob(sender, input, '픽셀화 준비 중', (update) => api.pixelize?.(input, (display) => {
-      update(display.progress === '준비 중' ? '픽셀화 준비 중' : display.progress)
+      update(display.progress === '준비 중' ? '픽셀화 준비 중' : display.progress, display.lastResponseAt)
       if (!sender.isDestroyed()) sender.send(STYLE_IPC.pixelizeProgress, input.runId, display)
     })))
   registerRun('cancelPixelize', (api, input) => api.cancelPixelize?.(input))

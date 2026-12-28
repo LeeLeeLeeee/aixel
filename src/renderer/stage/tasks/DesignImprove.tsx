@@ -3,6 +3,7 @@ import type { ItemSettings } from '../../../shared/kinds'
 import type { RunTool, RunView } from '../../../shared/runs'
 import type { DesignCandidate, DesignFeature } from '../../../shared/stages'
 import { DEFAULT_PIXELIZATION_TOOL, PIXELIZATION_AIS, type PixelizationDisplay, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../../shared/styles'
+import { lastResponseText } from '../words'
 import { useStageSettings } from '../../common/StageSettings'
 import {
   boxToShare, featureForAi, FEATURE_COLORS, FeatureCard, FeaturePicture, runRedraw, SideBySideToggle,
@@ -437,7 +438,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const active = pxAskedHere ? pxAsked.display ?? pxRunning : pxRunning
   const progress = active?.progress ?? (pxRunning?.phase === 'ai' ? editTarget ? '격자에 그리는 중' : '손질 1/1' : '준비 중')
   const statusWords = editing ?? (running ? `이미지 개선 중 · ${seconds(running.startedAt)}초`
-    : pxState.kind === 'draft' || pxState.kind === 'ai' ? `${progress} · ${pxState.seconds}초`
+    : pxState.kind === 'draft' || pxState.kind === 'ai' ? `${progress} · ${pxState.seconds}초${lastResponseText(active?.lastResponseAt, now)}`
     : pxState.kind === 'ready' ? `픽셀화 · ${pxWord}`
       : improvedReady ? '이미지 개선 · 받기 전'
         : (pxNewer ? pxEnded ?? improveEnded : improveEnded ?? pxEnded)

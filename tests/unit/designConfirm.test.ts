@@ -42,6 +42,25 @@ const pixelHash = async (asset: Awaited<ReturnType<typeof fixture>>['asset']) =>
 }
 
 describe('고른 시안 확정과 인계', () => {
+  it('붙여넣은 그림에서 다시 시작할 때 글이 없으면 멈추고, 새로 쓴 글만 보낸다', async () => {
+    const lib = await tempLibrary()
+    const art = blankImage(32, 32)
+    setPixel(art, 15, 15, '#321645')
+    const { asset } = await createCharacter(lib.root, { name: '물범', request: '', gameId: null, startingPng: encodePng(art) })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
+    const stage = await openStageReadOnly(target)
+    const restart = (reason: string | null) => prepareStageRun({
+      target, task: { kind: 'redo', redo: { kind: 'restart', reason }, design: { count: 1, fromCandidate: null } },
+      worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } },
+      seenDraftHash: stage.draft?.documentHash ?? null
+    }, options)
+    await expect(restart(null)).rejects.toThrow('요청 글을 적거나')
+    const ready = await restart('낮게 엎드린 물범')
+    expect(ready.spec.request).toBe('낮게 엎드린 물범')
+    expect(ready.design?.fromCandidate).toBeNull()
+    expect((await readCharacterSpec(asset)).request).toBe('')
+  })
+
   it('늦게 온 후보는 자동 선택을 풀고, 두 장이 된 뒤 도착한 자동 선택 요청은 무시한다', async () => {
     const { asset, design, candidate } = await fixture()
     const first = await pickCandidate(design, candidate.id, true)
@@ -49,6 +68,17 @@ describe('고른 시안 확정과 인계', () => {
     await appendDesignCandidates(design, [{ bytes: await asset.blobs.get({ hash: candidate.blob, ext: 'png' }) }])
     expect((await openStageReadOnly(design)).design?.pickedId).toBeNull()
     expect((await pickCandidate(design, candidate.id, true)).design?.pickedId).toBeNull()
+  })
+
+  it('저장하기 바로 앞에서 멈춘 실행의 후보는 하나도 남지 않고 고른 시안도 그대로다', async () => {
+    const { asset, design, candidate } = await fixture()
+    await pickCandidate(design, candidate.id)
+    const bytes = await asset.blobs.get({ hash: candidate.blob, ext: 'png' })
+    let canceled = false
+    await expect(appendDesignCandidates(design, [{ bytes }, { bytes }], () => { if (canceled) throw new Error('멈춤') }, async () => { canceled = true })).rejects.toThrow('멈춤')
+    const after = await openStageReadOnly(design)
+    expect(after.design?.candidates.map(({ id }) => id)).toEqual([candidate.id])
+    expect(after.design?.pickedId).toBe(candidate.id)
   })
 
   it('자동으로 고른 그림을 사람이 직접 누르면 후보가 늘어도 선택이 남는다', async () => {

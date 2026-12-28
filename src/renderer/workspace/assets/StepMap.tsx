@@ -29,14 +29,20 @@ export function StepMap({ asset, onAdd, map, todo, goal, goalOpen, toggleGoal, .
     return () => window.clearTimeout(timer)
   }, [notice])
   const current = map.find((s) => s.id === todo.current)!
+  const [expanded, setExpanded] = useState(false)
+  const main = map.filter(s => s === current || s.running || s.needsChoice || s.stale || s.blocked
+    || (s.status === '추천' && !s.lockedWhy)
+    || s.status === '지금' || s.status === '끝' || s.status === '필요' || s.version || s.need
+    || (goal?.value === 'move' && (s.id === 'new' || s.kind === 'directions')))
+  const steps = expanded ? map : main
   const explain = (text: string) => setNotice({ text })
   return <>
     <nav className="ws-map" aria-label={mapWords.map}>
       <div className="ws-map-steps">
-        {Object.entries(stepGroupNames).map(([group, title]) => (
+        {Object.entries(stepGroupNames).filter(([group]) => steps.some(s => s.group === group)).map(([group, title]) => (
           <div className="ws-tabs" key={group} role="group" aria-label={title}>
             <span className="ws-group-label">{title}</span>
-            {map.filter((s) => s.group === group).map((step) => {
+            {steps.filter((s) => s.group === group).map((step) => {
               const name = step.name ?? stepWords[step.kind][0]
               const graph = asset?.view.graph
               const canAdd = step.add && graph && (step.kind === 'directions' || (step.kind === 'blocks' ? graph.mannequinAddable : graph.partRigAddable))
@@ -62,6 +68,8 @@ export function StepMap({ asset, onAdd, map, todo, goal, goalOpen, toggleGoal, .
           </div>
         ))}
       </div>
+      {main.length < map.length && <button type="button" className="ws-menu-btn" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>{expanded ? '단계 접기' : '모든 단계 보기'}</button>}
       {goal && <div className="ws-goal ws-menu-wrap" data-ws-menu onKeyDown={(e) => {
         if (e.key === 'Escape') goalButton.current?.focus()
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return

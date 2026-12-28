@@ -303,7 +303,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const { inputs, latestAtStart, pose } = pixelSelectionHash
       ? { inputs: draft?.origin?.inputs ?? [], latestAtStart: await newestInputs(ctx), pose: undefined }
       : await pickInputs(ctx, request, options, draft, run)
-    const reason = redo?.reason?.trim() ?? ''
+    let reason = redo?.reason?.trim() ?? ''
     // W160: a state picture is drawn from its name alone.
     if (redo && redo.kind !== 'restart' && stageRunFamily(ctx.id) !== 'states' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')
     if (request.seenDraftHash !== null && (!draft || documentHash(draft.document) !== request.seenDraftHash)) {
@@ -340,8 +340,15 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     }
     const { scope, editableCuts } = runScopeFor(ctx, task, start, run)
     const design = start.design && { ...start.design, ...await designStyle(ctx.asset, task) }
-    if (task.kind === 'stage' && task.design?.request !== undefined) {
+    if (task.kind === 'stage' && task.design?.request !== undefined && (task.design.request.trim() || !spec.references.length)) {
       spec.request = await saveFirstDesignRequest(ctx, task.design.request)
+    }
+    if (design && !tile && task.kind === 'redo' && task.redo.kind === 'restart' && !spec.request.trim()) {
+      spec.request = reason
+      reason = ''
+    }
+    if (design && !tile && !spec.request.trim() && !spec.references.length && !design.fromCandidate) {
+      throw new Error('요청 글을 적거나 참고할 그림을 골라 주세요.')
     }
     const effect = kindRequest?.settings.kind === 'effect' ? kindRequest.settings.effect : null
     const opening = ctx.id === DESIGN && effect && !effect.loop && effect.frameCount > 1
@@ -355,7 +362,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       task.kind === 'check' ? '읽기 전용 검사입니다. finish_read로 크기, 여백, 팔레트, 투명도와 외곽선을 확인하고 문제가 있는 위치와 까닭을 말하세요. 들 캐릭터가 있으면 키와 물건 길이, 자루 두께를 견주세요.'
         : item.held ? guide : '앱에서 잡는 점 없이 아이콘을 검사합니다.'
     ].join('\n')
-    const prompt = stagePrompt(ctx, { guide: itemGuide ?? guide, spec: promptSpec, tile, design, task, reason, rigScope })
+    const directionEdit = run.family === 'directions' && redo?.kind === 'painted'
+    const editGuide = directionEdit ? '방향 그림 한 컷의 선택한 칸만 aixel 도구로 고치세요. 현재 그림의 시점, 자세와 색을 유지하고 다른 방향은 그리지 마세요.' : null
+    const prompt = stagePrompt(ctx, { guide: editGuide ?? itemGuide ?? guide, spec: promptSpec, tile, design, task, reason, rigScope })
     return {
       asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
       inputs: start.inputs, latestAtStart, ...(pose && { pose }), ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope, editableCuts,
@@ -632,7 +641,11 @@ async function startDocument(ctx: StageContext, request: RunStartRequest, draft:
       if (request.seenDraftHash === null) throw new Error('다시 요청할 작업본을 먼저 열어 주세요')
       if (redo?.kind === 'painted') validatePainted(redo.cells, draft.document)
       baseDocument = draft.document
-      aiDraft = run.family === 'directions' ? { from: 'document', document: baseDocument, inputs } : { from: 'draft' }
+      const directionEdit = run.family === 'directions' && redo?.kind === 'painted'
+      if (directionEdit && (!request.editorSelection || !Object.values(baseDocument.directions?.drawn ?? {}).includes(request.editorSelection.frameId))) {
+        throw new Error('직접 그린 방향 한 컷에서 고칠 곳을 골라 주세요.')
+      }
+      aiDraft = run.family === 'directions' && !directionEdit ? { from: 'document', document: baseDocument, inputs } : { from: 'draft' }
     } else {
       baseDocument = await inputDraft(ctx, inputs)
       aiDraft = { from: 'document', document: baseDocument, inputs }

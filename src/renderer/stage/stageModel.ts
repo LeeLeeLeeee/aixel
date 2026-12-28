@@ -205,6 +205,7 @@ export function titleLine(s: StageSituation): string {
     return n > 0 ? `시안 ${n}장 · 다음 ${next}판` : '시안 없음'
   }
   if (s.scriptWaiting) return '스크립트 결과'
+  if (stage.def.id === DIRECTIONS_STAGE && s.reviewEdit) return '그림 받기'
   if (s.sameAsLatest && latest) return `${latest.version}판 확정`
   if (stage.draft) {
     const startedFrom = stage.draft.startedFrom ?? null

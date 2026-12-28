@@ -5,6 +5,7 @@ import { calculatesItemPoses, type OverlapCell, type RunView } from '../../src/s
 import type { StageDef, StageView } from '../../src/shared/stages'
 import type { KindPanelView } from '../../src/shared/kinds'
 import {
+  canConfirmProp, lastResponseText, propCheckText, propNoticeText,
   assetStatus, brushCells, filterCounts, firstTask, frameTimeChange, josa, motionConfirmedText, nameFromRequest, overlapPicks, paintWaitsFor, poseCuts, queueText, redoBlock, redoTask, ro, scopeText, stageChip, takesCuts, takesInputVersion,
   todoOrder, workerFor, workerScope, type RedoForm
 } from '../../src/renderer/stage/words'
@@ -48,6 +49,39 @@ function run(extra: Partial<RunView> = {}): RunView {
 const form = (extra: Partial<RedoForm> = {}): RedoForm => ({ kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [], ...extra })
 
 describe('stage words', () => {
+  it('요청 범위에 두 도구와 도구마다 받을 시안 수를 함께 보인다', () => {
+    const design = view(DESIGN)
+    const task = redoTask(design, form({ kind: 'restart', reason: '물범' }))
+    expect(scopeText(design, task, null, 'Codex', true)).toBe('새 시안 각 3장, 최대 6장 · 요청 글에서 · Codex + agy')
+  })
+
+  it('픽셀화 마지막 응답부터 지난 초를 센다', () => {
+    expect(lastResponseText(undefined, 1000)).toBe('')
+    expect(lastResponseText(1000, 4099)).toBe(' · 마지막 응답 3초 전')
+  })
+
+  it('받은 픽셀 그림과 같은 새 소품만 해당 작업본의 검사 뒤 확정한다', () => {
+    const checks: NonNullable<StageView['checks']> = { documentHash: 'd1', subject: { kind: 'draft' }, checks: [], checkedAt: '' }
+    const ice = { ...draft, preview: 'ice' }
+    const pixel = view(PIXEL, { draft: { ...ice, changedCells: 234 }, checks })
+    expect(propCheckText(pixel, true)).toBe('검사 대상 · 받기 전 작업본')
+    expect(canConfirmProp(pixel, 'ice')).toBe(true)
+    const clean = view(CLEAN, { draft: ice, checks })
+    expect(canConfirmProp(clean, 'ice')).toBe(true)
+    expect(canConfirmProp(clean, 'other')).toBe(false)
+    expect(canConfirmProp({ ...clean, draft: { ...ice, changedCells: 1 } }, 'ice')).toBe(false)
+    expect(canConfirmProp({ ...clean, checks: { ...checks, documentHash: 'old' } }, 'ice')).toBe(false)
+    expect(canConfirmProp({ ...clean, blocked: 1 }, 'ice')).toBe(false)
+    expect(canConfirmProp({ ...clean, versions: [version(1)] }, 'ice')).toBe(false)
+  })
+
+  it('한 번에 확정한 소품에 남은 알림을 알려 준다', () => {
+    const check = { id: 'outlineGaps', label: '외곽선 빈 곳', level: 'notice' as const, ok: false, text: '', amount: '2칸', cells: [], cellCount: 0, frameId: null, candidateId: null, proposalId: null }
+    const report = (checks: NonNullable<StageView['checks']>['checks']): Partial<StageView> => ({ checks: { documentHash: 'd1', subject: { kind: 'draft' }, checks, checkedAt: '' } })
+    expect(propNoticeText(view(CLEAN, report([check, check])))).toBe('마무리까지 확정했습니다. 알림을 확인해 주세요 · 외곽선 빈 곳')
+    expect(propNoticeText(view(CLEAN, report([{ ...check, ok: true }])))).toBeNull()
+  })
+
   it('library row works on the first stage not confirmed and says what to do', () => {
     const stages = [
       view(DESIGN, { state: 'confirmed', versions: [version(1)] }),

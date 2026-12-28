@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { characterPartChanged, EXPORT_PLAN_CHANGED, PALETTE_OUTSIDE, type ExportPreview } from '../../../shared/exportPreview'
+import { missingBackMotions, characterPartChanged, EXPORT_PLAN_CHANGED, PALETTE_OUTSIDE, type ExportPreview } from '../../../shared/exportPreview'
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
-import { DIRECTION_WORDS } from '../../../shared/rig'
+import { DIRECTION_WORDS, type Direction } from '../../../shared/rig'
 import { rememberSentGame, useSendGame } from '../../stage/useSendGameName'
 
 import { SendPaletteIssues } from './CharacterPaletteFix'
@@ -9,6 +9,18 @@ import { TrailSend } from './trail/TrailSend'
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const sentBlocker = /^\d+판은 이미 게임에 보냈습니다 \((\d+)번째 보냄\)\.$/
+
+export function BackMotionWarning({ preview, onStage }: {
+  preview: ExportPreview
+  onStage: (stageId: string, direction?: Direction) => void
+}) {
+  const missing = missingBackMotions(preview)
+  if (!missing.length) return null
+  return <div className="hint hint-warn">뒤쪽 동작이 없어 게임에서 앞모습이 나올 수 있습니다.
+    {missing.map(({ stageId, name, direction }) => <button key={stageId} className="ws-btn" type="button"
+      onClick={() => onStage(stageId, direction)}>{name} · {DIRECTION_WORDS[direction]} 열기</button>)}
+  </div>
+}
 
 /**
  * W81 F 게임에 보내기 확인: the same plan and send as the old 「게임에 보내기」 task (inspectCharacterSend, then
@@ -20,7 +32,7 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails, onStage }: 
   onClose: () => void
   onDetails: (confirmOld: boolean) => void
   onSent: (exportVersion: number) => void
-  onStage: (stageId: string) => void
+  onStage: (stageId: string, direction?: Direction) => void
 }): React.JSX.Element {
   const [preview, setPreview] = useState<ExportPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -83,6 +95,7 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails, onStage }: 
           </span>
         )) : <span className={base ? 'wa-chip' : 'wa-chip wa-chip-off'}>{base ? directionHint : loading ? '읽는 중' : '보낼 그림 없음'}</span>}</dd>
       </dl>
+      {preview && <BackMotionWarning preview={preview} onStage={onStage} />}
       {preview?.trail && <TrailSend root={root} assetId={assetId} trail={preview.trail} disabled={sending} onChanged={() => void read()} />}
       {sent !== null ? <p className="wa-bar-text" role="status">{sent}번째 묶음 · aixel 보관함 · {gameName} 「aixel에서 가져오기」</p>
         : why && !loading && !(preview?.paletteIssues?.length && why.startsWith(PALETTE_OUTSIDE)) ? <p className="wa-side-why" role="status">{why}</p> : null}

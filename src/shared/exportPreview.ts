@@ -1,3 +1,4 @@
+import { isGameMotionName } from './gameMotionNames'
 import type { Direction } from './rig'
 import { TRAIL_KIND_WORDS, TRAIL_STAGE, type TrailSend } from './trail'
 
@@ -98,6 +99,25 @@ export interface ExportPreview {
   standNote?: string
   /** W219: the snake's parts, for a character that has them. */
   trail?: TrailSend
+}
+
+/** A back still alone does not supply the game's walking or attack frames. */
+export function missingBackMotions(preview: Pick<ExportPreview, 'rows' | 'sideView' | 'gameDirections' | 'baseDirection'>) {
+  if (preview.sideView) return []
+  const rows = preview.rows.filter(row => !row.exclusion)
+  const backs = rows.filter(row => row.kind === 'direction' && row.direction &&
+    ['ne', 'nw', 'n'].includes(row.direction) && (!preview.gameDirections || preview.gameDirections.includes(row.direction)))
+  const motions = rows.filter(row => row.kind === 'motion')
+  return motions.flatMap(row => {
+    if (row.direction || isGameMotionName(row.name, 'idle')) return []
+    const missing = backs.find(back => {
+      if (back.reflectedFrom && back.reflectedFrom === preview.baseDirection) return false
+      return !motions.some(m => m.originalMotion === row.name && m.direction &&
+        (m.direction === back.direction || m.direction === back.reflectedFrom))
+    })
+    const direction = missing?.reflectedFrom ?? missing?.direction
+    return direction ? [{ stageId: row.stageId, name: row.name, direction }] : []
+  })
 }
 
 export type ExportPreviewResult = { ok: true; preview: ExportPreview } | { ok: false; error: string }

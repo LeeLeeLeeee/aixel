@@ -246,7 +246,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     .map(({ runId }) => runId).join(',')
   /** The open motion's review and confirm state, read again for each draft and when its runs end. */
   const [motion, setMotion] = useState<MotionView | null>(null)
-  const [poses, setPoses] = useState<{ session: PoseSession; details: boolean } | null>(null)
+  const [poses, setPoses] = useState<{ session: PoseSession; details: boolean; direction?: Direction } | null>(null)
   const poseOpen = poses !== null
   const [draft, setDraft] = useState<string | null>(null)
   /** The motion editor's newest edit step (an AI-planned motion: its words change no picture). */
@@ -719,6 +719,11 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   useEffect(() => onWorkPlace(workStage ? { assetId, stageId: workStage } : null), [assetId, onWorkPlace, workStage])
   const target = useMemo(() => ({ root, assetId, stageId: editorStage }), [root, assetId, editorStage])
   const fit = read?.list.pick?.fit ?? null
+  const [withoutPack, setWithoutPack] = useState<string | null>(null)
+  const directionPack = fit?.template === 'crawler' ? {
+    omit: withoutPack === assetId,
+    toggle: () => setWithoutPack(current => current === assetId ? null : assetId)
+  } : undefined
   const templates = useMemo(() => fit ? templatesFor(fit) : [], [fit])
   // W81 joint: the pose's work (마네킹, AI 모형 맞추기, 다시 계산, 확정) on the 관절 and 자세 확인 places. The editor's
   // document ahead of the pose as read (an edit just made): nothing is confirmed or worked out on the old reading.
@@ -810,7 +815,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     setBusy('자세 여는 중')
     void window.aixelMotions.pose({ root, assetId }, made.drawnFrom ? { type: 'open', id: made.drawnFrom }
       : { type: 'migrate', name: made.direction?.of ?? made.name, ...(direction && { dir: direction }) })
-      .then((session) => setPoses({ session, details: false }), (error: unknown) => setNote(messageOf(error)))
+      .then((session) => setPoses({ session, details: false, direction }), (error: unknown) => setNote(messageOf(error)))
       .finally(() => setBusy(null))
   }
   const poseCommand = (made: MotionSummary): WorkspaceCommand => !source?.context && !read?.list.pick?.fit
@@ -906,7 +911,9 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   const standing = standingMotion(motions)
   const standingBody = tasks.stages.some(({ def, versions }) => def.id === MANNEQUIN_STAGE && versions.length)
   const standingFit = source?.context?.fit ?? fit
-  const standWhy = busy ?? (standing || !standingBody ? null
+  const resting = standingFit?.template === 'crawler'
+  const standLabel = resting ? '쉬기' : '서 있기'
+  const standWhy = busy ?? (standing || !standingBody || resting ? null
     : !standingFit ? '모형 읽는 중' : templatesFor(standingFit).some(t => isGameMotionName(t.name, 'idle')) ? null : noIdleTemplate)
   const openStanding = (): void => {
     if (standWhy) return
@@ -919,11 +926,12 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     }
     setDir(null)
     source?.prepareStanding?.()
-    setPlace({ kind: 'new', name: '서 있기', standing: true })
+    // Keep a game-recognized idle name even when the crawler's button says 쉬기.
+    setPlace({ kind: 'new', name: resting ? '대기' : '서 있기', standing: true })
   }
   const standNeeded = initialPoseBase(tasks.initialPose) === 't' &&
     !standsInGame(motions.map(({ name, version }) => ({ name, confirmed: version !== null })), tasks.baseMotions ?? [])
-  const standCommand: WorkspaceCommand = { id: 'stand', label: !standing || standing.version !== null ? '서 있기 만들기' : standing.hasDraft ? '서 있기 그림 확정하기' : '서 있기 그림 만들기', run: openStanding, disabledWhy: standWhy }
+  const standCommand: WorkspaceCommand = { id: 'stand', label: !standing || standing.version !== null ? `${standLabel} 만들기` : standing.hasDraft ? `${standLabel} 그림 확정하기` : `${standLabel} 그림 만들기`, run: openStanding, disabledWhy: standWhy }
   const template = (name: string): MotionTemplate | null => templates.find((t) => t.name === name) ?? null
   const newNames = FIRST.filter((name) => template(name) && !motions.some((m) => m.name === name))
 
@@ -1079,8 +1087,10 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
   ]
 
   // ── 자리마다 다른 것 ──
-  const openFromSend = (stageId: string): void => {
+  const openFromSend = (stageId: string, direction?: Direction): void => {
     setSendOpen(false)
+    const motion = direction && motions.find(m => m.stageId === stageId)
+    if (motion && (motion.drawnFrom || motion.poseFirst)) return openPose(motion, direction)
     if (isMotionStage(stageId)) openMotion(stageId)
     else openStage(stageId)
   }
@@ -1127,7 +1137,9 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     const directStage = place.kind === 'stage' && want.kind === 'stage' ? want.stageId : null
     const directionMotion = list.motions.find((m) => m.direction && m.stageId === (directStage ?? motionStage))
     const map = characterSteps({ ...tasks, goal }, directionMotion ? [...motions, directionMotion] : motions, running, {
-      directionStageId: directStage ?? undefined,
+      directionStageId: directStage ?? undefined, resting,
+      receiving: new Set(runs.filter(r => (r.task.kind === 'stage' || r.task.kind === 'redo') &&
+        r.state === 'done' && r.decision === 'waiting').map(r => r.target.stageId)),
       initialStandRequired: 'initialPose' in tasks && initialPoseBase(tasks.initialPose) === 't',
       ...(picked && { record: redraw.view?.candidates[picked], skipped: sessionStorage.getItem(designSourceKey(root, assetId, picked)) === 'skipped' })
     })
@@ -1149,7 +1161,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       ['layers', { open: () => { setSendOpen(false); setPlace({ kind: 'layers' }) },
         disabledWhy: tasks.stages.some(({ def, versions }) => def.id === '04-touch' && versions.length > 0) ? null : mapWords.touchFirst }],
       ['directions', { open: () => { setSendOpen(false); openStage(DIRECTIONS_STAGE) }, disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !directionReady ? directionInput === PARTS ? mapWords.bodyFirst : mapWords.touchFirst : null }],
-      ['stand', initialPoseBase(tasks.initialPose) === 't' ? { open: openStanding, disabledWhy: standWhy } : { disabledWhy: mapWords.stand }],
+      ['stand', resting || initialPoseBase(tasks.initialPose) === 't' ? { open: openStanding, disabledWhy: standWhy } : { disabledWhy: mapWords.stand }],
       ['import', { disabledWhy: mapWords.import }]
     ])
     if (portraitCommand) actions.set(portraitCommand.id, { open: portraitCommand.run, disabledWhy: busy })
@@ -1177,7 +1189,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     const basis = onDirections || directStage === '04-touch' || directStage === '03-clean' || directStage === '02-pixel' || place.kind === 'layers' ? {
       next: nextCommand,
       reason: nextBasis === 'stand' ? mapWords.standFirst : nextParts ? mapWords.directionParts : undefined,
-      plan: { ...basisCommands.new, label: '모형 없이 동작 추가', disabledWhy: busy, run: toBlocks },
+      directionPack,
       send: basisCommands.send,
       confirmModel: directionModel && tasks.pose?.status === 'fit' && !tasks.blocks && poseWork.confirmModel && !poseWork.confirmModel.disabledWhy
         ? { ...poseWork.confirmModel, label: '기본 모형 확정' } : undefined,
@@ -1254,7 +1266,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       <p className="note" role="alert">{current?.name} {mapWords.draftError} · {motionFailed.reason}</p>
     </CharacterStageFrame>
   }
-  if (poses) return <MotionPoseWork root={root} assetId={assetId} initial={poses.session} initialDetails={poses.details} hasTrail={!!tasks.trail?.version}
+  if (poses) return <MotionPoseWork root={root} assetId={assetId} initial={poses.session} initialDetails={poses.details} initialDirection={poses.direction} hasTrail={!!tasks.trail?.version}
     pickAI={runChoice} runs={runs}
     onPolish={(stageId, error) => { setPoses(null); openMotion(stageId); if (error) setNote(error, stageId); void load() }}
     onDirection={base => { setPoses(null); openStage(base ? PARTS : DIRECTIONS_STAGE) }}
@@ -1339,7 +1351,9 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
       hint={note?.at === 'blocks' ? note.text : undefined}
       model={mapped ? {
         methods: hasMannequin ? poseWork.modelMethods : null,
-        menu: poseWork.modelMenu, next: modelNext, state: modelNext === alone ? poseWork.modelState : poseWork.state,
+        menu: directionPack ? [...poseWork.modelMenu, {
+          id: 'direction-pack', label: directionPack.omit ? '방향 모형에 등 짐 넣기' : '방향 모형에서 등 짐 빼기', run: directionPack.toggle
+        }] : poseWork.modelMenu, next: modelNext, state: modelNext === alone ? poseWork.modelState : poseWork.state,
         secondary: modelNext === alone && bodyNext ? [bodyNext] : undefined,
         bar: poseWork.bar, dialog: poseWork.dialog, overlay: poseWork.overlay, fitted: poseWork.fitted,
         picture: tasks.stages.find(({ def }) => def.id === MANNEQUIN_STAGE)?.model?.guide
@@ -1412,7 +1426,7 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
           {!job?.running && leaveButton}
         </> : <>
           {mapped && <button type="button" className="ws-btn" aria-pressed={!!place.standing}
-            disabled={!!standWhy} title={standWhy ?? undefined} onClick={openStanding}>서 있기</button>}
+            disabled={!!standWhy} title={standWhy ?? undefined} onClick={openStanding}>{standLabel}</button>}
           {source?.values}
         </>}
         {draftMotion && <button type="button" className="ws-btn" disabled={!!discardWhy} title={discardWhy ?? undefined} onClick={() => void discardDraft()}>초안 버리기</button>}
@@ -1525,7 +1539,10 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
     const leaveWhy = !fresh ? '동작 읽는 중' : fresh.confirmedSame ? '이미 확정한 판' : !fresh.review ? '그림 검토 먼저'
       : !fresh.canConfirmWithIssues ? '계획 검사에서 막힌 곳 있음' : fresh.reviewNo && !confirmReason.trim() ? '확정 까닭 먼저' : busy
     const leave: WorkspaceCommand | null = fresh && fresh.pictureIssueCount > 0
-      ? { id: 'leave', label: '지적 남긴 채 확정', run: () => void confirmMotion(true), disabledWhy: leaveWhy } : null
+      ? { id: 'leave', label: '지적 남긴 채 확정', pending: leaveWhy === '확정 까닭 먼저',
+          reasonField: fresh.reviewNo ? <input className="ws-input" aria-label="확정 까닭" placeholder="지적 남기는 까닭" maxLength={200}
+            value={confirmReason} onChange={(e) => setConfirmReason(e.target.value)} /> : null,
+          run: () => void confirmMotion(true), disabledWhy: leaveWhy } : null
     const recheck: WorkspaceCommand = { id: 'recheck', label: '다시 검사', run: () => void recheckMotion(),
       disabledWhy: motionRun ? '실행 중' : !fresh?.draftHash ? '동작 읽는 중' : busy }
     // 「고른 컷만 다시 요청」: hand-edited drawn cuts go only when the person says so (as on the motion screen).
@@ -1721,8 +1738,6 @@ function CharacterWorkSurface({ showMotionImport, assetName, checkFocus, onTodo,
         {cleanupButton}
         {leaveButton}
         {chooseBase ? toPose ? <button type="button" className="ws-btn" disabled={!!rescueWhy} title={`${baseLabel} · 새 기준 ${upstream.latestSourceVersion}판`} onClick={toPose.run}>{toPose.label}</button> : <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? `${baseLabel} · 새 기준 ${upstream.latestSourceVersion}판`} onClick={rebase}>새 기준 고르기</button> : null}
-        {leave && fresh?.reviewNo ? <input className="ws-input" aria-label="확정 까닭" placeholder="지적 남기는 까닭" maxLength={200}
-          value={confirmReason} onChange={(e) => setConfirmReason(e.target.value)} /> : null}
       </>
     }
     live = !sendOpen && (!!ask || !!motionRun || !!waitingRun)

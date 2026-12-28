@@ -513,8 +513,8 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
         <Line name="팔레트 밖 색" value={String(blocked.reduce((s, b) => s + b.offPalette, 0))} bad />
         {report.pairs ? <Line name="맞닿는 조합" value={`${report.pairs}쌍 · 어긋남 ${report.seamPixels}`} bad={report.seamPixels > 0} /> : null}
       </> : <>
-        <Line name="띠 안 바뀜" value={`${report.changed}픽셀 · ${report.band ? Math.round(report.changed / report.band * 100) : 0}%`} warn={report.manyChanged} />
-        <p className="tm-dim">띠 안 바뀜이 70%를 넘으면 알림</p>
+        <Line name="띠 안에서 달라진 픽셀" value={`${report.changed}픽셀 · ${report.band ? Math.round(report.changed / report.band * 100) : 0}%`} warn={report.manyChanged} />
+        <p className="tm-dim">띠 안에서 달라진 픽셀이 70%를 넘으면 알림</p>
         {report.pairs ? <Line name="맞닿는 조합" value={`${report.pairs}쌍 · 어긋남 ${report.seamPixels}`} /> : null}
         <Line name="팔레트 밖 색" value="0" />
       </>}
@@ -681,7 +681,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     ...(report.restored ? [{ id: 'restored', level: 'warn' as const, label: '띠 밖 되돌림', where: `${report.restored}픽셀` }] : []),
     ...(report.specks ? [{ id: 'specks', level: 'warn' as const, label: '띠 안 외딴 점', where: `${report.specks}픽셀 보존` }] : []),
     ...(report.cleared ? [{ id: 'cleared', level: 'warn' as const, label: '빈 곳 지움', where: `${report.cleared}픽셀` }] : []),
-    ...(report.manyChanged ? [{ id: 'many', level: 'warn' as const, label: '띠 안 바뀜', where: `${Math.round(report.changed / report.band * 100)}%` }] : [])
+    ...(report.manyChanged ? [{ id: 'many', level: 'warn' as const, label: '띠 안에서 달라진 픽셀', where: `${Math.round(report.changed / report.band * 100)}%` }] : [])
   ] : []
   const resultShown = phase === 'result' || phase === 'blocked'
   const viewTools = [

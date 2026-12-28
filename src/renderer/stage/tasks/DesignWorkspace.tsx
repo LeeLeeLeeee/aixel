@@ -15,7 +15,7 @@ import type { CanvasBarProps } from '../../workspace/CanvasBar'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../../workspace/WorkspaceFrame'
 import { RUN_END_WORDS } from '../../workspace/runEndWords'
 import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
-import { canvasWords, designBatch, designNotice, isEnded, ro, runFailureDetail, soleDesignCandidate, withGenerationNotice, workerLabel } from '../words'
+import { canvasWords, designBatch, designCountText, designNotice, isEnded, ro, runFailureDetail, soleDesignCandidate, withGenerationNotice, workerLabel } from '../words'
 import { ErrorDetail, SideBySideToggle, styleWord } from './DesignRedraw'
 import type { useDesignImprove } from './DesignImprove'
 import { improveStateWord, pixelizeStateWord, type StepPicture } from './DesignPixelize'
@@ -49,6 +49,7 @@ export interface DesignWorkspaceProps {
   onPick: (id: string, automatic?: boolean) => void
   request: {
     first: boolean
+    both: boolean
     count: number
     setCount: (count: number) => void
     text: string
@@ -176,13 +177,29 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     if (count && count >= 1 && count <= 9 && Number.isInteger(count)) request.setCount(count)
   }, [latest?.runId])
   const running = active.length > 0
+  const [waitingId, setWaitingId] = useState<string | null>(null)
+  const waiting = candidates.find(c => c.id === waitingId)
   const choose = (id: string): void => {
+    if (running) return setWaitingId(id === waitingId ? null : id)
     if (id === picked?.id && !stage.design?.autoPicked) return
     setOtherId(picked?.id ?? null)
     p.onPick(id)
   }
-  const locked = p.busy || running || flow.redrawing || flow.pixelizing || !!flow.edit
-  const sole = soleDesignCandidate(stage, locked)
+  const editing = p.busy || flow.redrawing || flow.pixelizing || !!flow.edit
+  const locked = editing || running
+  useEffect(() => {
+    if (!waitingId || locked || stage.activeRunId) return
+    setWaitingId(null)
+    if (waiting) choose(waiting.id)
+  }, [waitingId, locked, stage.activeRunId, waiting])
+  const sole = soleDesignCandidate(stage, locked || !!waiting)
+  const stopOthers = running ? <>
+    {waiting && <span role="status">시안 {waiting.number} 선택 대기 · 다른 요청이 끝나면 고릅니다.</span>}
+    <button type="button" className="ws-btn" disabled={active.every(r => r.stopping)}
+      onClick={() => active.forEach(r => { if (!r.stopping) void window.aixelRuns.cancelRun(r.runId) })}>
+      {waiting ? '나머지 멈추고 고르기' : '그만두기'}
+    </button>
+  </> : null
   const autoPicked = useRef<string | null>(null)
   useEffect(() => {
     if (running || stage.activeRunId) autoPicked.current = null
@@ -293,18 +310,18 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     )
     canvas = picked.preview ? <DesignEraser key={`${picked.id}-${painting}`} paint={painting} ref={eraserRef} src={picked.preview} name={picture(picked).name} onState={onEraserState} /> : null
   } else if (step === '시안 고르기') {
-    const readOnly = !request.first && request.restart
+    const readOnly = !request.first && request.restart && !!stage.designRequest?.trim()
     const field = {
       value: readOnly ? stage.designRequest ?? '' : request.text,
       readOnly,
       onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => request.setText(event.currentTarget.value)
     }
-    const why = request.why ?? (request.first && !request.text.trim() ? '요청 글을 적어 주세요.' : null)
+    const why = request.why ?? ((request.first || request.restart) && !field.value.trim() && !stage.hasDesignReferences ? '요청 글을 적거나 참고할 그림을 골라 주세요.' : null)
     const requestLabel = request.first ? '시안 요청' : '시안 다시 요청'
     const batch = designBatch(stage, designRuns)
     const results = batch.length ? batch : latest ? [latest] : []
-    const failed = latest?.state === 'failed'
-    const canceled = latest?.state === 'canceled'
+    const failed = !candidates.length && latest?.state === 'failed'
+    const canceled = !candidates.length && latest?.state === 'canceled'
     next = running ? action('요청 중', idle, '시안 요청 중')
       : makingRequest ? action('시안 요청 보내기', () => { request.send(); setMakingRequest(false) }, why ?? (p.busy ? '작업 중' : null))
         : failed || canceled ? action('다시 요청', showRequest, p.busy ? '작업 중' : null)
@@ -314,7 +331,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       : failed ? RUN_END_WORDS.failed : canceled ? RUN_END_WORDS.canceled
         : picked ? `시안 ${picked.number} 고름` : candidates.length ? `시안 ${candidates.length}장` : '시안 없음'
     const issues = results.filter(run => run.state === 'failed' || run.state === 'canceled')
-      .map(run => designIssue(run, batch.length > 0))
+      .map(run => designIssue(run, true))
     const notice = designNotice(stage, designRuns)
     detail = [notice, ...issues.map(issue => issue.reason)].filter(Boolean).join(' / ') || detail
     // Only the person's changed words go out again: this opens the request, it does not send it.
@@ -329,8 +346,6 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         {makingRequest ? (
           <input className="input dw-request" aria-label="요청 글" placeholder={request.first || request.restart ? '요청 글' : '고칠 점'} {...field} />
         ) : <button type="button" className="ws-btn" onClick={showRequest}>{candidates.length ? requestLabel : '요청 내용'}</button>}
-        {!makingRequest && !running && (failed || canceled) && picked ? <button type="button" className="ws-btn"
-          onClick={() => open('남길 특징')}>남길 특징으로</button> : null}
         {!makingRequest && picked?.preview ? <button type="button" className="ws-btn" disabled={locked}
           onClick={() => { setRenderNote(null); setErasing(picked.id) }}>지우개</button> : null}
         {makingRequest ? (
@@ -338,13 +353,11 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             {!request.first ? <label><input type="checkbox" checked={request.restart} disabled={!picked}
               onChange={(event) => request.setRestart(event.currentTarget.checked)} /> 처음부터 다시</label> : null}
             <label>시안 <select className="ws-btn" aria-label="시안 수" value={request.count}
-              onChange={(event) => request.setCount(Number(event.currentTarget.value))}>{Array.from({ length: 9 }, (_, i) => i + 1).map((count) => <option key={count} value={count}>{count}장</option>)}</select></label>
+              onChange={(event) => request.setCount(Number(event.currentTarget.value))}>{Array.from({ length: 9 }, (_, i) => i + 1).map((count) => <option key={count} value={count}>{designCountText(count, request.both)}</option>)}</select></label>
             {request.worker}
           </>
         ) : !navigation?.map && compareControls(candidates.length > 1)}
-        {running ? <button type="button" className="ws-btn" disabled={active.every((r) => r.stopping)} onClick={() => {
-          for (const run of active) if (!run.stopping) void window.aixelRuns.cancelRun(run.runId)
-        }}>그만두기</button> : null}
+        {stopOthers}
       </>
     )
     if (mapped) {
@@ -355,7 +368,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           onChange={(event) => request.setRestart(event.currentTarget.checked)} /> 처음부터 다시</label>}
         <label>시안 <select className="ws-btn" aria-label="시안 수" value={request.count}
           onChange={(event) => request.setCount(Number(event.currentTarget.value))}>
-          {Array.from({ length: 9 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}장</option>)}
+          {Array.from({ length: 9 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{designCountText(n, request.both)}</option>)}
         </select></label>
         {request.worker}
         {request.scope ? <p className="hint">{request.scope}</p> : null}
@@ -369,11 +382,10 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       const requestAction = { ...send, openAiOptions: true, aiOptions: form }
       if (!running) {
         next = picked ? action(`시안 ${picked.number}${ro(picked.number)} 확정`, () => open('남길 특징'), send.disabledWhy ?? null)
-          : requestAction
-        if (picked) extra = [requestAction]
+          : candidates.length ? action('시안 고르기', idle, '아래에서 시안을 골라 주세요.') : requestAction
+        if (candidates.length) extra = [requestAction]
       }
-      bar = running ? <button type="button" className="ws-btn" disabled={active.every((r) => r.stopping)}
-        onClick={() => active.forEach((r) => { if (!r.stopping) void window.aixelRuns.cancelRun(r.runId) })}>그만두기</button> : null
+      bar = stopOthers
     }
     canvas = candidates.length ? (comparison === '끔' || comparison === '나란히' || candidates.length === 1
       ? <div className="dw-candidates" aria-label="디자인 시안">
@@ -382,7 +394,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
               {candidate.preview ? <img src={candidate.preview} alt={picture(candidate).name} /> : null}
               {candidate.tool === 'asset' ? <figcaption>{provenance(candidate)}</figcaption>
                 : candidate.note ? <figcaption title={candidate.note}>{candidate.note.split('\n')[0]}</figcaption> : null}
-              <button type="button" className="ws-btn" aria-pressed={picked?.id === candidate.id} disabled={locked}
+              <button type="button" className="ws-btn" aria-pressed={(waitingId ?? picked?.id) === candidate.id} disabled={editing}
                 onClick={() => choose(candidate.id)}>{picture(candidate).name}{picked?.id === candidate.id && <span className="dw-picked" aria-hidden="true">고름</span>}</button>
             </figure>
           ))}
@@ -391,7 +403,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         : secondary && candidates[1] ? pair(picture(secondary), picture(candidates[1])) : null)
       : <div className="dw-empty">{refusal ?? <strong>{state}</strong>}{detail ? <ErrorDetail text={detail} detail={failureDetail} /> : null}</div>
     if (candidates.length && refusal) canvas = <div className="dw-refused">{refusal}{canvas}</div>
-    if (candidates.length && detail && (failureDetail || notice || (batch.length && issues.length))) {
+    if (candidates.length && detail && (failureDetail || notice || issues.length)) {
       canvas = <><ErrorDetail text={detail} detail={failureDetail} />{canvas}</>
     }
   } else if (step === '남길 특징') {
@@ -569,12 +581,10 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     else if (!working) detail = pixel.staleWhy ?? pixel.heightWhy ?? (shown?.warnings?.join(' · ') || detail)
     generationNotice = (flow.record?.pixelization.running ?? flow.record?.pixelization.last)?.generationNotice
   }
-  const improvePicture = prior === null && step === '이미지 개선'
-    ? compare === '번갈아 보기' && !flipped ? improve.before ?? improve.after : improve.after ?? improve.before
-    : null
-  const still = useCanvasStillPreview(
-    (oldPixel && 'result' in oldPixel ? oldPixel.result : null) ?? (step === '픽셀화' && !pixel.staleWhy ? pixel.shown?.result : null) ?? improvePicture ?? null,
-    shownCandidate?.preview ?? version?.preview ?? null, p.basePicture ?? null)
+  const gamePicture = oldPixel && 'result' in oldPixel ? oldPixel.result
+    : prior === null && step === '픽셀화' && !pixel.staleWhy ? pixel.shown?.result : null
+  const still = useCanvasStillPreview(gamePicture ?? null,
+    gamePicture ? shownCandidate?.preview ?? version?.preview ?? null : null, p.basePicture ?? null)
   const assets = flow.redraw.view
   const shownStyle = shownCandidateId ? assets?.candidates[shownCandidateId]?.style : version ? null : assets?.style
   const confirmWhy = p.confirm.disabledWhy ?? confirmContextWhy
@@ -705,7 +715,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           {!mapped && pixelControls && <div className="dw-pixel-view">{confirm}{pixelControls}</div>}
           {!mapped && step === '남길 특징' && prior === null && !showSettings && !renderPicker ? flow.features : null}
           {canvas}
-          {mapped && still.picture}
+          {mapped && still.picture && <div className="dw-still">{still.picture}</div>}
         </div>} palette={null}
         checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : (painting ? '되돌릴 칠하기 없음' : '되돌릴 지우개 없음') } : undo}
         redo={redo} note={withGenerationNotice(workspaceNote, generationNotice)}

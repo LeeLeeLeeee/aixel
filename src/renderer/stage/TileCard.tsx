@@ -29,6 +29,11 @@ function MaterialCard({ view, checks, selected, startWhy, onSelect, onEdge, onFo
       {tiles.map(({ id }, index) => <button key={id} type="button" aria-pressed={id === current?.id} onClick={() => onSelect(id)}>변형 {index + 1}</button>)}
     </div>
     {current ? <>
+      <p className="hint">게임 크기 · 한 칸 {tileSize}px</p>
+      <div className="tile-repeat" role="img" aria-label="게임 크기로 이어 붙인 재질"
+        style={{ width: horizontal ? '100%' : tileSize, height: vertical ? tileSize * Math.max(3, Math.floor(112 / tileSize)) : tileSize,
+          backgroundSize: `${tileSize}px ${tileSize}px`, backgroundImage: `url("${current.preview}")` }} />
+      <p className="hint">확대해서 보기</p>
       <div className="tile-repeat" role="img" aria-label="반복해서 붙인 재질"
         style={{ width: horizontal ? 144 : 48, height: vertical ? 144 : 48, backgroundImage: `url("${current.preview}")` }} />
       <div className="seg">
